@@ -83,6 +83,7 @@ ul.plain span{display:block;color:var(--ink-mute);font-size:15px}
 code{font:400 14px/1.5 var(--f-mono);background:var(--canvas-soft);padding:1px 6px;border-radius:4px}
 ol.install{margin:0;padding-left:20px}
 ol.install li{margin-bottom:8px}
+.cmd{display:block;font:400 14px/1.5 var(--f-mono);background:var(--term);color:var(--on-term);border-radius:8px;padding:10px 12px;margin:12px 0 0;overflow-x:auto;white-space:nowrap;user-select:all}
 .shot{margin:0;background:var(--surface);border:1px solid var(--hairline);border-radius:12px;padding:12px;box-shadow:0 8px 28px rgba(10,20,20,.10)}
 .shot img{display:block;width:100%;height:auto;border-radius:6px}
 .shot figcaption{font-size:14px;color:var(--ink-mute);padding:10px 4px 2px}
@@ -120,10 +121,11 @@ footer a{color:var(--ink-mute)}
       <h1>Get more done with AI agents, one small step at a time.</h1>
       <p class="lead">AIQ is a private coach for how you work with agents such as GitHub Copilot. It spots an easy next step and shows you one short tip.</p>
       <div class="ctas">
-        <a class="btn primary" href="https://github.com/imransargusingh/AIQ/releases/latest">Download for Windows</a>
+        <a class="btn primary" href="#install">Install for Windows</a>
         <a class="btn ghost" href="https://github.com/imransargusingh/AIQ">See the code</a>
       </div>
-      <p class="note">Free. About two minutes to install. No admin rights.</p>
+      <code class="cmd" aria-label="Install command for PowerShell">irm https://imransargusingh.github.io/AIQ/install.ps1 | iex</code>
+      <p class="note">Paste it into a normal (not administrator) PowerShell window. Free. About two minutes. No admin rights.</p>
     </div>
     <div class="term" role="img" aria-label="Example: a Copilot CLI session ends and AIQ shows one tip">
       <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -179,8 +181,12 @@ footer a{color:var(--ink-mute)}
         </ul>
         <p class="note"><a href="https://github.com/imransargusingh/AIQ/blob/main/docs/privacy-and-terms.md">Read the full privacy and terms</a></p>
       </div>
-      <div class="card">
+      <div class="card" id="install">
         <h3>Install</h3>
+        <p>Open a normal PowerShell window (not <b>Run as administrator</b>) and paste:</p>
+        <code class="cmd">irm https://imransargusingh.github.io/AIQ/install.ps1 | iex</code>
+        <p class="note">This downloads and runs <a href="install.ps1">the install script</a>; read it first if you like. It gets the latest release from GitHub, checks the download's SHA-256 and runs the installer inside.</p>
+        <p><b>Or install from the zip:</b></p>
         <ol class="install">
           <li>Download the <code>aiq-…-windows-x64.zip</code> from the <a href="https://github.com/imransargusingh/AIQ/releases/latest">latest release</a> and unzip it.</li>
           <li>Double-click <code>install.cmd</code>.</li>
@@ -196,14 +202,14 @@ footer a{color:var(--ink-mute)}
     <div class="cols">
       <div class="card"><h3>Day one is quiet</h3><p>AIQ needs some finished tasks before it shows a tip. No tips at first is normal.</p></div>
       <div class="card"><h3>Some tips won't fit</h3><p>Press <b>This doesn't fit</b> in AIQ home. AIQ also pauses a kind of tip on its own when its accuracy drops.</p></div>
-      <div class="card"><h3>Windows may warn you</h3><p>The files are not code-signed yet. On a work computer, check your employer's rules first.</p></div>
+      <div class="card"><h3>Windows may warn you</h3><p>The files are not code-signed yet, whichever way you install. On a work computer, check your employer's rules first; a company policy that blocks scripts still applies.</p></div>
     </div>
   </section>
 
   <section class="final" aria-labelledby="final-h">
     <h2 id="final-h">Try it on your next task</h2>
     <p class="sub" style="margin-left:auto;margin-right:auto">Questions or ideas? <a href="https://github.com/imransargusingh/AIQ/issues">Open an issue</a> or contact imrans. Something looks wrong? In AIQ home, <b>Your data</b> &gt; <b>Save a diagnostics file</b> makes one file you can read and choose to attach.</p>
-    <div class="ctas"><a class="btn primary" href="https://github.com/imransargusingh/AIQ/releases/latest">Download for Windows</a></div>
+    <div class="ctas"><a class="btn primary" href="#install">Install for Windows</a></div>
   </section>
   </main>
 

@@ -1,6 +1,12 @@
 AIQ: a private coach for how you work with AI agents (GitHub Copilot, Claude Code, VS Code).
 
-Install (no admin rights needed):
+Install with one command (no admin rights needed), in a normal (not administrator) PowerShell window:
+  irm https://imransargusingh.github.io/AIQ/install.ps1 | iex
+It downloads and runs a script (read it first: https://imransargusingh.github.io/AIQ/install.ps1) that gets
+the latest release, checks the zip's SHA-256 against SHA256SUMS and runs the install.ps1 inside. AIQ is not
+code-signed, so Windows may warn you; a company policy that blocks scripts still applies.
+
+Or install from this zip (no admin rights needed):
   1. Unzip this folder anywhere.
   2. Double-click install.cmd. (Or, in a normal PowerShell window in this folder:
        powershell -ExecutionPolicy Bypass -File .\install.ps1

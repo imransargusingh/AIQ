@@ -12,6 +12,7 @@ on:
   pull_request:
     paths:
       - "packaging/**"
+      - "site/install.ps1"
       - "crates/aiq/src/install.rs"
       - "crates/aiq/src/install_vscode.rs"
       - "extensions/vscode/**"
@@ -152,6 +153,15 @@ jobs:
           if ($again -notmatch 'Analysis is already on') { Write-Error "analysis not turned on at install: $again"; exit 1 }
           & (Join-Path $bin 'aiq.exe') uninstall copilot --yes
           if (Test-Path (Join-Path $env:USERPROFILE '.copilot\hooks\aiq.json')) { Write-Error 'Copilot hook left behind'; exit 1 }
+      - name: Smoke test - one-command install (site/install.ps1) under PowerShell 5.1 and 7, refusals, then the real release over the installed one
+        shell: pwsh
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/tests/bootstrap.ps1 site/install.ps1 -ReleaseZip "dist/aiq-$v-windows-x64.zip" -ReleaseSums dist/SHA256SUMS
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The step before ended with Copilot disconnected; leave it that way for the steps below.
+          & (Join-Path $env:USERPROFILE '.aiq\bin\aiq.exe') uninstall copilot --yes
+          & (Join-Path $env:USERPROFILE '.aiq\bin\aiq.exe') config set analysis-daily-tasks 500
       - name: Smoke test - install.ps1 drops a waiting update of the same version, keeps a newer one
         shell: pwsh
         run: |
