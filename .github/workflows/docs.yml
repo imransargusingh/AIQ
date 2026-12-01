@@ -1,0 +1,38 @@
+name: docs
+
+# docs/rungs-and-habits.md is generated from the habit pack, the Kinds list and the Rung guide words.
+# This fails when one of them changed and the doc was not regenerated.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/rungs-and-habits.md"
+      - "docs/tools/gen_rungs_and_habits.py"
+      - "crates/aiq-core/packs/bundled.toml"
+      - "crates/aiq-contracts/src/judge.rs"
+      - "apps/home/src/format.ts"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "docs/rungs-and-habits.md"
+      - "docs/tools/gen_rungs_and_habits.py"
+      - "crates/aiq-core/packs/bundled.toml"
+      - "crates/aiq-contracts/src/judge.rs"
+      - "apps/home/src/format.ts"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  rungs-and-habits:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: rungs-and-habits.md matches the code
+        run: python3 docs/tools/gen_rungs_and_habits.py --check
