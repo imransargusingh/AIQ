@@ -1357,7 +1357,8 @@
           "opening": "",
           "detail": ""
         }
-      ]
+      ],
+      "no_tip_needed": 0
     },
     "week": {
       "days": 7,
@@ -1510,7 +1511,8 @@
           "opening": "",
           "detail": ""
         }
-      ]
+      ],
+      "no_tip_needed": 0
     },
     "droughts": [
       {

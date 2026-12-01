@@ -1736,3 +1736,26 @@ summary: >-
   redoes it").
 - **Rule:** when two copies can share one id, "who owns it" must be decided from data both sides end up holding,
   never from where each side first saw it.
+
+### DC-096 — A coach that falls silent once the current rung's habits are done
+- **Signature:** 2026-12-01, Imran's laptop store (read-only replay of `coaching::Cache`). No next-step tip was decided
+  after 23 Nov. Since 21 Nov, 15 code and doc tasks had a known kind but every row was "not sure": every step-1 and
+  step-2 code habit was Adopted (written brief 15 of 16, test output 9 of 12, whole task handed over 13 of 19), so
+  `rate` found no move at today's rung and stopped. The rung stayed at Assisted mostly because the check fact was
+  unknown (99 of 138 rung-1 code tasks), which no habit can move. Another 16 tasks were progress checks, which
+  get no rung by design, counted as lost question tips.
+- **Why it survives:** the row rule looked only at moves of today's rung, and only through `moves_for`, which needs
+  a confident "no" at the next rung's gate. A person who has done everything at that rung, or whose gate AIQ can't
+  read, got nothing. The goal (help people climb) was not encoded as a rule, only implied by the move table.
+- **Sweep:** kind rows and job rows (both through `rate`); a row whose tasks are all Uncertain (no rung at all) took
+  the same early return. The live tip, Home's "could reach" and the reach split all read these rows. The funnel and
+  dry-day note read `tip_path` steps, where progress checks fell into `label_not_coached`.
+- **Control (build):** `coach::next_habit_row`: when no move clears the majority, coach the habit these tasks show
+  least, from the lowest step at or above today with one not adopted, not flagged, and missing on most of at least
+  `recurring_min` tasks where AIQ could see it (Uncertain tasks included, through `observe_seen`). A sure
+  `ask_research`/`progress` label records `Step::ProgressCheck`, which leaves the funnel's tasks, lost list and dry days.
+- **Control (tests):** `with_every_habit_at_the_rung_adopted_the_next_rungs_habit_is_coached`,
+  `tasks_uncertain_because_the_check_is_unknown_still_get_the_next_habit` (both red before: "not_sure"),
+  `progress_checks_need_no_tip_and_never_make_a_day_dry`, `a_sure_progress_check_label_needs_no_tip_and_leaves_the_counts`.
+- **Rule:** a coach must always have a next step while the person has a habit left to learn. "Nothing at this rung"
+  means look one rung up, never silence.
