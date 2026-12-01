@@ -1759,3 +1759,23 @@ summary: >-
   `progress_checks_need_no_tip_and_never_make_a_day_dry`, `a_sure_progress_check_label_needs_no_tip_and_leaves_the_counts`.
 - **Rule:** a coach must always have a next step while the person has a habit left to learn. "Nothing at this rung"
   means look one rung up, never silence.
+
+### DC-097 — A rung gate that needs evidence the logs can't show
+- **Signature:** 2026-12-01, Imran's laptop store (read-only probe, 30 days). 99 of 137 sure rung-1 code tasks were
+  held at Assisted only because AIQ couldn't tell whether the output was checked. Of 122 such tasks, 93 had no
+  prompt after the agent's first reply: the check happens in the editor or the terminal, off the transcript. The
+  analysis prompt said the same ("not 2 if output is used unchecked"), so the model's own rung was also 1 on most.
+  Imran: "I think we should assume that the user does this."
+- **Why it survives:** an unknown fact and a confident "no" both failed the gate, and r3 only stopped the same
+  unknown from lowering twice. The rule asked for proof of a habit AIQ has no way to see on most surfaces.
+- **Sweep:** the F6 need in `directed`, `delegated` and `missing` (rungs 2 and 3; 4 reads 3); the Directed line of
+  `SYSTEM`, which the check reader shares through `check_system`. F4, F13 and F1 are read from the prompt or the
+  logs, so they can be seen; F9 is always unknown and gates Factory only (parked, see aiq-rung-habits-proposal).
+- **Control (build):** r4 `rung::checked`: an F6 with no dispute counts unless it is a confident no. j10 tells the
+  model to assume the check. `check_assumed_may_change` plus judge.rs `check_assumed` analyze again, once, the tasks
+  from the last 60 days whose F6 was not told; older ones keep their analysis (r3 and j9 are kept).
+- **Control (tests):** `a_check_aiq_could_not_see_is_assumed_and_a_confident_no_still_counts`,
+  `the_prompt_assumes_the_check_at_directed`, `only_untold_checks_from_before_j10_are_read_again`, the queue window
+  in `an_earlier_versions_analysis_stays_only_with_a_kind_on_todays_list`, and the re-recorded golden replay.
+- **Rule:** a gate may only ask for a fact AIQ can observe. When the evidence lives off the transcript, assume the
+  common case and fail only on a confident sign of the opposite.

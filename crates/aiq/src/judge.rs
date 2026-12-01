@@ -656,6 +656,12 @@ pub fn restamp(j: &JudgmentRow, log: &rung::LogFacts) -> Option<JudgmentRow> {
         .then(|| JudgmentRow { judgment_id: uuid::Uuid::now_v7().to_string(), ..fresh })
 }
 
+/// j10 and r4 assume the person checked (Imran's card 2026-12-01): a recent task whose analysis couldn't tell is
+/// analyzed again, once. Older tasks keep their analysis, so the re-analysis stays inside the daily cap.
+fn check_assumed(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
+    now_ms - t.first_ms <= rung::CHECK_ASSUMED_WINDOW_MS && rung::check_assumed_may_change(&j.judge_version, &j.facts)
+}
+
 /// The task has a prompt its analysis did not read: it grew after it was analyzed (DC-073, a turn end now keeps a
 /// task open, so a continuation joins the task it continues). A judgment with no `keys` (none stored today) is kept.
 fn grew(t: &TaskRow, j: &JudgmentRow) -> bool {
@@ -684,7 +690,9 @@ pub fn queue<'a>(
         // Only this computer's tasks: another computer analyzes its own (sync).
         .filter(|t| t.computer.is_none())
         .filter(|t| provider_for(&t.tool).is_some_and(|p| only.is_none_or(|o| o == p)))
-        .filter(|t| judged.get(&t.task_id).is_none_or(|j| !current_version(j) || grew(t, j)))
+        .filter(|t| {
+            judged.get(&t.task_id).is_none_or(|j| !current_version(j) || grew(t, j) || check_assumed(t, j, now_ms))
+        })
         .filter(|t| fails.get(t.task_id.as_str()).is_none_or(|r| r.next_try_ms().is_some_and(|at| now_ms >= at)))
         .map(|t| {
             let rank = match judged.get(&t.task_id) {
@@ -1096,7 +1104,11 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
         Some(id) => tasks
             .iter()
             .filter(|t| t.task_id == id && t.last_ms + gap < r.now.utc_ms && provider_for(&t.tool).is_some())
-            .filter(|t| judged.get(&t.task_id).is_none_or(|j| !current_version(j) || grew(t, j)))
+            .filter(|t| {
+                judged
+                    .get(&t.task_id)
+                    .is_none_or(|j| !current_version(j) || grew(t, j) || check_assumed(t, j, r.now.utc_ms))
+            })
             .collect(),
     };
     let used = tasks_today(&calls, r.now.local_midnight_utc_ms()) as u32;
@@ -3418,6 +3430,25 @@ mod tests {
         assert_eq!(judge_view(&j("code_change", rung::JUDGE_VERSION)).job, "code_change");
         assert!(current_version(&j("unclassified", rung::JUDGE_VERSION)));
         assert!(!current_version(&j("code_change", "j1")));
+
+        // j10 and r4 assume the check (Imran's card 2026-12-01): a j9 analysis that couldn't tell F6 is read again
+        // only when its task began within the last 60 days; an older one, or one with a told F6, stays as it is.
+        let untold = r#"{"F6":{"value":null,"confidence":0.4,"source":"model","disputed":false}}"#;
+        let told = r#"{"F6":{"value":false,"confidence":0.9,"source":"model","disputed":false}}"#;
+        let j9 =
+            |facts: &str| JudgmentRow { facts: facts.into(), rubric_version: "r3".into(), ..j("code_change", "j9") };
+        assert!(current_version(&j9(untold)), "kept: the window, not the version, sends it again");
+        let recent = NOW - 59 * DAY_MS;
+        let tasks = vec![row("recent", recent), row("aged", NOW - 61 * DAY_MS), row("told", recent)];
+        let judged: HashMap<String, JudgmentRow> =
+            [("recent".to_owned(), j9(untold)), ("aged".to_owned(), j9(untold)), ("told".to_owned(), j9(told))].into();
+        let ids: Vec<&str> =
+            queue(&tasks, &judged, &[], NOW, 30 * MIN, None).iter().map(|t| t.task_id.as_str()).collect();
+        assert_eq!(ids, vec!["recent"]);
+        let redone: HashMap<String, JudgmentRow> =
+            [("recent".to_owned(), JudgmentRow { facts: untold.into(), ..j("code_change", rung::JUDGE_VERSION) })]
+                .into();
+        assert!(queue(&tasks[..1], &redone, &[], NOW, 30 * MIN, None).is_empty(), "once only");
 
         // Rubric r2 re-judges only r1 judgments whose hedged F6 may now count (eval h02, h11, h20).
         let r1 = |f6: &str, read: &str| JudgmentRow {
