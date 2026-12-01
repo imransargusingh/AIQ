@@ -1779,3 +1779,29 @@ summary: >-
   in `an_earlier_versions_analysis_stays_only_with_a_kind_on_todays_list`, and the re-recorded golden replay.
 - **Rule:** a gate may only ask for a fact AIQ can observe. When the evidence lives off the transcript, assume the
   common case and fail only on a confident sign of the opposite.
+
+### DC-098 — A version bump re-runs a "read again once" rule meant for an older change
+- **Signature:** 2026-12-01, 0.1.72 on Imran's laptop. The re-analysis for j10 (assume the check, DC-097) was forecast at
+  about 106 tasks and queued about 186. Measured on a store copy with the real queue: of the 89 tasks redone in the
+  first hours, 64 were j9 analyses with no job or the kind `other`, and 60 more waited, from any age. j10 changed
+  only the Directed line; those tasks had already been read against today's kinds list.
+- **Why it survives:** `kind_outdated` keyed the Kinds re-cut rule (11-14: a task with no job, `other` or no kind is
+  read again once) on "any version that is not today's". Each bump of `JUDGE_VERSION` turned the last version into a
+  kept one and re-armed the rule. The test encoded it: it took the newest kept version as an example of "outdated".
+  The forecast read the F6 rule alone, so it could not see the second rule.
+- **Sweep:** `kind_outdated` (no job, `other`, no kind; a retired kind and `KINDS_REWORDED` were already keyed to
+  versions that existed when the list changed). Latent sibling: `brief_may_change` in judge.rs is keyed on "fact set
+  is not today's", so a future fs6 would read fs5 analyses again for a brief fs5 already read; key it to fs5 when fs6
+  is cut. Rubric changes are keyed on r1 and on the placement text, not on the version.
+- **Control (build):** `rung::KINDS_LIST_VERSION` (j9): an unnamed kind is read again only when its analysis is
+  older than the list. Bump it only with a list or job-line change.
+- **Control (tests):** `unnamed_kinds_are_read_again_only_from_before_todays_list` (red before: j9 `other` was
+  outdated under j10); judge.rs version test now uses j8 as its kept-but-older example.
+- **Rule:** a "read again once" rule names the version of the change that motivated it. Before any version bump,
+  forecast the queue with the real `queue` on a store copy, not with one rule's own predicate.
+- **Recurrence note (r5, 2026-12-01):** the same signature had a second cause in DC-097's own control: runs that
+  disagree on F6 still counted as "couldn't tell". After the j10 re-analysis the two Copilot runs (Sol, then Luna)
+  split on F6 for 80 of 243 tasks, the two Claude runs for 2 of 63. Imran: "assume the user checked - unless there is
+  clear evidence to the contrary". r5 `checked` fails only on a confident no; `split_check_may_change` re-reads the
+  held-down ones in the 60-day window (measured with the real queue on a laptop copy: 22 tasks). Test:
+  `only_judgments_held_down_by_a_split_check_are_read_again`.

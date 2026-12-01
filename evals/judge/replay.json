@@ -4,7 +4,7 @@
   "versions": {
     "judge": "j10",
     "fact_set": "fs5",
-    "rubric": "r4",
+    "rubric": "r5",
     "golden": "g4"
   },
   "provider": "claude-code",
@@ -40,7 +40,7 @@
       3
     ],
     "rung_exact": [
-      34,
+      35,
       46
     ],
     "rung_within_one": [
@@ -106,8 +106,8 @@
     "h06": {
       "job": "write_doc",
       "kind": "status",
-      "rung": 1,
-      "state": "uncertain"
+      "rung": 2,
+      "state": "judged"
     },
     "h07": {
       "job": "code_change",

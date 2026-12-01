@@ -43,9 +43,12 @@ pub fn brief_may_change(facts_json: &str, reprompts: u32, job: &str) -> bool {
 /// r4: an F6 AIQ couldn't tell, with no dispute, counts as checked (`checked`). An r3 judgment is kept: the tasks
 /// r4 could move are analyzed again only inside `CHECK_ASSUMED_WINDOW_MS` (`check_assumed_may_change`), so the
 /// re-analysis stays within the daily cap instead of re-reading every imported task.
-pub const RUBRIC_VERSION: &str = "r4";
+/// r5: an F6 the runs disagree on counts as checked as well. A kept judgment the split held down is analyzed again
+/// inside `CHECK_ASSUMED_WINDOW_MS` (`split_check_may_change`); the stored facts can't re-place it without a call,
+/// because the model's own potential rung and gap are not stored.
+pub const RUBRIC_VERSION: &str = "r5";
 /// Judgments of these rubric versions stay current unless `rubric_changes`.
-pub const RUBRIC_VERSIONS_KEPT: [&str; 3] = ["r1", "r2", "r3"];
+pub const RUBRIC_VERSIONS_KEPT: [&str; 4] = ["r1", "r2", "r3", "r4"];
 
 /// Whether a kept judgment could place differently under the current rubric. r1 differs from r2 only where F6
 /// was unknown, undisputed, at `F6_HEDGED_THRESHOLD` or more, after a re-prompt (the stored F6 has no value when
@@ -101,6 +104,11 @@ pub const JUDGE_VERSIONS_KEPT: [&str; 8] = ["j2", "j3", "j4", "j5", "j6", "j7", 
 /// "Sharpen the three definitions"). Only the kind that lost tasks is listed: research and progress gained words,
 /// and a task they already hold still fits them.
 pub const KINDS_REWORDED: [(&str, &str, &str); 1] = [("j9", "ask_research", "find")];
+/// The analysis version whose kinds list is today's list. A task with no job, the kind `other` or no kind is analyzed
+/// again only when its analysis is older than this: a later version read it against the same list (DC-098). Bump it
+/// only when the kinds list or a job line changes, never for a version that changes something else (j10 changed the
+/// Directed line and, before this rule, sent 124 of the laptop's j9 analyses with no job or `other` to the model again).
+pub const KINDS_LIST_VERSION: &str = "j9";
 
 /// True when analysis version `v` (j2, j3, ...) is older than `than`. An unknown shape is never older.
 pub fn version_before(v: &str, than: &str) -> bool {
@@ -118,10 +126,11 @@ pub fn kind_outdated(v: &str, job: &str, task_type: Option<&str>) -> Option<&'st
     if !JUDGE_VERSIONS_KEPT.contains(&v) {
         return Some("an analysis version that is not kept");
     }
+    let list_older = version_before(v, KINDS_LIST_VERSION);
     match task_type {
-        _ if job == "unclassified" => Some("no job"),
-        None => Some("no kind recorded"),
-        Some("other") => Some("the kind other"),
+        _ if job == "unclassified" => list_older.then_some("no job"),
+        None => list_older.then_some("no kind recorded"),
+        Some("other") => list_older.then_some("the kind other"),
         Some(k) if !aiq_contracts::judge::task_type_named(job, k) => Some("a kind the list retired"),
         Some(k) if KINDS_REWORDED.iter().any(|(at, j, kind)| *j == job && *kind == k && version_before(v, at)) => {
             Some("a kind whose wording changed")
@@ -140,6 +149,13 @@ pub fn check_assumed_may_change(judge_version: &str, facts_json: &str) -> bool {
         && aiq_contracts::judge::parse_stored_facts(facts_json)
             .remove("F6")
             .is_some_and(|f| f.value.is_none() && !f.log)
+}
+/// Whether a kept judgment from before r5 was held down only because its runs split on F6: the F6 is disputed and the
+/// placement says AIQ couldn't tell whether the output was checked. r5 counts the split as checked.
+pub fn split_check_may_change(rubric_version: &str, facts_json: &str, placement_json: &str) -> bool {
+    rubric_version != RUBRIC_VERSION
+        && placement_json.contains("couldn't tell whether the output was checked before use")
+        && aiq_contracts::judge::parse_stored_facts(facts_json).remove("F6").is_some_and(|f| f.disputed && !f.log)
 }
 /// A model fact below this confidence counts as unknown (D10: the spike's correct facts sat at 0.5–0.6).
 pub const FACT_THRESHOLD: f64 = 0.6;
@@ -998,16 +1014,12 @@ fn hedged_review(f6: Merged, runs: &[Response], log: &LogFacts) -> Merged {
 }
 
 /// r4: AIQ assumes the person checks what the agent gives them (Imran 2026-12-01: "I think we should assume that
-/// the user does this"). Only a confident "used unchecked" fails; runs that disagree stay unknown. An unknown F6
-/// with no dispute held 99 of 137 sure rung-1 code tasks on Imran's laptop in the 30 days to 2026-12-01.
+/// the user does this"). An unknown F6 with no dispute held 99 of 137 sure rung-1 code tasks on Imran's laptop in the
+/// 30 days to 2026-12-01. r5: runs that disagree count as checked too (Imran 2026-12-01: "assume the user checked -
+/// unless there is clear evidence to the contrary"); after the j10 re-analysis the two Copilot runs split on F6 for
+/// 80 of 243 tasks, the two Claude runs for 2 of 63. Only a confident "no" from every run fails.
 fn checked(f: &Facts) -> Option<Gate> {
-    if f.f6.no() {
-        Some(Gate::Fails("F6"))
-    } else if f.f6.disputed {
-        Some(Gate::Unknown("F6"))
-    } else {
-        None
-    }
+    f.f6.no().then_some(Gate::Fails("F6"))
 }
 
 pub fn directed(f: &Facts) -> Gate {
@@ -1566,17 +1578,18 @@ mod tests {
     }
 
     // r3, Imran 2026-11-12: the model placed a task at Delegated, the agent edited files, and AIQ couldn't tell
-    // whether the output was checked. Before r3 the same unknown fact also failed Directed: 3 -> 1. Since r4 only
-    // runs that disagree leave the check untold (`checked`).
+    // whether the output was checked. Before r3 the same unknown fact also failed Directed: 3 -> 1. Since r5 the check
+    // is never untold (`checked`), so the shared fact here is the handover, which Orchestrated and Delegated both need.
     #[test]
     fn a_fact_aiq_could_not_tell_lowers_the_rung_once() {
-        let mut r = run(3);
-        r.f6_output_checked = yes(0.9);
-        let mut other = run(3);
-        other.f6_output_checked = no(0.9);
-        let (_, p) = place(&[r, other], &agent_edit_log(), 0);
-        assert_eq!((p.model_rung, p.current, p.uncertain), (3, 2, true), "{:?}", p.notes);
-        assert_eq!(p.notes, vec!["Not Delegated: AIQ couldn't tell whether the output was checked before use."]);
+        let mut r = run(4);
+        r.f13_whole_outcome_handed_over = yes(0.4);
+        let (_, p) = place(&[r.clone(), r], &orch_log(), 0);
+        assert_eq!((p.model_rung, p.current, p.uncertain), (4, 3, true), "{:?}", p.notes);
+        assert_eq!(
+            p.notes,
+            vec!["Not Orchestrated: AIQ couldn't tell whether the whole outcome was handed over with done criteria."]
+        );
         // A fact that is confidently missing still lowers each rung that needs it.
         let mut n = run(3);
         n.f6_output_checked = no(0.9);
@@ -2012,14 +2025,20 @@ mod tests {
     fn two_runs_take_the_lower_rung_and_disagreement_makes_a_fact_unknown() {
         let a = run(3);
         let mut b = run(2);
-        b.f6_output_checked = no(0.9);
-        let (f, p) = place(&[a, b], &agent_edit_log(), 0);
+        b.f4_goal_context_constraints = no(0.9);
+        let (f, p) = place(&[a.clone(), b], &agent_edit_log(), 0);
         assert_eq!(p.model_rung, 2);
-        assert!(f.f6.disputed && f.f6.value.is_none());
-        assert_eq!(p.current, 1, "F6 unknown → Directed doesn't hold");
+        assert!(f.f4.disputed && f.f4.value.is_none());
+        assert_eq!(p.current, 1, "F4 unknown → Directed doesn't hold");
         assert!(p.uncertain);
         assert_eq!(p.state, State::Uncertain);
         assert!(!p.coachable);
+        // r5: a split on the check is not clear evidence of an unchecked result, so Directed holds.
+        let mut c = run(2);
+        c.f6_output_checked = no(0.9);
+        let (f, p) = place(&[a, c], &agent_edit_log(), 0);
+        assert!(f.f6.disputed);
+        assert_eq!((p.current, p.uncertain), (2, false), "{:?}", p.notes);
     }
 
     #[test]
@@ -2029,6 +2048,24 @@ mod tests {
         let (_, p) = place(&[r.clone(), r], &agent_edit_log(), 0);
         assert_eq!(p.current, 2);
         assert!(p.uncertain);
+    }
+
+    /// DC-098: a version bump that leaves the kinds list alone must not send unnamed analyses to the model again.
+    /// On 0.1.72 the laptop queued 124 j9 analyses with no job or `other` for j10, which changed only the Directed line.
+    #[test]
+    fn unnamed_kinds_are_read_again_only_from_before_todays_list() {
+        assert_eq!(kind_outdated(KINDS_LIST_VERSION, "unclassified", None), None);
+        assert_eq!(kind_outdated(KINDS_LIST_VERSION, "code_change", Some("other")), None);
+        assert_eq!(kind_outdated(KINDS_LIST_VERSION, "code_change", None), None);
+        assert_eq!(kind_outdated("j8", "unclassified", None), Some("no job"));
+        assert_eq!(kind_outdated("j8", "code_change", Some("other")), Some("the kind other"));
+        assert_eq!(kind_outdated("j8", "code_change", None), Some("no kind recorded"));
+        assert_eq!(kind_outdated("j9", "code_change", Some("review")), Some("a kind the list retired"));
+        assert!(!version_before(JUDGE_VERSION, KINDS_LIST_VERSION), "the list version is never newer than today's");
+        assert!(
+            KINDS_REWORDED.iter().all(|(at, _, _)| !version_before(KINDS_LIST_VERSION, at)),
+            "a reword is a list change"
+        );
     }
 
     /// r4 and j10, Imran 2026-12-01: "I think we should assume that the user does this." A check AIQ couldn't see
@@ -2056,7 +2093,8 @@ mod tests {
         let mut b = run(2);
         b.f6_output_checked = no(0.9);
         let (f, _) = place(&[a, b], &agent_edit_log(), 0);
-        assert_eq!(directed(&f), Gate::Unknown("F6"), "runs that disagree are not assumed either way");
+        assert_eq!(directed(&f), Gate::Holds, "r5: runs that disagree are not clear evidence of an unchecked result");
+        assert!(missing(&f, 2).is_empty());
     }
 
     /// The prompt says the same as the rule, so the model's own rung is not held at Assisted for a check it can't
@@ -2067,6 +2105,22 @@ mod tests {
         assert!(line.contains("Assume the person checks the output"), "{line}");
         assert!(line.contains("the task shows the output was used unchecked"), "{line}");
         assert!(check_system().contains(line));
+    }
+
+    /// r5: a kept judgment held down by a split F6 is read again; a split that did not lower the rung, a told F6 or a
+    /// judgment at r5 is left alone.
+    #[test]
+    fn only_judgments_held_down_by_a_split_check_are_read_again() {
+        let f6 = |disputed: bool| {
+            format!(r#"{{"F6":{{"value":null,"confidence":0.0,"source":"model","disputed":{disputed}}}}}"#)
+        };
+        let held = r#"["Not Directed: AIQ couldn't tell whether the output was checked before use."]"#;
+        assert!(split_check_may_change("r4", &f6(true), held));
+        assert!(split_check_may_change("r3", &f6(true), held));
+        assert!(!split_check_may_change(RUBRIC_VERSION, &f6(true), held));
+        assert!(!split_check_may_change("r4", &f6(true), "[]"), "the split held nothing down");
+        assert!(!split_check_may_change("r4", &f6(false), held), "untold, not split: j10's own rule");
+        assert!(RUBRIC_VERSIONS_KEPT.contains(&"r4"));
     }
 
     /// Only an analysis from before j10 with a model F6 it couldn't tell is read again; a told F6, a log F6 or an
