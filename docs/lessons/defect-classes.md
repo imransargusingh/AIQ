@@ -1799,3 +1799,9 @@ summary: >-
   outdated under j10); judge.rs version test now uses j8 as its kept-but-older example.
 - **Rule:** a "read again once" rule names the version of the change that motivated it. Before any version bump,
   forecast the queue with the real `queue` on a store copy, not with one rule's own predicate.
+- **Recurrence note (r5, 2026-12-01):** the same signature had a second cause in DC-097's own control: runs that
+  disagree on F6 still counted as "couldn't tell". After the j10 re-analysis the two Copilot runs (Sol, then Luna)
+  split on F6 for 80 of 243 tasks, the two Claude runs for 2 of 63. Imran: "assume the user checked - unless there is
+  clear evidence to the contrary". r5 `checked` fails only on a confident no; `split_check_may_change` re-reads the
+  held-down ones in the 60-day window (measured with the real queue on a laptop copy: 22 tasks). Test:
+  `only_judgments_held_down_by_a_split_check_are_read_again`.

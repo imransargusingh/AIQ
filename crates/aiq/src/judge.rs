@@ -659,7 +659,9 @@ pub fn restamp(j: &JudgmentRow, log: &rung::LogFacts) -> Option<JudgmentRow> {
 /// j10 and r4 assume the person checked (Imran's card 2026-12-01): a recent task whose analysis couldn't tell is
 /// analyzed again, once. Older tasks keep their analysis, so the re-analysis stays inside the daily cap.
 fn check_assumed(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
-    now_ms - t.first_ms <= rung::CHECK_ASSUMED_WINDOW_MS && rung::check_assumed_may_change(&j.judge_version, &j.facts)
+    now_ms - t.first_ms <= rung::CHECK_ASSUMED_WINDOW_MS
+        && (rung::check_assumed_may_change(&j.judge_version, &j.facts)
+            || rung::split_check_may_change(&j.rubric_version, &j.facts, &j.placement))
 }
 
 /// The task has a prompt its analysis did not read: it grew after it was analyzed (DC-073, a turn end now keeps a
@@ -3450,6 +3452,20 @@ mod tests {
             [("recent".to_owned(), JudgmentRow { facts: untold.into(), ..j("code_change", rung::JUDGE_VERSION) })]
                 .into();
         assert!(queue(&tasks[..1], &redone, &[], NOW, 30 * MIN, None).is_empty(), "once only");
+        // r5: a j10 analysis held down by runs that split on F6 is read again inside the window, once.
+        let split = r#"{"F6":{"value":null,"confidence":0.0,"source":"model","disputed":true}}"#;
+        let held = r#"["Not Directed: AIQ couldn't tell whether the output was checked before use."]"#;
+        let r4 = |placement: &str, rubric: &str| JudgmentRow {
+            facts: split.into(),
+            placement: placement.into(),
+            rubric_version: rubric.into(),
+            ..j("code_change", rung::JUDGE_VERSION)
+        };
+        let q =
+            |jr: JudgmentRow| queue(&tasks[..1], &[("recent".to_owned(), jr)].into(), &[], NOW, 30 * MIN, None).len();
+        assert_eq!(q(r4(held, "r4")), 1);
+        assert_eq!(q(r4("[]", "r4")), 0, "the split held nothing down");
+        assert_eq!(q(r4(held, rung::RUBRIC_VERSION)), 0, "once only");
 
         // Rubric r2 re-judges only r1 judgments whose hedged F6 may now count (eval h02, h11, h20).
         let r1 = |f6: &str, read: &str| JudgmentRow {
