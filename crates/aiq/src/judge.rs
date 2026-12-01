@@ -3357,7 +3357,8 @@ mod tests {
             task_type: kind.map(str::to_owned),
             ..j(job, version)
         };
-        let kept = rung::JUDGE_VERSIONS_KEPT[rung::JUDGE_VERSIONS_KEPT.len() - 1];
+        // The newest kept version from before today's kinds list: unnamed kinds from it are read again (DC-098).
+        let kept = "j8";
         assert!(current_version(&kind("code_change", Some("fix_bug"), kept)), "a named kind on today's list stays");
         assert!(current_version(&kind("ask_research", Some("troubleshoot"), kept)), "reworded, same kind: stays");
         assert!(!current_version(&kind("code_change", Some("other"), kept)), "Other: today's list may name it");

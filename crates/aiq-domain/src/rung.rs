@@ -101,6 +101,11 @@ pub const JUDGE_VERSIONS_KEPT: [&str; 8] = ["j2", "j3", "j4", "j5", "j6", "j7", 
 /// "Sharpen the three definitions"). Only the kind that lost tasks is listed: research and progress gained words,
 /// and a task they already hold still fits them.
 pub const KINDS_REWORDED: [(&str, &str, &str); 1] = [("j9", "ask_research", "find")];
+/// The analysis version whose kinds list is today's list. A task with no job, the kind `other` or no kind is analyzed
+/// again only when its analysis is older than this: a later version read it against the same list (DC-098). Bump it
+/// only when the kinds list or a job line changes, never for a version that changes something else (j10 changed the
+/// Directed line and, before this rule, sent 124 of the laptop's j9 analyses with no job or `other` to the model again).
+pub const KINDS_LIST_VERSION: &str = "j9";
 
 /// True when analysis version `v` (j2, j3, ...) is older than `than`. An unknown shape is never older.
 pub fn version_before(v: &str, than: &str) -> bool {
@@ -118,10 +123,11 @@ pub fn kind_outdated(v: &str, job: &str, task_type: Option<&str>) -> Option<&'st
     if !JUDGE_VERSIONS_KEPT.contains(&v) {
         return Some("an analysis version that is not kept");
     }
+    let list_older = version_before(v, KINDS_LIST_VERSION);
     match task_type {
-        _ if job == "unclassified" => Some("no job"),
-        None => Some("no kind recorded"),
-        Some("other") => Some("the kind other"),
+        _ if job == "unclassified" => list_older.then_some("no job"),
+        None => list_older.then_some("no kind recorded"),
+        Some("other") => list_older.then_some("the kind other"),
         Some(k) if !aiq_contracts::judge::task_type_named(job, k) => Some("a kind the list retired"),
         Some(k) if KINDS_REWORDED.iter().any(|(at, j, kind)| *j == job && *kind == k && version_before(v, at)) => {
             Some("a kind whose wording changed")
@@ -2029,6 +2035,24 @@ mod tests {
         let (_, p) = place(&[r.clone(), r], &agent_edit_log(), 0);
         assert_eq!(p.current, 2);
         assert!(p.uncertain);
+    }
+
+    /// DC-098: a version bump that leaves the kinds list alone must not send unnamed analyses to the model again.
+    /// On 0.1.72 the laptop queued 124 j9 analyses with no job or `other` for j10, which changed only the Directed line.
+    #[test]
+    fn unnamed_kinds_are_read_again_only_from_before_todays_list() {
+        assert_eq!(kind_outdated(KINDS_LIST_VERSION, "unclassified", None), None);
+        assert_eq!(kind_outdated(KINDS_LIST_VERSION, "code_change", Some("other")), None);
+        assert_eq!(kind_outdated(KINDS_LIST_VERSION, "code_change", None), None);
+        assert_eq!(kind_outdated("j8", "unclassified", None), Some("no job"));
+        assert_eq!(kind_outdated("j8", "code_change", Some("other")), Some("the kind other"));
+        assert_eq!(kind_outdated("j8", "code_change", None), Some("no kind recorded"));
+        assert_eq!(kind_outdated("j9", "code_change", Some("review")), Some("a kind the list retired"));
+        assert!(!version_before(JUDGE_VERSION, KINDS_LIST_VERSION), "the list version is never newer than today's");
+        assert!(
+            KINDS_REWORDED.iter().all(|(at, _, _)| !version_before(KINDS_LIST_VERSION, at)),
+            "a reword is a list change"
+        );
     }
 
     /// r4 and j10, Imran 2026-12-01: "I think we should assume that the user does this." A check AIQ couldn't see
