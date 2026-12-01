@@ -1146,6 +1146,18 @@ impl<C: Clock> Service<C> {
         started: std::time::Instant,
     ) -> Result<(), StoreError> {
         let (bar, earned) = cache.label_job(&label.job);
+        // A sure "only checks on running work" label: such a task has no rung, so no tip is due and none is lost.
+        // Measured 2026-12-01 on the laptop: 16 of 61 new tasks since 21 Nov, counted as lost question tips.
+        if label.job == aiq_domain::rung::ANSWER_JOB
+            && label.task_type == coach::PROGRESS_KIND
+            && label.job_confidence >= aiq_domain::rung::COACH_THRESHOLD
+            && label.task_type_confidence >= aiq_domain::rung::COACH_THRESHOLD
+        {
+            self.label_wait.remove(task_id);
+            outcome("label_progress_check");
+            self.tip_step(task_id, &l.surface, Step::ProgressCheck);
+            return Ok(());
+        }
         let Some((job, task_type)) = aiq_domain::label::accept(label, bar) else {
             outcome("label_not_confident");
             self.tip_step(task_id, &l.surface, Step::LabelUnsure);

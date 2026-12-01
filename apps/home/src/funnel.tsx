@@ -115,6 +115,12 @@ export function otherLine(f: TipFunnel): string | null {
   return n > 0 ? `Also shown this week: ${plural(n, "tip")} from earlier tasks or mid-task.` : null;
 }
 
+/** "Not counted: 16 progress checks, which need no tip." A check on running work has no rung, so it is no lost tip. */
+export function noTipNeededLine(f: TipFunnel): string | null {
+  const n = f.no_tip_needed ?? 0;
+  return n > 0 ? `Not counted: ${plural(n, "progress check")}, which ${n === 1 ? "needs" : "need"} no tip.` : null;
+}
+
 /** Tips page: the week's funnel, why tasks had no tip, and why ready tips were held. */
 export function TipFunnelCard({ snap, openTask }: { snap: Snapshot; openTask: Ctx["openTask"] }) {
   const f = snap.tip_funnel.week;
@@ -128,6 +134,7 @@ export function TipFunnelCard({ snap, openTask }: { snap: Snapshot; openTask: Ct
   const help = top && f.tip_found < f.tasks ? top.help : "";
   const lost = biggestLoss == null ? [] : lostAt(f, biggestLoss);
   const other = otherLine(f);
+  const notCounted = noTipNeededLine(f);
   return (
     <section className="group" aria-labelledby="tf">
       <h2 id="tf">Tips this week</h2>
@@ -154,6 +161,7 @@ export function TipFunnelCard({ snap, openTask }: { snap: Snapshot; openTask: Ct
           ))}
         </ol>
         {other && <p className="meta">{other}</p>}
+        {notCounted && <p className="meta">{notCounted}</p>}
         {open && lost.length > 0 && (
           <div className="tf-why" id="tf-lost">
             <h3>{biggestLoss === 1 ? "Tasks where the kind wasn't clear" : "Tasks with the kind clear, but no tip"}</h3>

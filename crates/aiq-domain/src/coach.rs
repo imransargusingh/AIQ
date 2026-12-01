@@ -582,7 +582,16 @@ fn rate(
         task_ids: ts.iter().map(|t| t.task_id.clone()).collect(),
         newest_ms: ts.first().map_or(0, |t| t.first_ms),
     };
-    let Some(today) = today else { return row };
+    let Some(today) = today else {
+        // Every task is Uncertain (most often AIQ couldn't tell whether the result was checked): no rung to rate,
+        // but the habits AIQ could see still say what to try next, from the rung most of them read as.
+        if (ts.len() as u32) >= p.recurring_min
+            && let Some(base) = typical_rung(ts.iter().map(|t| t.current))
+        {
+            next_habit_row(&mut row, job, base, &ts, moves, flagged, adopted, p);
+        }
+        return row;
+    };
     if (ts.len() as u32) < p.recurring_min {
         row.state = RowState::TooFew;
         return row;
@@ -620,7 +629,53 @@ fn rate(
         }
         row.move_id = Some(m.move_id.clone());
     }
+    if row.state == RowState::NotSure {
+        next_habit_row(&mut row, job, today, &ts, moves, flagged, adopted, p);
+    }
     row
+}
+
+/// Coaching always aims up the ladder (Imran, 2026-12-01: "the goal of AIQ is to help people progress"). When no
+/// move clears the majority at today's rung (every one is adopted already, or the analysis couldn't tell enough),
+/// the row coaches the habit these tasks show least: from the lowest step at or above today that has a habit not
+/// yet adopted, not flagged, and missing on most of at least `recurring_min` tasks where AIQ could see it. Every
+/// task counts, Uncertain ones too, since a fact AIQ saw is seen whatever rung it couldn't place. Measured
+/// 2026-12-01 on the laptop: every step-1 and step-2 code habit was adopted, so code and doc tasks got no tip
+/// for 8 days while "put the test command in your instructions file" showed on 3 of 11 tasks.
+#[allow(clippy::too_many_arguments)]
+fn next_habit_row(
+    row: &mut TypeRow,
+    job: &str,
+    base: u8,
+    ts: &[&JudgedTask],
+    moves: &[MoveDef],
+    flagged: &dyn Fn(&str) -> bool,
+    adopted: &BTreeSet<(String, String)>,
+    p: &CoachParams,
+) {
+    let mut best: Option<(u8, f64, &MoveDef)> = None;
+    for m in moves.iter().filter(|m| m.step >= base && job_matches(m, job)) {
+        if adopted.contains(&(job.to_owned(), m.move_id.clone())) || flagged(&m.move_id) {
+            continue;
+        }
+        let obs: Vec<bool> = ts.iter().filter_map(|t| observe_seen(t, m)).collect();
+        if (obs.len() as u32) < p.recurring_min {
+            continue;
+        }
+        let share = obs.iter().filter(|s| **s).count() as f64 / obs.len() as f64;
+        if share > p.type_majority {
+            continue;
+        }
+        // Lowest step first, then the habit seen least; pack order breaks ties.
+        if best.is_none_or(|(st, sh, _)| m.step < st || (m.step == st && share < sh)) {
+            best = Some((m.step, share, m));
+        }
+    }
+    if let Some((_, _, m)) = best {
+        row.state = RowState::Coach;
+        row.potential = Some((base + 1).min(5));
+        row.move_id = Some(m.move_id.clone());
+    }
 }
 
 /// Most common rung among these current rungs; ties go lower. None when there are none.
@@ -1110,7 +1165,16 @@ impl HabitState {
 /// Did this task show the behaviour a move asks for? None when the fact is unknown, or the habit does not
 /// apply (F5 with no re-prompt): such a task is not eligible and counts neither way.
 pub fn observe(t: &JudgedTask, m: &MoveDef) -> Option<bool> {
-    if t.uncertain() || !job_matches(m, &t.job) || !rung::PACK_JOBS.contains(&t.job.as_str()) {
+    if t.uncertain() {
+        return None;
+    }
+    observe_seen(t, m)
+}
+
+/// `observe` for a task whatever its rung's certainty: whether the move's behaviour was seen, when every fact it
+/// names is known. None when a fact is unknown or the move is not for the task's job.
+pub fn observe_seen(t: &JudgedTask, m: &MoveDef) -> Option<bool> {
+    if !job_matches(m, &t.job) || !rung::PACK_JOBS.contains(&t.job.as_str()) {
         return None;
     }
     let f = &t.facts;
@@ -1820,6 +1884,73 @@ mod tests {
             moved_back: false,
         };
         assert_eq!(super::adopted(&[h(HabitState::Adopted), h(HabitState::Tried)]).len(), 1);
+    }
+
+    /// The silent case measured on the laptop 2026-12-01: every habit of today's rung adopted, tasks still read
+    /// as Assisted, so no row coached and no tip came for 8 days. Coaching must move on to the next habit.
+    #[test]
+    fn with_every_habit_at_the_rung_adopted_the_next_rungs_habit_is_coached() {
+        let (m, p) = (moves(), params());
+        let step1 = BTreeSet::from([
+            ("code_change".to_owned(), "brief".to_owned()),
+            ("code_change".to_owned(), "check_code".to_owned()),
+            ("code_change".to_owned(), "new_info".to_owned()),
+        ]);
+        // Assisted, brief given and result checked, but the whole task was never handed over (F13 no).
+        let t = |id: &str, day: i64, f13: bool| {
+            let f = facts(&[("F4", true), ("F6", true), ("F13", f13), ("F7", true)], None);
+            task(id, day, "tests", 1, "judged", false, &f, Some(0))
+        };
+        let ts = vec![t("a", 1, false), t("b", 2, false), t("c", 3, true)];
+        let r = type_rows(&ts, &m, &[], &step1, NOW, &p);
+        assert_eq!((r[0].state, r[0].move_id.as_deref()), (RowState::Coach, Some("hand_over")));
+        assert_eq!((r[0].today, r[0].potential), (Some(1), Some(2)), "it still aims one rung up");
+        let jr = job_rows(&ts, &m, &[], &step1, NOW, &p);
+        assert_eq!(jr[0].move_id.as_deref(), Some("hand_over"), "the job's row too, so every kind gets it");
+        // A habit shown on most tasks is not a gap: the next one is coached instead. Step 2 is all adopted here,
+        // so step 3: written_brief is seen on all three (F7 yes), F8 is unknown, so nothing is left.
+        let mut more = step1.clone();
+        more.insert(("code_change".to_owned(), "hand_over".to_owned()));
+        assert_eq!(type_rows(&ts, &m, &[], &more, NOW, &p)[0].state, RowState::NotSure);
+        // The lowest step wins even when a higher step's habit is seen less.
+        let low = |id: &str, day: i64| {
+            let f =
+                facts(&[("F4", true), ("F6", true), ("F13", true), ("F12", true), ("F1", true), ("F8", false)], None);
+            task(id, day, "tests", 1, "judged", false, &f, Some(0))
+        };
+        let mixed = vec![low("a", 1), low("b", 2), low("c", 3)];
+        // hand_over: F13 seen 3 of 3, not a gap. let_agent_edit needs F1 yes and F12 no (F12 counts follow-ups):
+        // seen 0 of 3, the step-2 gap, chosen over step 3's split_and_check (F8 no, also 0 of 3).
+        let r = type_rows(&mixed, &m, &[], &step1, NOW, &p);
+        assert_eq!(r[0].move_id.as_deref(), Some("let_agent_edit"), "lowest step first");
+        // A flagged habit is skipped.
+        let fl = |mv: &str| Flag {
+            job: "code_change".into(),
+            task_type: "tests".into(),
+            move_id: mv.into(),
+            action: "flag".into(),
+            reason: None,
+            utc_ms: NOW - DAY_MS,
+        };
+        let r = type_rows(&ts, &m, &[fl("hand_over")], &step1, NOW, &p);
+        assert_ne!(r[0].move_id.as_deref(), Some("hand_over"));
+    }
+
+    /// The other half of the silent case: AIQ couldn't tell whether the result was checked, so every task is
+    /// Uncertain and the row had no rung at all. The habits it could see still say what to try next.
+    #[test]
+    fn tasks_uncertain_because_the_check_is_unknown_still_get_the_next_habit() {
+        let (m, p) = (moves(), params());
+        let unsure = |id: &str, day: i64| {
+            task(id, day, "fix_bug", 1, "uncertain", false, &facts(&[("F4", false)], None), Some(0))
+        };
+        let ts: Vec<JudgedTask> = (0..3).map(|i| unsure(&format!("u{i}"), i + 1)).collect();
+        let r = type_rows(&ts, &m, &[], &BTreeSet::new(), NOW, &p);
+        assert_eq!(r[0].today, None, "no rung of its own");
+        assert_eq!((r[0].state, r[0].move_id.as_deref()), (RowState::Coach, Some("brief")));
+        // Too few tasks: still nothing.
+        let r = type_rows(&ts[..2], &m, &[], &BTreeSet::new(), NOW, &p);
+        assert_eq!(r[0].state, RowState::NotSure);
     }
 
     #[test]

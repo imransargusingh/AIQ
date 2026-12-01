@@ -49,9 +49,12 @@ pub enum Step {
     TipsOff,
     /// The session was first set aside as automated; a person's second prompt brought it back too late for a tip.
     LateFirstPrompt,
+    /// The label was sure the task only checks on work already running ("how's it going?"). Such a task has no
+    /// rung (`coach::is_progress_check`), so no tip is due: it is not a lost tip and leaves the counts.
+    ProgressCheck,
 }
 
-pub const ALL: [Step; 20] = [
+pub const ALL: [Step; 21] = [
     Step::Decided,
     Step::KindTooFew,
     Step::KindRightRung,
@@ -72,6 +75,7 @@ pub const ALL: [Step; 20] = [
     Step::LabelSkipped,
     Step::TipsOff,
     Step::LateFirstPrompt,
+    Step::ProgressCheck,
 ];
 
 impl Step {
@@ -97,6 +101,7 @@ impl Step {
             Step::LabelSkipped => "label_skipped",
             Step::TipsOff => "tips_off",
             Step::LateFirstPrompt => "late_first_prompt",
+            Step::ProgressCheck => "progress_check",
         }
     }
 
@@ -161,6 +166,7 @@ pub fn words(code: &str) -> &'static str {
         "label_late" => "kind label came after the next task started",
         "tips_off" => "next-step tips turned off",
         "late_first_prompt" => "started as automated, counted later",
+        "progress_check" => "a check on work already running: no tip needed",
         // Why a decided tip was held (card_decision reason codes).
         "daily_cap" => "daily tip limit reached",
         "quiet_period" => "quiet time after the last tip",
@@ -327,8 +333,12 @@ pub fn build(steps: &[StepRow], cards: &[CardRow], since_ms: i64, days: u32) -> 
     let mut f = TipFunnel { days, ..TipFunnel::default() };
     let mut decided: HashSet<&str> = HashSet::new();
     for (task, (first, last)) in latest_steps(steps, since_ms) {
-        f.tasks += 1;
         let step = Step::parse(&last.step);
+        if step == Some(Step::ProgressCheck) {
+            f.no_tip_needed += 1;
+            continue;
+        }
+        f.tasks += 1;
         let known = step.is_some_and(Step::kind_known);
         if known {
             f.kind_known += 1;
@@ -402,7 +412,7 @@ pub fn droughts(steps: &[StepRow], deliveries: &[DeliveryDay], now: Now, days: u
     let since = now.local_midnight_utc_ms() - days as i64 * DAY_MS - DAY_MS; // a day of slack for offset changes
     let shown: std::collections::HashSet<i64> = deliveries.iter().map(|d| local_day(d.utc_ms, d.offset_min)).collect();
     let mut per_day: HashMap<i64, Vec<&StepRow>> = HashMap::new();
-    for (first, last) in latest_steps(steps, since).values() {
+    for (first, last) in latest_steps(steps, since).values().filter(|(_, l)| l.step != Step::ProgressCheck.as_str()) {
         per_day.entry(local_day(first.utc_ms, first.offset_min)).or_default().push(last);
     }
     let mut out: Vec<TipDrought> = per_day
@@ -527,10 +537,11 @@ mod tests {
         let t = NOW.utc_ms - H;
         let steps: Vec<StepRow> = ALL.iter().enumerate().map(|(i, s)| step(&format!("t{i}"), *s, t)).collect();
         let f = build(&steps, &[], NOW.utc_ms - 24 * H, 1);
-        assert_eq!(f.tasks, ALL.len() as u32);
+        assert_eq!(f.tasks, ALL.len() as u32 - 1, "a progress check needs no tip");
+        assert_eq!(f.no_tip_needed, 1);
         assert_eq!(f.kind_known, 9, "decided, the six kind states, missing tip, label held");
         assert_eq!(f.tip_found, 1);
-        assert_eq!(f.no_tip.len(), ALL.len() - 1);
+        assert_eq!(f.no_tip.len(), ALL.len() - 2);
         assert!(f.no_tip.iter().all(|c| c.count == 1 && c.words != "other"));
         assert!(!f.no_tip.iter().any(|c| c.code == "decided"));
     }
@@ -700,6 +711,23 @@ mod tests {
         let r = droughts(&steps, &[], NOW, 7).remove(0).main_reason.unwrap();
         assert_eq!((r.code.as_str(), r.count), ("decided", 2));
         assert_eq!(r.words, "a tip was ready but held back");
+    }
+
+    /// Regression (laptop 2026-12-01): progress checks get no tip by design, yet counted as lost tips and made
+    /// days look dry. They leave the task counts, the lost list and the dry-day check.
+    #[test]
+    fn progress_checks_need_no_tip_and_never_make_a_day_dry() {
+        let yesterday = NOW.utc_ms - 24 * H;
+        let steps = [
+            step("a", Step::ProgressCheck, yesterday),
+            step("b", Step::ProgressCheck, yesterday + 1),
+            step("c", Step::ProgressCheck, yesterday + 2),
+            step("d", Step::NoMatch, yesterday + 3),
+        ];
+        assert!(droughts(&steps, &[], NOW, 7).is_empty(), "one task that could get a tip is a light day");
+        let f = build(&steps, &[], yesterday - 1, 7);
+        assert_eq!((f.tasks, f.no_tip_needed, f.lost.len()), (1, 3, 1));
+        assert!(f.no_tip.iter().all(|c| c.code != "progress_check"));
     }
 
     #[test]
