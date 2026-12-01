@@ -40,9 +40,12 @@ pub fn brief_may_change(facts_json: &str, reprompts: u32, job: &str) -> bool {
 /// r3: a fact AIQ couldn't tell lowers the rung once, never again at the next rung down (`place`). Imran
 /// 2026-11-12: a task the model placed at Delegated fell to Assisted only because AIQ couldn't tell whether the
 /// output was checked, the one fact both Delegated and Directed need (9 of 1,033 current judgments, all 3 -> 1).
-pub const RUBRIC_VERSION: &str = "r3";
+/// r4: an F6 AIQ couldn't tell, with no dispute, counts as checked (`checked`). An r3 judgment is kept: the tasks
+/// r4 could move are analyzed again only inside `CHECK_ASSUMED_WINDOW_MS` (`check_assumed_may_change`), so the
+/// re-analysis stays within the daily cap instead of re-reading every imported task.
+pub const RUBRIC_VERSION: &str = "r4";
 /// Judgments of these rubric versions stay current unless `rubric_changes`.
-pub const RUBRIC_VERSIONS_KEPT: [&str; 2] = ["r1", "r2"];
+pub const RUBRIC_VERSIONS_KEPT: [&str; 3] = ["r1", "r2", "r3"];
 
 /// Whether a kept judgment could place differently under the current rubric. r1 differs from r2 only where F6
 /// was unknown, undisputed, at `F6_HEDGED_THRESHOLD` or more, after a re-prompt (the stored F6 has no value when
@@ -82,13 +85,17 @@ fn unknown_twice(placement_json: &str) -> bool {
 /// against progress and research: the check of 2026-11-15 on Imran's laptop (30 find tasks, kind 14 of 30) read 7 as
 /// progress, every one a short status question, and 8 as research, 7 of them long asks that gather many items from
 /// mail, meetings or chats. A stored find from an earlier version is analyzed again once (`KINDS_REWORDED`).
-pub const JUDGE_VERSION: &str = "j9";
+/// j10 tells the model to assume the person checks the output (the Directed line of `SYSTEM`), as r4 does
+/// (Imran's card 2026-12-01, "Rule + analysis, test first"): the model's own rung, not only the rule, held most
+/// rung-1 code tasks with no sign of a check. A j9 or older analysis whose F6 was not told is analyzed again
+/// only inside `CHECK_ASSUMED_WINDOW_MS` (`check_assumed_may_change`).
+pub const JUDGE_VERSION: &str = "j10";
 /// An analysis of one of these versions stays current only when it names a kind today's list offers (Imran
 /// 2026-11-14, the Kinds re-cut card: "New list, re-analyze all unnamed"). A task with no job, the kind
 /// `other`, no kind recorded or a retired kind is analyzed again, once, because j7's list may now name it
 /// (trial 2026-11-14 on 103 past tasks with no sure rung, most of them with no job: j7 named a kind for 54).
 /// A named kind the list kept is not worth a model call.
-pub const JUDGE_VERSIONS_KEPT: [&str; 7] = ["j2", "j3", "j4", "j5", "j6", "j7", "j8"];
+pub const JUDGE_VERSIONS_KEPT: [&str; 8] = ["j2", "j3", "j4", "j5", "j6", "j7", "j8", "j9"];
 /// Kinds whose wording changed, with the version that changed it: an analysis from an earlier kept version that
 /// named one is analyzed again, once, because the new wording may name another kind (Imran's card 2026-11-15:
 /// "Sharpen the three definitions"). Only the kind that lost tasks is listed: research and progress gained words,
@@ -121,6 +128,18 @@ pub fn kind_outdated(v: &str, job: &str, task_type: Option<&str>) -> Option<&'st
         }
         Some(_) => None,
     }
+}
+/// How far back a task is analyzed again because j10 and r4 assume the check (`check_assumed_may_change`): 60
+/// days, so the ladder's two 30-day windows are both read the same way and a move up is not only the new rule.
+pub const CHECK_ASSUMED_WINDOW_MS: i64 = 60 * 24 * 60 * 60 * 1000;
+/// Whether an analysis from before j10 could place higher now that the check is assumed: its F6 came from the
+/// model and was not told (unknown or disputed; j10 may read a disputed one either way). A confident yes or no
+/// is unchanged by the new wording, and an analysis with no F6 stored is left alone.
+pub fn check_assumed_may_change(judge_version: &str, facts_json: &str) -> bool {
+    version_before(judge_version, "j10")
+        && aiq_contracts::judge::parse_stored_facts(facts_json)
+            .remove("F6")
+            .is_some_and(|f| f.value.is_none() && !f.log)
 }
 /// A model fact below this confidence counts as unknown (D10: the spike's correct facts sat at 0.5–0.6).
 pub const FACT_THRESHOLD: f64 = 0.6;
@@ -669,7 +688,7 @@ fit: this kind of task is well specified, checkable and repeatable enough that a
 
 RUNGS (place the task at the highest rung whose description is clearly met; when evidence is mixed, pick the lower rung and say why):
 1 Assisted: short ad hoc prompts or pasted snippets; the person does the work and AI fills in pieces.
-2 Directed: a structured request with goal, context and constraints; output checked before use. Not 2 if re-prompting adds nothing, or output is used unchecked.
+2 Directed: a structured request with goal, context and constraints. Assume the person checks the output before using it, even when the task does not show the check. Not 2 if re-prompting adds nothing, or the task shows the output was used unchecked.
 3 Delegated: a whole task handed to an agent with done criteria; the person reviews the result rather than doing the steps. Not 3 if the person makes most edits or drives each step. For ask_research: the whole question handed over with what a good answer needs, and the agent looked things up itself. For run_ship: the whole release or run handed over with a done check, and the agent ran the commands itself.
 4 Orchestrated: several agents or steps coordinated with a written spec and automated checks between steps. Not 4 with manual handoffs or no automated verification. For ask_research: a written brief and the question split across sub-agents. For run_ship: a written runbook with an automated check between steps.
 5 Factory: a reusable, versioned workflow that runs again with little change and others can trigger. Not 5 for one-off setups only this person runs.
@@ -978,11 +997,24 @@ fn hedged_review(f6: Merged, runs: &[Response], log: &LogFacts) -> Merged {
     if hedged_yes && log.reprompts >= 1 { Merged { value: Some(true), ..f6 } } else { f6 }
 }
 
+/// r4: AIQ assumes the person checks what the agent gives them (Imran 2026-12-01: "I think we should assume that
+/// the user does this"). Only a confident "used unchecked" fails; runs that disagree stay unknown. An unknown F6
+/// with no dispute held 99 of 137 sure rung-1 code tasks on Imran's laptop in the 30 days to 2026-12-01.
+fn checked(f: &Facts) -> Option<Gate> {
+    if f.f6.no() {
+        Some(Gate::Fails("F6"))
+    } else if f.f6.disputed {
+        Some(Gate::Unknown("F6"))
+    } else {
+        None
+    }
+}
+
 pub fn directed(f: &Facts) -> Gate {
     if f.reprompts >= 2 && f.f5.no() {
         return Gate::Fails("F5");
     }
-    need(&f.f4).or_else(|| need(&f.f6)).unwrap_or(Gate::Holds)
+    need(&f.f4).or_else(|| checked(f)).unwrap_or(Gate::Holds)
 }
 
 pub fn delegated(f: &Facts) -> Gate {
@@ -993,7 +1025,7 @@ pub fn delegated(f: &Facts) -> Gate {
         return Gate::Fails("F2");
     }
     let did = if f.ran_itself { &f.f14 } else { &f.f1 };
-    need(did).or_else(|| need(&f.f13)).or_else(|| need(&f.f6)).unwrap_or(Gate::Holds)
+    need(did).or_else(|| need(&f.f13)).or_else(|| checked(f)).unwrap_or(Gate::Holds)
 }
 
 fn checks_by_agent(f: &Facts) -> Option<Gate> {
@@ -1040,7 +1072,7 @@ pub fn missing(f: &Facts, rung: u8) -> Vec<Gate> {
                 push(Some(Gate::Fails("F5")));
             }
             push(need(&f.f4));
-            push(need(&f.f6));
+            push(checked(f));
         }
         3 => {
             if f.f12.yes() {
@@ -1051,7 +1083,7 @@ pub fn missing(f: &Facts, rung: u8) -> Vec<Gate> {
             }
             push(need(if f.ran_itself { &f.f14 } else { &f.f1 }));
             push(need(&f.f13));
-            push(need(&f.f6));
+            push(checked(f));
         }
         4 => {
             out.extend(missing(f, 3));
@@ -1534,12 +1566,15 @@ mod tests {
     }
 
     // r3, Imran 2026-11-12: the model placed a task at Delegated, the agent edited files, and AIQ couldn't tell
-    // whether the output was checked. Before r3 the same unknown fact also failed Directed: 3 -> 1.
+    // whether the output was checked. Before r3 the same unknown fact also failed Directed: 3 -> 1. Since r4 only
+    // runs that disagree leave the check untold (`checked`).
     #[test]
     fn a_fact_aiq_could_not_tell_lowers_the_rung_once() {
         let mut r = run(3);
-        r.f6_output_checked = yes(0.4);
-        let (_, p) = place(&[r.clone(), r.clone()], &agent_edit_log(), 0);
+        r.f6_output_checked = yes(0.9);
+        let mut other = run(3);
+        other.f6_output_checked = no(0.9);
+        let (_, p) = place(&[r, other], &agent_edit_log(), 0);
         assert_eq!((p.model_rung, p.current, p.uncertain), (3, 2, true), "{:?}", p.notes);
         assert_eq!(p.notes, vec!["Not Delegated: AIQ couldn't tell whether the output was checked before use."]);
         // A fact that is confidently missing still lowers each rung that needs it.
@@ -1549,7 +1584,7 @@ mod tests {
         assert_eq!(p.current, 1, "{:?}", p.notes);
         // A different unknown fact at the next rung still lowers it.
         let mut d = run(3);
-        d.f6_output_checked = yes(0.4);
+        d.f13_whole_outcome_handed_over = yes(0.4);
         d.f4_goal_context_constraints = yes(0.3);
         let (_, p) = place(&[d.clone(), d], &agent_edit_log(), 0);
         assert_eq!(p.current, 1, "Directed is lowered for F4, a fact not yet counted: {:?}", p.notes);
@@ -1881,8 +1916,8 @@ mod tests {
     #[test]
     fn the_prompt_names_every_offered_kind_on_its_jobs_line_and_no_retired_one() {
         use aiq_contracts::judge::{RETIRED_TASK_TYPES, TASK_TYPES};
-        assert_eq!(JUDGE_VERSION, "j9");
-        assert!(JUDGE_VERSIONS_KEPT.contains(&"j8"));
+        assert_eq!(JUDGE_VERSION, "j10");
+        assert!(JUDGE_VERSIONS_KEPT.contains(&"j9"));
         let section = &SYSTEM[SYSTEM.find("TASK TYPE (").unwrap()..SYSTEM.find("task_type_confidence:").unwrap()];
         let line = |job: &str| section.lines().find(|l| l.starts_with(&format!("- {job}: "))).unwrap_or_default();
         let names =
@@ -1996,6 +2031,62 @@ mod tests {
         assert!(p.uncertain);
     }
 
+    /// r4 and j10, Imran 2026-12-01: "I think we should assume that the user does this." A check AIQ couldn't see
+    /// counts at Directed and Delegated; a confident "used unchecked" still fails each rung; runs that disagree
+    /// stay untold. On Imran's laptop 99 of 137 sure rung-1 code tasks in 30 days were held only by an untold F6.
+    #[test]
+    fn a_check_aiq_could_not_see_is_assumed_and_a_confident_no_still_counts() {
+        let mut r = run(3);
+        r.f6_output_checked = yes(0.3);
+        let (f, p) = place(&[r.clone(), r], &agent_edit_log(), 0);
+        assert_eq!(f.f6.value, None);
+        assert_eq!((p.current, p.uncertain), (3, false), "{:?}", p.notes);
+        assert_eq!((directed(&f), delegated(&f)), (Gate::Holds, Gate::Holds));
+        assert!(missing(&f, 3).is_empty(), "nothing to coach for a check that is assumed");
+
+        let mut n = run(3);
+        n.f6_output_checked = no(0.9);
+        let (f, p) = place(&[n.clone(), n], &agent_edit_log(), 0);
+        assert_eq!(p.current, 1, "{:?}", p.notes);
+        assert_eq!(directed(&f), Gate::Fails("F6"));
+        assert_eq!(missing(&f, 2), vec![Gate::Fails("F6")]);
+
+        let mut a = run(2);
+        a.f6_output_checked = yes(0.9);
+        let mut b = run(2);
+        b.f6_output_checked = no(0.9);
+        let (f, _) = place(&[a, b], &agent_edit_log(), 0);
+        assert_eq!(directed(&f), Gate::Unknown("F6"), "runs that disagree are not assumed either way");
+    }
+
+    /// The prompt says the same as the rule, so the model's own rung is not held at Assisted for a check it can't
+    /// see (the check reader reads the same rung lines through `check_system`).
+    #[test]
+    fn the_prompt_assumes_the_check_at_directed() {
+        let line = SYSTEM.lines().find(|l| l.starts_with("2 Directed:")).unwrap();
+        assert!(line.contains("Assume the person checks the output"), "{line}");
+        assert!(line.contains("the task shows the output was used unchecked"), "{line}");
+        assert!(check_system().contains(line));
+    }
+
+    /// Only an analysis from before j10 with a model F6 it couldn't tell is read again; a told F6, a log F6 or an
+    /// analysis at j10 is left alone. The queue adds the 60-day window (judge.rs `check_assumed`).
+    #[test]
+    fn only_untold_checks_from_before_j10_are_read_again() {
+        let f6 = |v: &str, src: &str| {
+            format!(r#"{{"F6":{{"value":{v},"confidence":0.4,"source":"{src}","disputed":false}}}}"#)
+        };
+        assert!(check_assumed_may_change("j9", &f6("null", "model")));
+        assert!(check_assumed_may_change("j2", &f6("null", "model")));
+        assert!(!check_assumed_may_change("j10", &f6("null", "model")));
+        assert!(!check_assumed_may_change("j9", &f6("true", "model")));
+        assert!(!check_assumed_may_change("j9", &f6("false", "model")));
+        assert!(!check_assumed_may_change("j9", &f6("null", "log")));
+        assert!(!check_assumed_may_change("j9", "{}"), "no F6 stored");
+        assert_eq!(CHECK_ASSUMED_WINDOW_MS, 60 * 86_400_000);
+        assert!(RUBRIC_VERSIONS_KEPT.contains(&"r3"), "r3 analyses are kept outside the window");
+    }
+
     /// Eval cases h02, h11, h20 (golden g1): every run says the output was checked, at 0.5 to 0.55, and the
     /// person came back after seeing it. That counts as checked; without the person coming back, or below
     /// 0.5, or when the runs disagree, it stays unknown.
@@ -2012,7 +2103,7 @@ mod tests {
         let once = log_facts(&turns(&["add a --since flag"], None));
         let (f, p) = place(&[r.clone(), r.clone()], &once, 0);
         assert_eq!(f.f6.value, None, "no sign the person saw the output");
-        assert_eq!((p.current, p.uncertain), (1, true));
+        assert_eq!((p.current, p.uncertain), (2, false), "r4: a check AIQ couldn't see is assumed");
 
         let mut low = r.clone();
         low.f6_output_checked = yes(0.45);
@@ -2248,7 +2339,7 @@ mod tests {
             assert_eq!(missing(&back, rung), missing(&f, rung), "rung {rung}");
         }
         let empty = facts_from_json("{}", 0, "code_change");
-        assert_eq!(missing(&empty, 2), vec![Gate::Unknown("F4"), Gate::Unknown("F6")]);
+        assert_eq!(missing(&empty, 2), vec![Gate::Unknown("F4")], "r4: an untold check is assumed");
     }
 
     #[test]
