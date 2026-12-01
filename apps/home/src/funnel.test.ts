@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byReason, dayWords, droughtLine, funnelInsight, lostAt, otherLine, stages } from "./funnel";
+import { byReason, dayWords, droughtLine, funnelInsight, lostAt, noTipNeededLine, otherLine, stages } from "./funnel";
 import type { TipFunnel } from "./types";
 
 const f = (o: Partial<TipFunnel> = {}): TipFunnel => ({
@@ -32,6 +32,12 @@ describe("tip funnel", () => {
     n.slice(1).forEach((x, i) => expect(x).toBeLessThanOrEqual(n[i]));
     expect(otherLine(laptop)).toBe("Also shown this week: 1 tip from earlier tasks or mid-task.");
     expect(otherLine(f({ other_shown: 0 }))).toBeNull();
+  });
+
+  it("says progress checks are left out because they need no tip", () => {
+    expect(noTipNeededLine(f({ no_tip_needed: 16 }))).toBe("Not counted: 16 progress checks, which need no tip.");
+    expect(noTipNeededLine(f({ no_tip_needed: 1 }))).toBe("Not counted: 1 progress check, which needs no tip.");
+    expect(noTipNeededLine(f())).toBeNull();
   });
 
   it("lists the tasks lost at the marked bar", () => {

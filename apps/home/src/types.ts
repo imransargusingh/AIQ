@@ -102,6 +102,8 @@ export interface TipFunnel {
   /** Of the tip_found tasks: tip shown, and of those, opened. Never more than tip_found. */
   tip_shown: number;
   tip_opened: number;
+  /** Progress checks the label recognised: no tip is due, so they are not in `tasks`. */
+  no_tip_needed?: number;
   /** Other tips shown in the period: mid-task tips, and tips for tasks from before the funnel counted. */
   other_shown: number;
   /** Tasks with no tip, newest first (capped in Rust). */

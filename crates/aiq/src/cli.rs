@@ -702,6 +702,9 @@ pub fn render_funnel(f: &aiq_contracts::frames::TipFunnels) -> String {
         if !p.no_tip.is_empty() {
             out += &format!("  No tip: {}\n", list(&p.no_tip));
         }
+        if p.no_tip_needed > 0 {
+            out += &format!("  Not counted: {} progress checks, which need no tip\n", p.no_tip_needed);
+        }
         if !p.held.is_empty() {
             out += &format!("  Held: {}\n", list(&p.held));
         }

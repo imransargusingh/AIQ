@@ -741,6 +741,25 @@ fn a_sure_question_label_stores_no_guess_until_questions_earn_label_tips() {
     assert_eq!((l.checked, l.right), (0, 0), "an unearned question label never counts against label tips");
 }
 
+/// A progress check ("how's it going?") gets no tip by design, so it is recorded as needing none, never as a lost
+/// tip, and the dry-day note doesn't count it (laptop 2026-12-01: 16 of 61 tasks were these).
+#[test]
+fn a_sure_progress_check_label_needs_no_tip_and_leaves_the_counts() {
+    let mut h = H::new();
+    h.seed();
+    let _asked = with_labeller(&mut h);
+    let t = h.prompt("copilot-cli", "a", UNLIKE);
+    store_label_of(&h, &t, "a", "ask_research", "progress", 0.95);
+    h.svc.on_kind_label(&t).unwrap();
+    assert_eq!(last_step(&h, &t), "progress_check");
+    assert!(full(h.cp_turn_end("a")).is_none());
+    let now = Now { utc_ms: h.now(), offset_min: 0 };
+    let f = aiq_core::funnel::tip_funnels(&Store::open(&h.path).unwrap(), now).unwrap().today;
+    assert_eq!(f.no_tip_needed, 1, "{f:?}");
+    assert!(f.lost.iter().all(|x| x.task_id != t), "not a lost tip");
+    assert!(f.no_tip.iter().all(|c| c.code != "progress_check"));
+}
+
 #[test]
 fn labels_have_their_own_self_check_hold_tips_below_eight_in_ten_and_keep_being_checked() {
     let mut h = H::new();

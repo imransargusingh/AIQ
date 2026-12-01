@@ -2571,7 +2571,8 @@
       "tip_shown": 0,
       "tip_opened": 0,
       "other_shown": 0,
-      "lost": []
+      "lost": [],
+      "no_tip_needed": 0
     },
     "week": {
       "days": 7,
@@ -2589,7 +2590,8 @@
       "tip_shown": 0,
       "tip_opened": 0,
       "other_shown": 0,
-      "lost": []
+      "lost": [],
+      "no_tip_needed": 0
     },
     "droughts": []
   }
