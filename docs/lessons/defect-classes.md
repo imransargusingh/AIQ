@@ -1608,6 +1608,12 @@ summary: >-
 - **Sweep:** every reader of a tool's log that decides "typed": Copilot `typed_message` (import and live
   steering) now skips the flag. Claude Code reads its transcript's own markers (`isMeta`, sidechains, entrypoint).
   Copilot's live hook prompt has no such field; whether autopilot fires it is measured (`copilot_continuations.py`).
+  **Measured 2026-11-23** (`live_autopilot.py`, laptop, matched by text): of 41 live Copilot sessions, 0 live
+  prompts AIQ counted were autopilot turns (25 Copilot CLI and 243 VS Code prompts matched a typed record). The
+  autopilot records there (7 in 3 sessions) have empty text and never reached AIQ live. The 11-15 "1 of 4" was a
+  3-second nearness proxy, not a text match. A live check against the log was built and dropped: no leak to stop,
+  and 8 of 33 Copilot CLI prompts (2 of 245 VS Code) found no record, so each would have waited 10 s. Lesson: a
+  nearness proxy is a lead, never the count; match on the record's own content before building a fix.
 - **Control (build):** `COPILOT_READER` 3 re-reads every Copilot file once, so past sessions are counted again.
 - **Control (tests):** `autopilot_continuations_are_not_typed_turns`, `an_apps_autopilot_sessions_are_set_aside_and_imported_ones_are_read_again`,
   and in `copilot_shapes.rs` `autopilots_own_follow_ups_are_never_typed` on the real-shaped fixture (red before).
@@ -1707,3 +1713,185 @@ summary: >-
   paused on 0 of 5 j8 readings) and the DC-094 lines in `check_reads_judged_tasks_blind_stores_each_reading_and_reports_agreement`.
 - **Rule:** evidence about an analysis expires when the analysis is *due* to change, not only once it has changed.
   One function says what is due, and every reader asks it.
+
+### DC-095 — Two computers that each think a copied session is theirs
+- **Signature:** 2026-11-15, Imran's laptop and Devbox CPC-imran-SJZWD (`kinds_after.py`, `doubles_trace.py`,
+  read-only). 33 tasks had two j7 analyses. The Devbox wrote each one first, and the laptop wrote it again 10 to 60
+  minutes later. They came from 25 Copilot sessions present on both computers, with the same folder and the same
+  file time to the millisecond (a copied profile). That cost about 66 extra premium requests.
+- **Why it survives:** an imported task's id is `import:<tool>:<session>:<seq>`, the same on every computer that
+  imports the file. Sync's `INSERT OR IGNORE` drops the other computer's copy of a session this computer already
+  holds, so each store sees the session as its own (`computer IS NULL`). "Only the computer that saw a task
+  analyzes it" was checked by `computer`, which can't tell "only here" from "here too".
+- **Sweep:** every reader that decides "this computer analyzes it": the judge queue (background pass, `aiq analyze`,
+  `aiq analyze --dry-run` and `--versions`). Home's "waiting" count counts only tasks with no analysis at all, so it
+  is not affected. Accuracy checks are each computer's own and are not synced.
+- **Control (build):** `Store::analyzed_elsewhere` lists the tasks whose newest analysis another computer wrote,
+  while that computer still syncs. `judge::queue_here` leaves those tasks to it, unless the task grew here (the other
+  copy can't see the new prompts). A computer silent for 14 days (`ELSEWHERE_HEARD_WITHIN_MS`) hands its tasks
+  back. After one sync both stores agree on the newest analysis, so a version change is redone by one computer.
+- **Not covered:** two computers that analyze the same new task before either syncs still both pay once. Neither
+  can know of the other until a file arrives.
+- **Control (tests):** `a_task_another_computer_analyzed_last_is_left_to_it` (red with the guard off: "the Devbox
+  redoes it").
+- **Rule:** when two copies can share one id, "who owns it" must be decided from data both sides end up holding,
+  never from where each side first saw it.
+
+### DC-096 — A coach that falls silent once the current rung's habits are done
+- **Signature:** 2026-12-01, Imran's laptop store (read-only replay of `coaching::Cache`). No next-step tip was decided
+  after 23 Nov. Since 21 Nov, 15 code and doc tasks had a known kind but every row was "not sure": every step-1 and
+  step-2 code habit was Adopted (written brief 15 of 16, test output 9 of 12, whole task handed over 13 of 19), so
+  `rate` found no move at today's rung and stopped. The rung stayed at Assisted mostly because the check fact was
+  unknown (99 of 138 rung-1 code tasks), which no habit can move. Another 16 tasks were progress checks, which
+  get no rung by design, counted as lost question tips.
+- **Why it survives:** the row rule looked only at moves of today's rung, and only through `moves_for`, which needs
+  a confident "no" at the next rung's gate. A person who has done everything at that rung, or whose gate AIQ can't
+  read, got nothing. The goal (help people climb) was not encoded as a rule, only implied by the move table.
+- **Sweep:** kind rows and job rows (both through `rate`); a row whose tasks are all Uncertain (no rung at all) took
+  the same early return. The live tip, Home's "could reach" and the reach split all read these rows. The funnel and
+  dry-day note read `tip_path` steps, where progress checks fell into `label_not_coached`.
+- **Control (build):** `coach::next_habit_row`: when no move clears the majority, coach the habit these tasks show
+  least, from the lowest step at or above today with one not adopted, not flagged, and missing on most of at least
+  `recurring_min` tasks where AIQ could see it (Uncertain tasks included, through `observe_seen`). A sure
+  `ask_research`/`progress` label records `Step::ProgressCheck`, which leaves the funnel's tasks, lost list and dry days.
+- **Control (tests):** `with_every_habit_at_the_rung_adopted_the_next_rungs_habit_is_coached`,
+  `tasks_uncertain_because_the_check_is_unknown_still_get_the_next_habit` (both red before: "not_sure"),
+  `progress_checks_need_no_tip_and_never_make_a_day_dry`, `a_sure_progress_check_label_needs_no_tip_and_leaves_the_counts`.
+- **Rule:** a coach must always have a next step while the person has a habit left to learn. "Nothing at this rung"
+  means look one rung up, never silence.
+
+### DC-097 — A rung gate that needs evidence the logs can't show
+- **Signature:** 2026-12-01, Imran's laptop store (read-only probe, 30 days). 99 of 137 sure rung-1 code tasks were
+  held at Assisted only because AIQ couldn't tell whether the output was checked. Of 122 such tasks, 93 had no
+  prompt after the agent's first reply: the check happens in the editor or the terminal, off the transcript. The
+  analysis prompt said the same ("not 2 if output is used unchecked"), so the model's own rung was also 1 on most.
+  Imran: "I think we should assume that the user does this."
+- **Why it survives:** an unknown fact and a confident "no" both failed the gate, and r3 only stopped the same
+  unknown from lowering twice. The rule asked for proof of a habit AIQ has no way to see on most surfaces.
+- **Sweep:** the F6 need in `directed`, `delegated` and `missing` (rungs 2 and 3; 4 reads 3); the Directed line of
+  `SYSTEM`, which the check reader shares through `check_system`. F4, F13 and F1 are read from the prompt or the
+  logs, so they can be seen; F9 is always unknown and gates Factory only (parked, see aiq-rung-habits-proposal).
+- **Control (build):** r4 `rung::checked`: an F6 with no dispute counts unless it is a confident no. j10 tells the
+  model to assume the check. `check_assumed_may_change` plus judge.rs `check_assumed` analyze again, once, the tasks
+  from the last 60 days whose F6 was not told; older ones keep their analysis (r3 and j9 are kept).
+- **Control (tests):** `a_check_aiq_could_not_see_is_assumed_and_a_confident_no_still_counts`,
+  `the_prompt_assumes_the_check_at_directed`, `only_untold_checks_from_before_j10_are_read_again`, the queue window
+  in `an_earlier_versions_analysis_stays_only_with_a_kind_on_todays_list`, and the re-recorded golden replay.
+- **Rule:** a gate may only ask for a fact AIQ can observe. When the evidence lives off the transcript, assume the
+  common case and fail only on a confident sign of the opposite.
+
+### DC-098 — A version bump re-runs a "read again once" rule meant for an older change
+- **Signature:** 2026-12-01, 0.1.72 on Imran's laptop. The re-analysis for j10 (assume the check, DC-097) was forecast at
+  about 106 tasks and queued about 186. Measured on a store copy with the real queue: of the 89 tasks redone in the
+  first hours, 64 were j9 analyses with no job or the kind `other`, and 60 more waited, from any age. j10 changed
+  only the Directed line; those tasks had already been read against today's kinds list.
+- **Why it survives:** `kind_outdated` keyed the Kinds re-cut rule (11-14: a task with no job, `other` or no kind is
+  read again once) on "any version that is not today's". Each bump of `JUDGE_VERSION` turned the last version into a
+  kept one and re-armed the rule. The test encoded it: it took the newest kept version as an example of "outdated".
+  The forecast read the F6 rule alone, so it could not see the second rule.
+- **Sweep:** `kind_outdated` (no job, `other`, no kind; a retired kind and `KINDS_REWORDED` were already keyed to
+  versions that existed when the list changed). Latent sibling: `brief_may_change` in judge.rs is keyed on "fact set
+  is not today's", so a future fs6 would read fs5 analyses again for a brief fs5 already read; key it to fs5 when fs6
+  is cut. Rubric changes are keyed on r1 and on the placement text, not on the version.
+- **Control (build):** `rung::KINDS_LIST_VERSION` (j9): an unnamed kind is read again only when its analysis is
+  older than the list. Bump it only with a list or job-line change.
+- **Control (tests):** `unnamed_kinds_are_read_again_only_from_before_todays_list` (red before: j9 `other` was
+  outdated under j10); judge.rs version test now uses j8 as its kept-but-older example.
+- **Rule:** a "read again once" rule names the version of the change that motivated it. Before any version bump,
+  forecast the queue with the real `queue` on a store copy, not with one rule's own predicate.
+- **Recurrence note (r5, 2026-12-01):** the same signature had a second cause in DC-097's own control: runs that
+  disagree on F6 still counted as "couldn't tell". After the j10 re-analysis the two Copilot runs (Sol, then Luna)
+  split on F6 for 80 of 243 tasks, the two Claude runs for 2 of 63. Imran: "assume the user checked - unless there is
+  clear evidence to the contrary". r5 `checked` fails only on a confident no; `split_check_may_change` re-reads the
+  held-down ones in the 60-day window (measured with the real queue on a laptop copy: 22 tasks). Test:
+  `only_judgments_held_down_by_a_split_check_are_read_again`.
+
+### DC-099 — A private name written where the public can read it
+- **Signature:** 2026-12-01, the whole-product review. The team tips repo's address is private: by option B
+  (2026-11-08) it ships inside the program and is never written in this repo. A search of the tracked files found
+  its host name twice, in a logged prompt in the audit log and in a test comment in `team_tips.rs`. Both came from
+  the change that built option B. That change's pull request description names the host and the repo too.
+- **Why it survives:** the rule was prose only (a comment, `docs/team-tips/README.md`, project memory), and nothing
+  ran it. A repo check cannot name what the repo must not hold, so no grep rule was written. The session that knew
+  the address wrote the audit entry, the comment and the description, and an audit entry stores its prompt word
+  for word (AL4: redact before logging).
+- **Sweep (measured 2026-12-02, counts only, no name printed):** tracked files: 2 lines, the host only; the owner
+  and repo names are in none. Git history over every branch, tag and pull request head (1,025 commits): one change
+  brought the host in, as a squash and its branch commit; it is still in the same two files at 45 of 74 tags, 84 of
+  241 branches and 116 of 325 pull request heads. No commit message, tag message or ref name holds a part. Issue
+  and pull request text and comments (326 and 13): one description. Release notes: none. Release zips: `aiq.exe`
+  holds the address by design (option B): present in the first release after the change and in the latest, absent
+  in the one before.
+- **Control (CI):** `.github/workflows/private-names.yml` runs `.github/scripts/private_names.py` on every pull
+  request and every push to main, with no path filter. It reads the address from the secret the release uses, so
+  the repo still holds no private name. It fails when any part (host, owner, repo, in any letter case) is in a
+  tracked file's content or path, in the pull request's title or description, in the message of a commit the pull
+  request adds, or in a pushed commit message. A name in a pull request's commit message is caught there, before a
+  merge takes it into main's history; for that the job checks out the whole history, and a run that cannot read
+  the pull request's commits fails. It prints a path and a line number, never the text it found. A run that should
+  have the address and does not fails; a pull request from a fork cannot read the secret and is not checked.
+- **Control (tests):** `.github/scripts/test_private_names.py` runs in the same workflow before the check: a name
+  planted in a logged prompt, a comment, a UTF-16 file, a path, a pull request description, a commit message of
+  the pull request and a pushed commit message each fail, and no output holds the planted name. Red before the
+  fix: on main the check found both lines.
+- **Instances:** the test comment now says "the team's git host". In the logged prompt the name is now
+  `[REDACTED:internal-host]`: an agent's edit of a past audit entry was stopped, the owner approved it on
+  2026-12-02, and a new audit entry records the edit (AL4, AL6). The description of the pull request that brought
+  the name in was edited the same day; its old text stays in that pull request's edit history until the owner
+  deletes the revision there.
+- **Not covered:** a branch that has no pull request yet (nothing runs until one opens); Actions logs; a fork. Old
+  commits, tags and release files are unchanged: rewriting history is the owner's decision.
+- **Rule:** a rule about a name that must never be written needs a check that reads the secret itself. An agent
+  that knows a private name writes "the team's git host", never the name: in code, logs, commit messages and pull
+  request text.
+
+### DC-100 — A generated doc whose hand-written rule prose is not tied to the rules it restates
+- **Signature:** 2026-12-01 whole-product review of 0.1.73. `docs/rungs-and-habits.md` is generated, and its CI
+  check (#324) went green while two of its sentences were false: #325 changed the F6 rule (a split counts as
+  checked) three hours after #324 landed and touched neither the doc nor its generator. The same review found seven
+  more plan statements that differ from the code: Delegated does not re-test Directed's needs; a check AIQ can't
+  see can count against you; "Always a next habit" fails after Don't show again, Snooze or a flag; the rung-model
+  accuracy bar is applied nowhere; the coaching spec promises encryption at rest, three platforms, an on-device
+  model and "nothing leaves the device"; the privacy page says the accuracy check runs only when you run it and the
+  update check runs once a day.
+- **Why it survives:** the generator reads the pack, the Kinds and the rung words from code, but its rung and
+  coaching sentences are hand-written strings, and `docs.yml` ran only when the pack, the Kinds, the rung words or
+  the generator changed. A rule change in `rung.rs` or `coach.rs` could not fail any check. The specs, the privacy
+  page and the threat model have no check at all; they were written before the feature and not reopened when the
+  behaviour moved (r4, r5, sync, the weekly re-check, the 15-minute Home check).
+- **Sweep:** the nine statements above (fixed in this change); `README.md` repeated "a daily update check" (fixed);
+  the threat model and privacy review listed SQLCipher, signed packs, the WASM sandbox and signed updates as
+  controls and had no rows for sync, updates, team tips or kind labels (brought up to date). Not swept here: the
+  guide, README and landing page say Directed means you "check what it gives you" while the rule assumes the check
+  (review "Plans", three meanings of Directed); four specs and five ADRs past their review date.
+- **Control (build):** the generator fingerprints the bodies of the rule functions its prose restates
+  (`RULE_SOURCES`: `checked`, `directed`, `delegated`, `place`, `rate`, `next_habit_row`, `moves_for`, `tip_pref`
+  and others, plus `FACT_THRESHOLD`) into the doc. `--check` fails with "a rung or coaching rule changed" when one
+  of them changes and the doc was not regenerated, and fails when a listed function is renamed or removed.
+  `docs.yml` now runs on `rung.rs` and `coach.rs`. It cannot read the prose: it forces a look at the sentences, not
+  a correct one.
+- **Control (tests):** red first, run locally: putting back the pre-r5 `checked` rule fails `--check` with the
+  rule message; renaming `delegated` fails with "not found"; a test-only line appended to `coach.rs` stays green.
+- **Rule:** a generated doc's hand-written prose is tied by a fingerprint to the code it restates, and a spec or
+  privacy statement about behaviour is re-checked in the same PR that changes the behaviour.
+
+### DC-101 — A release tested only against itself, never from what people already have
+- **Signature:** 2026-12-01 whole-product review, finding U. Every release step installed the new build over itself
+  under a made-up higher number (`v99.0.0`), on a store that held a handful of test rows. No step started from the
+  release people actually run, with a store that had real rows in it. A store-format change, or a core that cannot
+  start on real data, would first be seen on people's computers, and updates install by themselves.
+- **Why it survives:** the self-update tests prove the update *machinery* (checksum, waiting, swap, put back) and pass
+  every time, so the gap looks covered. The design gate G4 ("upgrade from the previous release keeps the store")
+  stayed "Not run" in `docs/design/private-alpha.md` since the alpha started.
+- **Sweep:** release.yml steps (all over-itself or stand-in zips); `packaging/windows/tests/*` (network stand-ins);
+  `aiq-store` tests migrate stores built by this build's own earlier migrations (`Store::open_with(.., &MIGRATIONS[..n])`
+  in tests/store.rs and tests/sync.rs), never a store a released build wrote. Not covered still: going back across a store-format change (finding U, a separate fix).
+- **Control (CI gate):** the release workflow's `upgrade-from-published` job
+  (`packaging/windows/tests/upgrade-from-published.ps1`): installs the newest published release older than the build
+  with its own install.ps1, seeds the store through that release's `aiq import`, hooks and settings, updates with that
+  release's `upgrade.ps1 -Check -Apply` from a stand-in feed offering this build, then fails unless the updated core
+  runs and answers, the store's format number equals this build's migration count, no table lost rows, the seeded
+  prompt text is still there and a new prompt is stored. `draft-release` needs it, so no draft without it. It also
+  runs on any PR that touches `crates/aiq-store/**`.
+- **Rule:** a release test starts from what people have (the last published build and a store it wrote), not from
+  the build under test.

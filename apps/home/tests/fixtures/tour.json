@@ -3018,8 +3018,8 @@
     "split": {
       "tasks": 38,
       "finished": 16,
-      "could": 12,
-      "needs": 10,
+      "could": 15,
+      "needs": 7,
       "uncertain": 2,
       "no_rung": {
         "progress_check": 0,
@@ -3286,9 +3286,15 @@
         "uncertain": 0,
         "per_week": 0.7,
         "today": 2,
-        "potential": null,
-        "state": "not_sure",
-        "next": null,
+        "potential": 3,
+        "state": "coach",
+        "next": {
+          "move_id": "written_brief",
+          "habit": "Keep an instructions file in the repo and point to it",
+          "why": "an instructions file gives every task the same build, test and done rules, so the agent can plan alone.",
+          "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
+          "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it."
+        },
         "ranked_last": false,
         "last_task_id": "019000000067-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -3682,8 +3688,8 @@
         "split": {
           "tasks": 34,
           "finished": 16,
-          "could": 8,
-          "needs": 10,
+          "could": 11,
+          "needs": 7,
           "uncertain": 2,
           "no_rung": {
             "progress_check": 0,
@@ -3942,9 +3948,15 @@
             "uncertain": 0,
             "per_week": 0.7,
             "today": 2,
-            "potential": null,
-            "state": "not_sure",
-            "next": null,
+            "potential": 3,
+            "state": "coach",
+            "next": {
+              "move_id": "written_brief",
+              "habit": "Keep an instructions file in the repo and point to it",
+              "why": "an instructions file gives every task the same build, test and done rules, so the agent can plan alone.",
+              "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
+              "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it."
+            },
             "ranked_last": false,
             "last_task_id": "019000000067-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -4863,7 +4875,8 @@
           "opening": "",
           "detail": ""
         }
-      ]
+      ],
+      "no_tip_needed": 0
     },
     "week": {
       "days": 7,
@@ -5010,7 +5023,8 @@
           "opening": "",
           "detail": ""
         }
-      ]
+      ],
+      "no_tip_needed": 0
     },
     "droughts": [
       {

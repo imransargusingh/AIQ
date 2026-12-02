@@ -270,6 +270,9 @@ pub struct TipFunnel {
     /// The tasks that got no tip, newest first (at most `funnel::LOST_MAX`), so a person can see which ones and why.
     #[serde(default)]
     pub lost: Vec<FunnelTask>,
+    /// Progress checks ("how's it going?") the label recognised: no tip is due, so they are not in `tasks`.
+    #[serde(default)]
+    pub no_tip_needed: u32,
 }
 
 /// A new task that got no next-step tip, and why.

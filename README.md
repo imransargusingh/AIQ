@@ -3,7 +3,7 @@
 A private coach for how you work with AI agents. AIQ learns from how you work in Claude Code, GitHub
 Copilot CLI and VS Code, on your own computer. It shows where each kind of task sits on a five-rung ladder,
 which habits would move it up, and, at a natural pause, one short tip. Your prompts stay on your own computers.
-What does go out (analysis calls through your own Copilot or Claude Code, and a daily update check) is in
+What does go out (analysis calls through your own Copilot or Claude Code, and update checks to GitHub) is in
 [AIQ privacy and terms](docs/privacy-and-terms.md).
 
 Windows, private alpha. Download the latest release from
@@ -135,6 +135,22 @@ Add it with `aiq team-tips add <folder>`; `aiq team-tips check` lists which habi
 
 ## Install (Windows)
 
+In a normal (not administrator) PowerShell window, run:
+
+```powershell
+irm https://imransargusingh.github.io/AIQ/install.ps1 | iex
+```
+
+This downloads and runs [`install.ps1`](site/install.ps1) ([as served](https://imransargusingh.github.io/AIQ/install.ps1)),
+so read it first if you like. It finds the latest published release, downloads its
+`aiq-<version>-windows-x64.zip` and `SHA256SUMS`, stops unless the zip's SHA-256 matches, then runs the
+installer inside. The checksum shows the download is intact; it does not prove who published it. AIQ is not
+code-signed, so Windows may warn you, and a company policy that blocks scripts still applies. To install
+without opening AIQ home afterwards:
+`& ([scriptblock]::Create((irm https://imransargusingh.github.io/AIQ/install.ps1))) -NoLaunch`
+
+**Or from the zip:**
+
 1. Download `aiq-<version>-windows-x64.zip` from [Releases](https://github.com/imransargusingh/AIQ/releases/latest)
    and unzip it.
 2. Double-click `install.cmd`, or run `powershell -ExecutionPolicy Bypass -File .\install.ps1` in a normal
@@ -215,5 +231,5 @@ the mirror has the newer version.
 | `apps/home` | AIQ home: React UI (`src`), Tauri shell (`src-tauri`), UI tests (`tests`) |
 | `extensions/vscode` | The VS Code extension that shows tips after a Copilot agent turn |
 | `packaging/windows` | `install.ps1`, `install.cmd`, `upgrade.ps1` |
-| `site/` | The public landing page |
+| `site/` | The public landing page and `install.ps1`, the one-command install |
 | `docs/` | Specs, architecture, ADRs, designs, privacy and terms |

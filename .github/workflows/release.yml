@@ -12,11 +12,13 @@ on:
   pull_request:
     paths:
       - "packaging/**"
+      - "site/install.ps1"
       - "crates/aiq/src/install.rs"
       - "crates/aiq/src/install_vscode.rs"
       - "extensions/vscode/**"
       - "crates/aiq-core/src/update.rs"
       - "crates/aiq-core/src/autostart.rs"
+      - "crates/aiq-store/**"
       - ".github/workflows/release.yml"
   workflow_dispatch:
     inputs:
@@ -152,6 +154,15 @@ jobs:
           if ($again -notmatch 'Analysis is already on') { Write-Error "analysis not turned on at install: $again"; exit 1 }
           & (Join-Path $bin 'aiq.exe') uninstall copilot --yes
           if (Test-Path (Join-Path $env:USERPROFILE '.copilot\hooks\aiq.json')) { Write-Error 'Copilot hook left behind'; exit 1 }
+      - name: Smoke test - one-command install (site/install.ps1) under PowerShell 5.1 and 7, refusals, then the real release over the installed one
+        shell: pwsh
+        run: |
+          $v = '${{ steps.version.outputs.version }}'
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/tests/bootstrap.ps1 site/install.ps1 -ReleaseZip "dist/aiq-$v-windows-x64.zip" -ReleaseSums dist/SHA256SUMS
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The step before ended with Copilot disconnected; leave it that way for the steps below.
+          & (Join-Path $env:USERPROFILE '.aiq\bin\aiq.exe') uninstall copilot --yes
+          & (Join-Path $env:USERPROFILE '.aiq\bin\aiq.exe') config set analysis-daily-tasks 500
       - name: Smoke test - install.ps1 drops a waiting update of the same version, keeps a newer one
         shell: pwsh
         run: |
@@ -611,9 +622,56 @@ jobs:
           path: dist/
           retention-days: 14
 
+  # Review finding U (2026-12-01, DC-101): the steps above install this build over itself on a nearly empty store.
+  # This job updates from the newest PUBLISHED release older than this build, the way a person's laptop does, over a
+  # store seeded through that release's own import, hooks and settings. A draft is made only when it passes.
+  upgrade-from-published:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            packaging/windows/tests
+            crates/aiq-store/src
+      - uses: actions/download-artifact@v4
+        with:
+          name: aiq-release-windows-x64
+          path: dist
+      - name: Download the newest published release older than this build
+        id: old
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = [version]'${{ needs.windows.outputs.version }}'
+          # Published only (drafts and pre-releases are never offered to people), newest first by version.
+          $rels = gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json
+          $old = $rels | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^v(\d+\.\d+\.\d+)$' -and [version]$Matches[1] -lt $v } |
+            Sort-Object { [version]($_.tag_name -replace '^v', '') } -Descending | Select-Object -First 1
+          if (-not $old) { Write-Error "no published release older than $v to update from"; exit 1 }
+          $dl = Join-Path $env:RUNNER_TEMP 'published'
+          gh release download $old.tag_name --repo '${{ github.repository }}' --pattern 'aiq-*-windows-x64.zip' --pattern SHA256SUMS --dir $dl
+          if ($LASTEXITCODE -ne 0) { Write-Error "could not download $($old.tag_name)"; exit 1 }
+          $zip = Get-ChildItem $dl -Filter 'aiq-*-windows-x64.zip' | Select-Object -First 1
+          $want = ((Get-Content (Join-Path $dl SHA256SUMS)) -split '\s+')[0]
+          if ((Get-FileHash $zip.FullName -Algorithm SHA256).Hash -ne $want) { Write-Error "$($old.tag_name)'s zip does not match its SHA256SUMS"; exit 1 }
+          "Updating from $($old.tag_name) to $v."
+          "zip=$($zip.FullName)" >> $env:GITHUB_OUTPUT
+      - name: Update from it over a seeded store; the new core runs, the store migrates, no rows are lost
+        shell: pwsh
+        run: |
+          $v = '${{ needs.windows.outputs.version }}'
+          # This build's store format: one migration file per format number (crates/aiq-store/src/lib.rs MIGRATIONS).
+          $schema = @(Get-ChildItem crates/aiq-store/src -Filter 'schema_v*.sql').Count
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/tests/upgrade-from-published.ps1 `
+            -OldZip '${{ steps.old.outputs.zip }}' -NewZip "dist/aiq-$v-windows-x64.zip" -NewSums dist/SHA256SUMS -NewVersion $v -SchemaVersion $schema
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   draft-release:
     if: github.ref_type == 'tag' || inputs.draft_release
-    needs: windows
+    needs: [windows, upgrade-from-published]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

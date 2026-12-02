@@ -83,13 +83,23 @@ ul.plain span{display:block;color:var(--ink-mute);font-size:15px}
 code{font:400 14px/1.5 var(--f-mono);background:var(--canvas-soft);padding:1px 6px;border-radius:4px}
 ol.install{margin:0;padding-left:20px}
 ol.install li{margin-bottom:8px}
+.cmd{display:block;font:400 14px/1.5 var(--f-mono);background:var(--term);color:var(--on-term);border-radius:8px;padding:10px 12px;margin:12px 0 0;overflow-x:auto;white-space:nowrap;user-select:all}
+.shot{margin:0;background:var(--surface);border:1px solid var(--hairline);border-radius:12px;padding:12px;box-shadow:0 8px 28px rgba(10,20,20,.10)}
+.shot img{display:block;width:100%;height:auto;border-radius:6px}
+.shot figcaption{font-size:14px;color:var(--ink-mute);padding:10px 4px 2px}
+.shots{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:20px;align-items:start}
+.jobs{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 24px;padding:0;list-style:none}
+.jobs li{border:1px solid var(--hairline);background:var(--surface);border-radius:999px;padding:4px 12px;font-size:14px}
+.tipline{background:var(--term);color:var(--on-term);border-radius:8px;padding:10px 12px;font:400 13px/1.5 var(--f-mono);margin-top:12px}
+.tipline .badge{background:var(--tip);color:var(--on-tip);font-weight:700;padding:0 5px;border-radius:4px}
+.tipline .mute{color:var(--term-mute)}
 .final{text-align:center}
 .final .ctas{justify-content:center}
 footer{padding:28px 0 40px;color:var(--ink-mute);font-size:14px;border-top:1px solid var(--hairline)}
 footer a{color:var(--ink-mute)}
 @media (max-width:820px){
   .hero,.split{grid-template-columns:1fr;gap:32px}
-  .cols{grid-template-columns:1fr}
+  .cols,.shots{grid-template-columns:1fr}
   h1{font-size:36px}
   .ladder li{grid-template-columns:44px minmax(0,1fr);row-gap:2px}
   .ladder li .num{grid-column:1;grid-row:1 / span 2;align-self:start} .ladder li b,.ladder li span:not(.num){grid-column:2}
@@ -101,7 +111,7 @@ footer a{color:var(--ink-mute)}
 <div class="wrap">
   <header class="top">
     <a class="logo" href="#"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>AIQ</a>
-    <nav aria-label="Page sections"><a href="#ladder">The ladder</a><a href="#how">How it works</a><a href="#private">Privacy</a><a href="#alpha">Alpha</a></nav>
+    <nav aria-label="Page sections"><a href="#ladder">The ladder</a><a href="#home">AIQ home</a><a href="#how">How it works</a><a href="#private">Privacy</a><a href="#alpha">Alpha</a></nav>
   </header>
 
   <main>
@@ -111,10 +121,11 @@ footer a{color:var(--ink-mute)}
       <h1>Get more done with AI agents, one small step at a time.</h1>
       <p class="lead">AIQ is a private coach for how you work with agents such as GitHub Copilot. It spots an easy next step and shows you one short tip.</p>
       <div class="ctas">
-        <a class="btn primary" href="https://github.com/imransargusingh/AIQ/releases/latest">Download for Windows</a>
+        <a class="btn primary" href="#install">Install for Windows</a>
         <a class="btn ghost" href="https://github.com/imransargusingh/AIQ">See the code</a>
       </div>
-      <p class="note">Free. About two minutes to install. No admin rights.</p>
+      <code class="cmd" aria-label="Install command for PowerShell">irm https://imransargusingh.github.io/AIQ/install.ps1 | iex</code>
+      <p class="note">Paste it into a normal (not administrator) PowerShell window. Free. About two minutes. No admin rights.</p>
     </div>
     <div class="term" role="img" aria-label="Example: a Copilot CLI session ends and AIQ shows one tip">
       <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
@@ -138,13 +149,23 @@ footer a{color:var(--ink-mute)}
     </ol>
   </section>
 
+  <section id="home" aria-labelledby="home-h">
+    <h2 id="home-h">See each kind of task move up</h2>
+    <p class="sub">AIQ groups your tasks into kinds, such as writing tests or fixing a bug, under four jobs. Once it has seen three of a kind in 30 days, AIQ home shows where that kind sits and the one habit that would move it up.</p>
+    <ul class="jobs" aria-label="The four jobs"><li>Code a change</li><li>Write a spec or doc</li><li>Ask or research</li><li>Run or ship it</li></ul>
+    <div class="shots">
+      <figure class="shot"><img src="img/progress.png" width="1936" height="1140" alt="The ladder map in AIQ home: writing tests moved up to Delegated, a spec task moved down, the latest milestone, and the next step for each kind of task"><figcaption>The ladder map: last 30 days against the 30 before, milestones, and next steps.</figcaption></figure>
+      <figure class="shot"><img src="img/home.png" width="2560" height="1800" alt="AIQ home: Right now, your most common rung, tasks agents finished, and your latest tips. The status bar says Connected: Claude Code, Copilot"><figcaption>AIQ home. All pictures use made-up example data.</figcaption></figure>
+    </div>
+  </section>
+
   <section id="how" aria-labelledby="how-h">
     <h2 id="how-h">How it works</h2>
     <p class="sub">Nothing to set up and nothing new to learn. You keep working in your own tools.</p>
     <div class="cols">
-      <div class="card"><span class="step">1 · Install</span><h3>AIQ connects to your tools</h3><p>Copilot CLI, VS Code and Claude Code. It lists every file it changed, and one command undoes it all.</p></div>
-      <div class="card"><span class="step">2 · Work as usual</span><h3>AIQ analyzes finished tasks</h3><p>In the background, it learns the kinds of task you do and which rung each one is on.</p></div>
-      <div class="card"><span class="step">3 · Try one tip</span><h3>A short tip, when it helps</h3><p>At most 5 a day, never in the middle of your work. AIQ home has a starter prompt for it you can copy.</p></div>
+      <div class="card"><span class="step">1 · Install</span><h3>AIQ connects to your tools</h3><p>Copilot CLI, VS Code and Claude Code. It adds your past sessions and opens AIQ home, which shows <b>Connected: Claude Code, Copilot</b>.</p></div>
+      <div class="card"><span class="step">2 · Work as usual</span><h3>AIQ analyzes finished tasks</h3><p>In the background, it learns the kinds of task you do and which rung each one is on. Only turns you type count; scheduled and automated prompts are set aside.</p></div>
+      <div class="card"><span class="step">3 · Try one tip</span><h3>A short tip, when it helps</h3><p>At a natural pause, one per session, 5 a day unless you pick 15, 30 or your own number. It shows in the tool you use:</p><div class="tipline" role="img" aria-label="Example Copilot CLI status line"><span class="mute">AIQ: heading for Directed (2) so far · could reach Delegated (3) · turn 4</span><br><span class="badge">AIQ tip:</span> this request went round 3 times. The agent may need one new detail · aiq show</div><p style="margin-top:10px">Copilot CLI shows it in the status line, Claude Code under the reply, VS Code as a notification.</p></div>
     </div>
   </section>
 
@@ -154,19 +175,23 @@ footer a{color:var(--ink-mute)}
         <h2 id="private-h">Private by design</h2>
         <p class="sub">Only you see your results. There is no manager view, no team view and no AIQ server.</p>
         <ul class="plain">
-          <li><b>Your prompts stay on your computer.</b><span>AIQ keeps them in your user folder and sends no telemetry.</span></li>
+          <li><b>Your prompts stay on your computers.</b><span>AIQ keeps them in your user folder and sends no telemetry. With two computers, such as a laptop and a Devbox, <b>Keep in sync</b> copies straight between them over your Remote Desktop connection and stores them nowhere else.</span></li>
           <li><b>Analysis uses your own sign-in.</b><span>Each finished task goes to the same AI tool that did it, with secrets removed. Never your files or diffs. On Copilot it uses premium requests.</span></li>
-          <li><b>You can switch it off.</b><span>Analysis and the daily update check each have their own off switch in Settings.</span></li>
+          <li><b>You can switch it off.</b><span>Analysis and updates each have their own switch in Settings.</span></li>
         </ul>
         <p class="note"><a href="https://github.com/imransargusingh/AIQ/blob/main/docs/privacy-and-terms.md">Read the full privacy and terms</a></p>
       </div>
-      <div class="card">
+      <div class="card" id="install">
         <h3>Install</h3>
+        <p>Open a normal PowerShell window (not <b>Run as administrator</b>) and paste:</p>
+        <code class="cmd">irm https://imransargusingh.github.io/AIQ/install.ps1 | iex</code>
+        <p class="note">This downloads and runs <a href="install.ps1">the install script</a>; read it first if you like. It gets the latest release from GitHub, checks the download's SHA-256 and runs the installer inside.</p>
+        <p><b>Or install from the zip:</b></p>
         <ol class="install">
           <li>Download the <code>aiq-…-windows-x64.zip</code> from the <a href="https://github.com/imransargusingh/AIQ/releases/latest">latest release</a> and unzip it.</li>
           <li>Double-click <code>install.cmd</code>.</li>
         </ol>
-        <p class="note">AIQ updates itself. To undo fully, run <code>aiq uninstall --all</code>, then <code>aiq forget --all</code> to delete your AIQ data.</p>
+        <p class="note">AIQ installs updates on its own while it is idle. To undo fully, run <code>aiq uninstall --all</code>, then <code>aiq forget --all</code> to delete your AIQ data.</p>
       </div>
     </div>
   </section>
@@ -177,14 +202,14 @@ footer a{color:var(--ink-mute)}
     <div class="cols">
       <div class="card"><h3>Day one is quiet</h3><p>AIQ needs some finished tasks before it shows a tip. No tips at first is normal.</p></div>
       <div class="card"><h3>Some tips won't fit</h3><p>Press <b>This doesn't fit</b> in AIQ home. AIQ also pauses a kind of tip on its own when its accuracy drops.</p></div>
-      <div class="card"><h3>Windows may warn you</h3><p>The files are not code-signed yet. On a work computer, check your employer's rules first.</p></div>
+      <div class="card"><h3>Windows may warn you</h3><p>The files are not code-signed yet, whichever way you install. On a work computer, check your employer's rules first; a company policy that blocks scripts still applies.</p></div>
     </div>
   </section>
 
   <section class="final" aria-labelledby="final-h">
     <h2 id="final-h">Try it on your next task</h2>
-    <p class="sub" style="margin-left:auto;margin-right:auto">Questions or ideas? <a href="https://github.com/imransargusingh/AIQ/issues">Open an issue</a> or contact imrans.</p>
-    <div class="ctas"><a class="btn primary" href="https://github.com/imransargusingh/AIQ/releases/latest">Download for Windows</a></div>
+    <p class="sub" style="margin-left:auto;margin-right:auto">Questions or ideas? <a href="https://github.com/imransargusingh/AIQ/issues">Open an issue</a> or contact imrans. Something looks wrong? In AIQ home, <b>Your data</b> &gt; <b>Save a diagnostics file</b> makes one file you can read and choose to attach.</p>
+    <div class="ctas"><a class="btn primary" href="#install">Install for Windows</a></div>
   </section>
   </main>
 

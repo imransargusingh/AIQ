@@ -41,6 +41,16 @@ jobs:
             echo "::error::site/ must stay a single self-contained page"
             exit 1
           fi
+      # site/install.ps1 runs through `irm <url> | iex`: plain ASCII with no byte-order mark (a BOM reaches iex as a
+      # stray character), and it must parse. The Windows run of the script is in release.yml (tests/bootstrap.ps1).
+      - name: install.ps1 - ASCII, no byte-order mark, parses
+        shell: pwsh
+        run: |
+          $b = [IO.File]::ReadAllBytes('site/install.ps1')
+          if ($b | Where-Object { $_ -gt 127 }) { Write-Error 'site/install.ps1 has non-ASCII bytes'; exit 1 }
+          $errs = $null
+          [void][Management.Automation.Language.Parser]::ParseFile((Resolve-Path site/install.ps1), [ref]$null, [ref]$errs)
+          if ($errs) { $errs | ForEach-Object { Write-Error "$($_.Extent.StartLineNumber): $($_.Message)" }; exit 1 }
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
@@ -59,3 +69,15 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+      - uses: actions/checkout@v4
+      # The documented address serves the script byte for byte (a cache-busting query skips a stale CDN copy).
+      - name: The public install.ps1 is this commit's
+        run: |
+          want=$(sha256sum site/install.ps1 | cut -d' ' -f1)
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            got=$(curl -fsSL "https://imransargusingh.github.io/AIQ/install.ps1?v=${GITHUB_SHA}" | sha256sum | cut -d' ' -f1) || got=none
+            if [ "$got" = "$want" ]; then echo "served unchanged: $want"; exit 0; fi
+            echo "try $i: served $got, want $want"; sleep 10
+          done
+          echo "::error::https://imransargusingh.github.io/AIQ/install.ps1 does not serve this commit's site/install.ps1"
+          exit 1
