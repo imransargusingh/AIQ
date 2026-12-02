@@ -163,6 +163,7 @@ Value objects: Signal, Evidence link, Feedback, Trigger rule.
 
 **US-6 — As anyone working with AI, I want all of this to stay on my machine and visible only to me.**
 - **Given** normal operation **When** AIQ runs for a week **Then** no event, Signal, card or feedback leaves the device (verified by network capture with only pack and update checks allowed).
+  - *As built (checked 2026-12-02 against 0.1.73):* more than pack and update checks leave the device, each disclosed in `docs/privacy-and-terms.md`. While analysis is on, each finished task's prompts and agent-action summary (secrets removed) go to the person's own Copilot CLI or Claude Code, two calls per task (ADR-0007), and a new task's first prompt can go to the same tool once for a quick kind label. Builds made with a team tips repo download `team-tips.toml` hourly with the person's own git sign-in. With **Keep in sync** on, the stored history, prompts included, is copied as files to the person's other computer over the Remote Desktop drive link. No event, card or feedback goes to any AIQ server; there is none.
 - **Given** a card would appear in a PR or work-item view **When** shown **Then** it is visible only in the person's own client; AIQ makes no API call that writes to GitHub or any shared system.
 
 **US-7 — As someone whose work spans coding and writing, I want tips that fit the job I'm doing right now, not my job title.**
@@ -177,10 +178,10 @@ Value objects: Signal, Evidence link, Feedback, Trigger rule.
 | Performance efficiency | Show/hold/drop decision ≤ 2 s p95 from triggering event; AIQ's own hook client takes ≤ 100 ms p95 whole process on every surface (Imran, 2026-11-01); a host's own hook start-up (Copilot: 110–210 ms) is measured and shown in `aiq status`, not counted against AIQ; core idle CPU < 1% and RSS < 150 MB on a reference dev laptop (budgets to confirm in the Phase 0 spike) |
 | Reliability | If the core is down, every collector fails open: the IDE and agents work unchanged, and no hook blocks or errors visibly |
 | Security | Collectors have least-privilege permissions; local API accepts only the current OS user; pack rules run sandboxed with no network or store access |
-| Privacy | All data on device, encrypted at rest; capture log viewable; pause on every surface; full export and delete |
+| Privacy | All data on the person's own devices; capture log viewable; pause on every surface; full export and delete. *As built:* encryption at rest is deferred (Imran, 2026-10-31, `docs/notes/note-20261031-encryption-deferred.md`); the store, the spool and the sync change files are plain files readable only by the person's Windows account |
 | Usability | A first-time user understands a card without docs (≥ 80% in a 5-person hallway test can say what to do next) |
 | Accessibility | Cards keyboard-operable and screen-reader announced in VS Code; CLI renders as plain text with no colour-only meaning |
-| Compatibility | VS Code stable (current and previous minor); Claude Code and Copilot CLI current releases; Windows, macOS, Linux |
+| Compatibility | VS Code stable (current and previous minor); Claude Code and Copilot CLI current releases; Windows, macOS, Linux. *As built:* Windows only; the release builds and installs Windows binaries alone, and macOS and Linux are not built |
 | Maintainability | Detectors, tips, thresholds (incl. D5) and caps are pack data, changeable without a core release |
 | Portability | Same card schema renders on all three surfaces |
 
@@ -211,7 +212,7 @@ or hostile hook payloads; evidence deleted after a card was shown.
 
 ### AI-integrated allocation
 - **Archetype:** advisory assistant. AIQ suggests and never acts on its own; the person chooses every action.
-- **Tier allocation:** fast path = deterministic pack rules (no model); slow path = small on-device model (rung model spec). Cheapest sufficient tier for in-the-moment decisions is rules.
+- **Tier allocation:** fast path = deterministic pack rules (no model); slow path = the analysis, run through the person's own Copilot CLI or Claude Code account (ADR-0007, rung model spec); there is no on-device model in the alpha. Cheapest sufficient tier for in-the-moment decisions is rules.
 
 ### Surface parity (two CLI agents)
 The loop, card content, budget and adoption rule are the same on every surface; only the collector

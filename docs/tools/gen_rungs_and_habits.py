@@ -10,12 +10,16 @@ Sources it reads (stdlib only):
     crates/aiq-contracts/src/judge.rs          TASK_TYPES (today's Kinds) and RETIRED_TASK_TYPES
     apps/home/src/format.ts                    what each rung means (the Rung guide's words)
 
-The prose about rung needs and coaching is written here by hand. It restates
-crates/aiq-domain/src/rung.rs (gates, `place`) and crates/aiq-domain/src/coach.rs (`rate`,
-`next_habit_row`, `replay`, `no_rung`). When those rules change, change the prose here and rerun.
-CI (.github/workflows/docs.yml) runs --check, so a change to the pack, the Kinds or the rung words that
-leaves this doc behind fails. It cannot see a rule change in rung.rs or coach.rs: update the prose by hand.
+The prose about rung needs and coaching is written here by hand. It restates the rule functions
+listed in RULE_SOURCES (crates/aiq-domain/src/rung.rs and crates/aiq-domain/src/coach.rs). When those
+rules change, change the prose here and rerun.
+CI (.github/workflows/docs.yml) runs --check on a change to any source above, rung.rs or coach.rs. The
+doc carries a fingerprint of the RULE_SOURCES bodies, so a rule change that leaves this file alone fails
+the check (DC-100: #325 changed the F6 rule three hours after #324 added the check, and it stayed green).
+The fingerprint cannot read the prose: when it fails, re-read the rung and coaching sentences against
+the changed functions, fix them, then rerun.
 """
+import hashlib
 import re
 import sys
 import tomllib
@@ -42,6 +46,46 @@ def const_block(src: str, name: str) -> str:
 
 def kinds(src: str, name: str) -> list[tuple[str, str, str]]:
     return re.findall(r'\("(\w+)",\s*"(\w+)",\s*"([^"]+)"\)', const_block(src, name))
+
+
+# The functions and constants the hand-written prose restates. A name that is renamed or removed fails the run,
+# so this list cannot go stale without someone looking at it.
+RULE_SOURCES = {
+    "crates/aiq-domain/src/rung.rs": [
+        "fn merge_fact", "fn need", "fn hedged_review", "fn checked", "fn directed", "fn delegated",
+        "fn checks_by_agent", "fn orchestrated", "fn factory", "fn gate", "fn missing", "fn floor", "fn place",
+        "const FACT_THRESHOLD", "const F6_HEDGED_THRESHOLD",
+    ],
+    "crates/aiq-domain/src/coach.rs": [
+        "fn tip_pref", "fn flagged_now", "fn type_rows", "fn job_rows", "fn rate", "fn next_habit_row",
+        "fn moves_for", "fn no_rung", "fn observe_seen", "fn replay", "fn habits", "fn typical_rung",
+    ],
+}
+
+
+def item_source(src: str, rel: str, item: str) -> str:
+    """The text of one top-level `fn` (signature to its closing `}` at column 0) or `const` line."""
+    kind, name = item.split()
+    if kind == "const":
+        m = re.search(rf"^pub const {name}\b[^\n]*$", src, re.M)
+    else:
+        m = re.search(rf"^(?:pub )?fn {name}\b.*?^\}}[ \t]*$", src, re.M | re.S)
+    if not m:
+        sys.exit(f"{item} not found at the top level of {rel}: update RULE_SOURCES and the prose that restates it")
+    return m.group(0)
+
+
+def rule_fingerprint() -> str:
+    h = hashlib.sha256()
+    for rel, items in RULE_SOURCES.items():
+        src = read(rel).replace("\r\n", "\n")
+        for item in items:
+            h.update(f"{rel}:{item}\n".encode())
+            h.update(item_source(src, rel, item).encode())
+    return h.hexdigest()[:16]
+
+
+FINGERPRINT = re.compile(r"^<!-- rule source fingerprint: (\w+) .*-->$", re.M)
 
 
 def rungs(ts: str) -> list[tuple[str, str]]:
@@ -93,6 +137,8 @@ def build() -> str:
       "`crates/aiq-contracts/src/judge.rs`, the rung meanings from the Rung guide in Home "
       "(`apps/home/src/format.ts`). The rules for each rung restate `crates/aiq-domain/src/rung.rs`, and the "
       "coaching rules restate `crates/aiq-domain/src/coach.rs`.\n")
+    w(f"<!-- rule source fingerprint: {rule_fingerprint()} (the rung.rs and coach.rs rules this prose restates; "
+      "see RULE_SOURCES in the generator) -->\n")
     w(f"{len(moves)} habits in all. A habit marked *All kinds of work* shows in every section below. "
       f"There are {named} named Kinds of task plus {others} \"Other\" Kinds, one per kind of work.\n")
 
@@ -113,13 +159,15 @@ def build() -> str:
     w("- **Assisted (1).** Where every task starts. No needs.")
     w("- **Directed (2).** The request stated a goal, the context and the limits. AIQ assumes you checked the "
       "output before using it, even when the task doesn't show the check. Only a task that clearly shows the output "
-      "was used unchecked fails this need. When the two analysis runs disagree on it, AIQ can't tell, and the task "
-      "is marked Uncertain. If you re-prompted two or more times, the re-prompts must add new information, not "
+      "was used unchecked fails this need: every analysis run must answer that it was not checked, each at least "
+      "60% sure. When the two runs disagree, AIQ still counts the output as checked. If you re-prompted two or more times, the re-prompts must add new information, not "
       "only reword.")
-    w("- **Delegated (3).** Everything Directed needs, plus: the whole outcome was handed over with done criteria; "
-      "the agent did the work itself; and you didn't drive it one small step at a time. *The agent did the work* "
-      "means it edited the files for Code a change and Write a spec or doc, and it read, searched or ran things "
-      "itself for Ask or research and Run or ship it.")
+    w("- **Delegated (3).** The whole outcome was handed over with done criteria; the agent did the work itself; "
+      "you didn't drive it one small step at a time; and the output was not clearly used unchecked (the same check "
+      "need as Directed). *The agent did the work* means it edited the files for Code a change and Write a spec or "
+      "doc, and it read, searched or ran things itself for Ask or research and Run or ship it. Delegated does not "
+      "test Directed's other needs again: a task with no stated goal and limits, or with re-prompts that only "
+      "reworded, can still be placed at Delegated.")
     w("- **Orchestrated (4).** Everything Delegated needs, plus a written spec, brief or plan given to the agent. "
       "AIQ sees it when the logs name a spec or plan file, or the analysis reads it in your prompt. For Code a "
       "change, Write a spec or doc and Run or ship it, the work was also split across sub-agents with the agent "
@@ -142,14 +190,20 @@ def build() -> str:
     w(f"4. **Habits you already have are skipped.** A habit is *Tried* after you use it once, and *Adopted* when "
       f"you use it on more than half of at least {coach['habit_min']} tasks where it could apply, over "
       f"{coach['habit_days']} days. AIQ never coaches an Adopted habit. A habit you stop using goes back to Tried.")
-    w("5. **Always a next habit.** If no habit at today's rung qualifies (because you have adopted them all, or "
+    w("5. **A next habit when today's rung has none.** If no habit at today's rung qualifies (because you have adopted them all, or "
       "AIQ couldn't tell enough), AIQ coaches the habit you show least from the next step that has one you "
       f"haven't adopted. It needs at least {coach['recurring_min']} tasks where AIQ could see the habit, and you "
       "must be doing it on half of them or fewer. Uncertain tasks count here, because a habit AIQ saw is still seen "
       "even when it couldn't place the rung.")
-    w("6. **Your answers win.** A habit you said doesn't fit a Kind of task is not coached for it.\n")
-    w("Habits that ask you to check the output are coached only on tasks that clearly show the output was used "
-      "unchecked. A check AIQ can't see never counts against you.\n")
+    w("6. **Your answers win, and they can quiet a Kind.** A habit you said doesn't fit a Kind of task is not "
+      "coached for it. If that habit is the one today's rung would coach, the Kind shows it as not fitting and AIQ "
+      "does not move on to another habit for that Kind. A habit whose tip you turned off (*Don't show again*) or "
+      f"snoozed stays the Kind's habit, so that Kind gets no tip until you turn it back on or the {coach['snooze_days']}-day "
+      "snooze ends.\n")
+    w("Habits that ask you to check the output are coached only on tasks where every analysis run answers that the "
+      "output was not checked, each at least 60% sure. The same answer drops the task to Assisted. A run can give "
+      "that answer because it saw no check, so a check you did outside the transcript can still count against "
+      "you.\n")
     w("Habits that ask for the goal and limits up front are only coached when the analysis is at least 80% sure "
       "they were missing.\n")
 
@@ -209,7 +263,14 @@ def main() -> int:
     if "--check" in sys.argv[1:]:
         current = OUT.read_text(encoding="utf-8") if OUT.exists() else ""
         if current != text:
-            print(f"{OUT.relative_to(REPO)} is out of date: run python3 docs/tools/gen_rungs_and_habits.py")
+            old, new = FINGERPRINT.search(current), FINGERPRINT.search(text)
+            if old and new and old.group(1) != new.group(1):
+                print(f"{OUT.relative_to(REPO)}: a rung or coaching rule changed (RULE_SOURCES in "
+                      "docs/tools/gen_rungs_and_habits.py). Re-read the rung and coaching prose in the generator "
+                      "against the changed functions, fix any sentence that no longer holds, then run "
+                      "python3 docs/tools/gen_rungs_and_habits.py")
+            else:
+                print(f"{OUT.relative_to(REPO)} is out of date: run python3 docs/tools/gen_rungs_and_habits.py")
             return 1
         print(f"{OUT.relative_to(REPO)} is current")
         return 0
