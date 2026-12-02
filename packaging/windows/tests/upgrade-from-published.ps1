@@ -32,8 +32,9 @@ New-Item -ItemType Directory -Force $work | Out-Null
 
 function Fail([string]$m) {
     Write-Host "FAIL: $m"
-    foreach ($f in $ulog, (Join-Path $aiq 'core-error'), (Join-Path $aiq 'update.json')) {
-        if (Test-Path $f) { Write-Host "--- $f"; Get-Content $f -Tail 15 }
+    if (Test-Path $exe) { Write-Host '--- aiq status'; & $exe status }
+    foreach ($f in $ulog, (Join-Path $aiq 'core-error'), (Join-Path $aiq 'update.json'), (Join-Path $aiq 'hook-timings.log'), (Join-Path $aiq 'aiq.log')) {
+        if (Test-Path $f) { Write-Host "--- $f"; Get-Content $f -Tail 25 }
     }
     exit 1
 }
