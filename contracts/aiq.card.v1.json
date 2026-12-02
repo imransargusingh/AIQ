@@ -15,7 +15,8 @@
     "try_this": { "type": "string", "minLength": 1, "pattern": "^[^\\n]*$" },
     "evidence_ref": { "type": "string", "pattern": "^aiq show \\S+$" },
     "pack_version": { "type": "string", "minLength": 1 },
-    "starter": { "type": "string", "minLength": 1, "pattern": "^[^\\n]*$", "description": "Next-rung tips only: a starter prompt to copy, never sent." }
+    "starter": { "type": "string", "minLength": 1, "pattern": "^[^\\n]*$", "description": "Next-rung tips only: a starter prompt to copy, never sent." },
+    "status": { "type": "string", "minLength": 1, "pattern": "^[^\\n]*$", "description": "Next-rung tips only: the Copilot CLI status line text, naming the exact step." }
   },
   "additionalProperties": false
 }

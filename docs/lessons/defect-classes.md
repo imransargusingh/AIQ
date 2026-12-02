@@ -2091,3 +2091,27 @@ summary: >-
   history is still arriving".
 - **Rule:** work that can run longer than a refresh reports progress as it goes, and a test drives it with a budget
   small enough to stop partway.
+
+### DC-160 — A tip that names the habit but not the step, or a step the analysis cannot credit
+- **Signature:** 2026-12-02, Imran's Copilot CLI status line: "AIQ tip: this looks like writing a spec or PRD. A
+  check between steps would let agents run it alone · aiq show". He could not tell what to do. Measured: all 28
+  habits' status lines were the `noticed` sentence only, so 0 of 28 named an action; `aiq show` said "a test or
+  check" and `<check>`. The line was 110 characters (the pack test allowed 125, the project rule is about 104). Typed at
+  the Copilot prompt, `aiq show` is a request to the model. A first rewrite for the spec tip ("check each section
+  against the requirements") would have coached a step the analysis never counts for that habit (F8 needs the agent
+  to run a test, lint or check command, `rung::check_rule`).
+- **Why it survives:** the habit text was written once per habit, for every kind of task, so it could only name the
+  habit. The length test measured the old sentence, not what a person reads. Nothing tied the coached action to the
+  rule that credits it.
+- **Sweep:** all 28 moves (status line, Try this, Starter); every kind, retired kinds and the job fallbacks; the
+  waiting marker; README and the landing page examples; `docs/rungs-and-habits.md`.
+- **Control (build):** each move has a `status` line ("Recently, …. Try: …"); the pack has a check per kind
+  (`checks."job.kind"`, else `job`) with `review` (proof for the person, F6) and `run` (a check the agent runs, F3 and
+  F8); `compose_move` fills `{review}` / `{run}` in the status line, Try this and the Starter. The line ends
+  `· more: !aiq show` (Copilot CLI runs a `!` line in the shell).
+- **Control (tests):** `every_status_line_names_its_step_and_fits_for_every_kind` (every move × every kind ≤ 104
+  characters through the real composer and renderer, no unfilled slot), and
+  `every_kind_has_a_check_and_every_run_check_is_one_the_analysis_counts` (F3/F8 moves use `{run}`, F6 moves use
+  `{review}`, every `run` names a counted check word); `PackV1::validate` requires a "Recently, " status per move.
+- **Rule:** a tip names the step the person takes, in words they can paste, for their kind of task, and only a step
+  the analysis would credit.

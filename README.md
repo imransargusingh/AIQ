@@ -108,8 +108,13 @@ tips. Tips start with a yellow **AIQ tip:** label.
 
   ```
   AIQ: heading for Directed (2) so far · could reach Delegated (3) · turn 4
-  AIQ tip: this request went round 3 times. The agent may need one new detail · aiq show
+  AIQ tip: this request went round 3 times. The agent may need one new detail · more: !aiq show
+  AIQ tip: Recently, steps ran unchecked. Try: "rerun the failing test after each fix" · more: !aiq show
   ```
+
+  A tip names the exact step for the kind of task, such as the check to ask for. Type `!aiq show` at the
+  Copilot prompt to see the full tip: Copilot CLI runs a line that starts with `!` as a command, without
+  sending it to the model.
 
   If the tool AIQ analyzes through is signed out or missing, the status line says so at each turn end, and AIQ
   home shows a banner with one button, until analysis runs again:

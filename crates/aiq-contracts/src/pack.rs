@@ -21,6 +21,41 @@ pub struct PackV1 {
     /// One move per rung step and fact, with pack-written text (never model text).
     #[serde(default)]
     pub moves: Vec<MoveDef>,
+    /// The concrete check for each kind of task, keyed `job.task_type`, with `job` alone as the fallback for a
+    /// kind that has none. A move's text names it through `{review}` or `{run}`, so a tip says the exact step
+    /// ("rerun the failing test after each fix") instead of "a test or check" (Imran 2026-12-02).
+    #[serde(default)]
+    pub checks: std::collections::BTreeMap<String, CheckDef>,
+}
+
+/// One kind's checks, each an instruction the person can paste to the agent (lower case, no end stop).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CheckDef {
+    /// `{review}`: proof the agent shows so the person can check the result before use (fact F6).
+    pub review: String,
+    /// `{run}`: a check the agent runs itself. It must name a test, build, lint or check script, because only
+    /// those count as the agent checking (facts F3 and F8, `rung::check_rule`).
+    pub run: String,
+}
+
+/// Said when a kind has no check in the pack (a pack without `checks`, or a job no pack covers).
+pub const DEFAULT_CHECK: (&str, &str) = ("show proof it worked", "run the tests after each step");
+
+impl PackV1 {
+    /// The check for a kind: its own, else its job's, else the default.
+    pub fn check_for(&self, job: &str, task_type: &str) -> CheckDef {
+        self.checks
+            .get(&format!("{job}.{task_type}"))
+            .or_else(|| self.checks.get(job))
+            .cloned()
+            .unwrap_or_else(|| CheckDef { review: DEFAULT_CHECK.0.into(), run: DEFAULT_CHECK.1.into() })
+    }
+}
+
+/// Fills a move text's `{review}` and `{run}` slots.
+pub fn fill_check(text: &str, check: &CheckDef) -> String {
+    text.replace("{review}", &check.review).replace("{run}", &check.run)
 }
 
 /// Coaching parameters (design coaching-from-rungs, "New pack parameters"). Every value is a first guess
@@ -95,6 +130,10 @@ pub struct MoveDef {
     pub habit: String,
     /// The card's "What we noticed"; `{type}` is the task type's label, lower case.
     pub noticed: String,
+    /// The Copilot CLI status line: one short "Recently, …" observation and the exact step, through `{review}`
+    /// or `{run}` where the step is a check. It must fit the line for every kind (pack test).
+    #[serde(default)]
+    pub status: String,
     pub why: String,
     pub try_this: String,
     /// A starter prompt with `<placeholders>`, copied by the person, never sent.
@@ -224,9 +263,17 @@ impl PackV1 {
             if !["any", "code_change", "write_doc", "ask_research", "run_ship"].contains(&m.job.as_str()) {
                 return Err(format!("move {}: job {}", m.move_id, m.job));
             }
-            let text = [&m.noticed, &m.why, &m.try_this, &m.starter, &m.habit, &m.counts];
+            let text = [&m.noticed, &m.status, &m.why, &m.try_this, &m.starter, &m.habit, &m.counts];
             if text.iter().any(|t| t.is_empty() || t.contains('\n')) || !m.noticed.contains("{type}") {
                 return Err(format!("move {}: one-line text, noticed names {{type}}", m.move_id));
+            }
+            if !m.status.starts_with("Recently, ") || m.status.contains("{type}") {
+                return Err(format!("move {}: status starts \"Recently, \" and names no {{type}}", m.move_id));
+            }
+        }
+        for (k, c) in &self.checks {
+            if [&c.review, &c.run].iter().any(|t| t.is_empty() || t.contains('\n') || t.ends_with('.')) {
+                return Err(format!("check {k}: one line with no end stop"));
             }
         }
         Ok(())

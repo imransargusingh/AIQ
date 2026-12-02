@@ -1349,7 +1349,8 @@ impl<C: Clock> Service<C> {
                 .then_some(Reason::HabitAdopted),
         };
         // The tip names the kind when it is sure, even when the job's row picked the habit.
-        let card = compose_move(m, &row.job, g.task_type.unwrap_or(&row.task_type), &new_id(), &pack.version);
+        let kind = g.task_type.unwrap_or(&row.task_type);
+        let card = compose_move(m, &pack.check_for(&row.job, kind), &row.job, kind, &new_id(), &pack.version);
         let (job, threshold) = (row.job.clone(), pack.coach.match_threshold);
         self.decide_and_record(
             surface,

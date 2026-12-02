@@ -48,9 +48,7 @@ mod tests {
                 .map(|(j, t, _)| aiq_domain::coach::card_label(j, t))
                 .max_by_key(|l| l.chars().count())
                 .unwrap_or_default();
-            let line = format!("AIQ tip: {} · aiq show", m.noticed.trim_end_matches('.').replace("{type}", &longest));
-            // Measured 122 at most with the longest label (2026-11-08); the id-free line keeps it near a terminal's width.
-            assert!(line.chars().count() <= 125, "{} chars: {line}", line.chars().count());
+            assert!(!longest.is_empty());
         }
         // Every step the rung guardrails need for each job has a move.
         for job in aiq_domain::rung::PACK_JOBS {
@@ -63,6 +61,71 @@ mod tests {
             let f4: Vec<_> = p.moves.iter().filter(|m| m.facts == ["F4"] && m.job == job).collect();
             assert_eq!(f4.len(), 1, "{job}");
             assert_eq!(f4[0].min_confidence, Some(0.8), "{job}");
+        }
+    }
+
+    /// Every next-rung tip's Copilot CLI line names the exact step and fits 104 characters, for every habit and
+    /// every kind it can be shown for, retired kinds and the job fallbacks included (Imran 2026-12-02: the spec
+    /// tip was 110 characters and named no step). Built with the real composer and renderer.
+    #[test]
+    fn every_status_line_names_its_step_and_fits_for_every_kind() {
+        use aiq_contracts::card::{STATUS_LINE_TOOL_CAP, render_status_line};
+        use aiq_contracts::judge::{RETIRED_TASK_TYPES, TASK_TYPES};
+        let p = BundledPack.load().unwrap();
+        let kinds: Vec<(&str, &str)> = TASK_TYPES
+            .iter()
+            .chain(RETIRED_TASK_TYPES.iter())
+            .map(|(j, t, _)| (*j, *t))
+            .chain(aiq_domain::rung::PACK_JOBS.iter().map(|j| (*j, "not_a_kind")))
+            .collect();
+        let mut lines = 0;
+        for m in &p.moves {
+            for (job, kind) in kinds.iter().filter(|(j, _)| m.job == "any" || m.job == *j) {
+                let card = aiq_domain::card::compose_move(m, &p.check_for(job, kind), job, kind, "id", "v");
+                let line = render_status_line(&card, false);
+                assert!(line.chars().count() <= STATUS_LINE_TOOL_CAP, "{} chars: {line}", line.chars().count());
+                assert!(line.starts_with("AIQ tip: Recently, ") && line.contains(" Try: "), "{line}");
+                for t in [&line, &card.try_this, card.starter.as_ref().unwrap()] {
+                    assert!(!t.contains('{') && !t.contains('}'), "unfilled slot: {t}");
+                }
+                lines += 1;
+            }
+        }
+        assert!(lines > 300, "{lines}");
+    }
+
+    /// Every pack job and kind has its own check (no kind falls to the default), and every `{run}` check names
+    /// something the analysis counts as the agent checking, so a tip never coaches a step that earns no credit.
+    #[test]
+    fn every_kind_has_a_check_and_every_run_check_is_one_the_analysis_counts() {
+        use aiq_contracts::judge::TASK_TYPES;
+        let p = BundledPack.load().unwrap();
+        for (job, kind, _) in TASK_TYPES {
+            assert!(p.checks.contains_key(&format!("{job}.{kind}")), "{job}.{kind}");
+        }
+        for job in aiq_domain::rung::PACK_JOBS {
+            assert!(p.checks.contains_key(job), "{job}");
+        }
+        // Words that `rung::check_rule` reads as a check: a test runner, build, lint, markdownlint, a link
+        // checker, or a script named test, check, verify or validate.
+        const COUNTED: [&str; 9] =
+            ["test", "build", "lint", "markdownlint", "link check", "check", "checks", "verify", "smoke"];
+        for (k, c) in &p.checks {
+            assert!(
+                COUNTED.iter().any(|w| c.run.split(' ').any(|x| x.starts_with(w)) || c.run.contains(w)),
+                "{k}: {}",
+                c.run
+            );
+        }
+        // Moves on the agent-runs-a-check facts name {run}; moves on the person-checks fact name {review}.
+        for m in &p.moves {
+            let all = format!("{} {} {}", m.status, m.try_this, m.starter);
+            if m.facts.iter().any(|f| f == "F3" || f == "F8") {
+                assert!(all.contains("{run}") && !all.contains("{review}"), "{}", m.move_id);
+            }
+            if m.facts == ["F6"] {
+                assert!(all.contains("{review}") && !all.contains("{run}"), "{}", m.move_id);
+            }
         }
     }
 

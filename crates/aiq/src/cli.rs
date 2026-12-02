@@ -1144,6 +1144,7 @@ mod tests {
             evidence_ref: "aiq show c".into(),
             pack_version: "p".into(),
             starter: None,
+            status: None,
         };
         let r = ShowReply {
             card: Some(card.clone()),

@@ -330,6 +330,7 @@ pub(crate) mod tests {
             }],
             coach: Default::default(),
             moves: vec![],
+            checks: Default::default(),
         }
     }
 
