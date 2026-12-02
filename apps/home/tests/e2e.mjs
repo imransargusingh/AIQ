@@ -28,6 +28,8 @@ const base = `http://127.0.0.1:${server.address().port}/`;
 const browser = await chromium.launch(process.env.PW_CHROMIUM ? { executablePath: process.env.PW_CHROMIUM } : {});
 const results = [];
 async function test(name, fn) {
+  // AIQ_E2E_ONLY=<words>: run only tests whose name holds them (re-running a failure while fixing it).
+  if (process.env.AIQ_E2E_ONLY && !name.includes(process.env.AIQ_E2E_ONLY)) return;
   try {
     await fn();
     results.push([name, "pass"]);
@@ -38,7 +40,7 @@ async function test(name, fn) {
   }
 }
 
-async function open(fixture, { theme, hash = "", width = 1280, height = 800, forced = false, edit, editTask, fail = [], clock = false } = {}) {
+async function open(fixture, { theme, hash = "", width = 1280, height = 800, forced = false, edit, editTask, fail = [], clock = false, peek } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, forcedColors: forced ? "active" : "none" });
   const page = await ctx.newPage();
   const errors = [];
@@ -48,9 +50,9 @@ async function open(fixture, { theme, hash = "", width = 1280, height = 800, for
   const task = JSON.parse(readFileSync(join(fixtures, "task.json"), "utf8"));
   if (edit) edit(snapshot);
   if (editTask) editTask(task);
-  await page.addInitScript(([s, t, f]) => {
-    window.__AIQ_FIXTURE__ = { snapshot: s, task: t, calls: [], fail: f };
-  }, [snapshot, task, fail]);
+  await page.addInitScript(([s, t, f, p]) => {
+    window.__AIQ_FIXTURE__ = { snapshot: s, task: t, calls: [], fail: f, peek: p };
+  }, [snapshot, task, fail, peek ?? null]);
   if (clock) await page.clock.install();
   await page.goto(base + hash);
   if (theme) await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
@@ -2438,6 +2440,87 @@ await test("Home drops 'could be' when no kind of task is one step from agents f
   assert.match(t, /87% have an easy next step, most often to \s*2\s*Directed\s*\./);
   assert.equal(await page.getByRole("img", { name: "Agents finished 7%" }).count(), 1);
   await page.context().close();
+});
+
+// Look inside a set-aside folder (thread "Let users inspect set-aside folders"): made-up prompts, no real data.
+const FS = "c:\\users\\imran\\source\\repos\\foresight";
+const H = 3_600_000;
+function lookFixture(s) {
+  const kept = s.tasks.filter((t) => t.folder === FS).length;
+  s.home.set_aside.unshift({ folder: FS, reason: "template", since_ms: s.now_ms - 30 * 24 * H, own: false, runs: 1005, last_ms: s.now_ms - H, kept });
+}
+const PEEK = (() => {
+  const now = 1793534400000;
+  const groups = [
+    { text: "Read the open pull requests in the board repo and write a status note. Token: [secret removed]", runs: 18, surfaces: ["copilot-cli"], last_ms: now - H },
+    ...Array.from({ length: 6 }, (_, i) => ({ text: `Run nightly check ${i + 1} and post the result`, runs: 1, surfaces: ["claude-code"], last_ms: now - (30 + i) * H })),
+  ];
+  const runs = Array.from({ length: 25 }, (_, i) => ({ at_ms: now - (i + 1) * H, surface: i < 18 ? "copilot-cli" : "claude-code", why: i < 18 ? "template" : "folder", group: i < 18 ? 0 : i < 24 ? i - 17 : null, found: i < 24 }));
+  return { [FS]: { folder: FS, total: 1005, read: 25, cleared: 1, groups, runs, hours: Array(24).fill(40) } };
+})();
+
+await test("Look inside a set-aside folder: its first prompts, when they start next to counted tasks, every run, and its counted tasks", async () => {
+  for (const theme of ["light", "dark"]) {
+    const home = await open("full", { theme, edit: lookFixture, peek: PEEK, height: 2400 });
+    const look = home.getByRole("button", { name: "Look inside foresight" });
+    assert.equal(await look.getAttribute("aria-expanded"), "false");
+    assert.equal(await home.locator(".peek").count(), 0, "closed until asked");
+    await look.click();
+    const panel = home.getByRole("region", { name: `Inside ${FS}` });
+    await panel.locator(".peek-fp").waitFor();
+    assert.equal(await look.getAttribute("aria-expanded"), "true");
+    if (shots) await home.locator("section[aria-labelledby=hb]").screenshot({ path: join(shots, `look-inside-${theme}.png`) });
+    const calls = await home.evaluate(() => window.__AIQ_FIXTURE__.calls.filter((c) => c.cmd === "set_aside_peek").map((c) => c.args));
+    assert.deepEqual(calls, [{ folder: FS }]);
+    let t = await panel.innerText();
+    assert.match(t, /FIRST PROMPTS LEFT OUT\n18\nRead the open pull requests in the board repo and write a status note\. Token: \[secret removed\]\nCopilot CLI · last today \d\d:\d\d\n/);
+    assert.match(t, /From the newest 25 runs of 1,005\. 1 run: the tool has cleared its history\./);
+    assert.match(t, /Left out: around the clock, night included\. Counted: \d\d:00 to \d\d:00\./);
+    assert.equal(await panel.getByRole("img", { name: /^Counted: / }).count(), 1);
+    // Five groups, then all of them.
+    assert.equal(await panel.locator(".peek-fp li").count(), 5);
+    await panel.getByRole("button", { name: "Show all 7" }).click();
+    assert.equal(await panel.locator(".peek-fp li").count(), 7);
+    // Three runs, then twenty more at a time, through every run read.
+    assert.equal(await panel.locator(".peek-runs li").count(), 3);
+    await panel.getByRole("button", { name: "Show 20 more" }).click();
+    await panel.getByRole("button", { name: "Show 2 more" }).click();
+    assert.equal(await panel.locator(".peek-runs li").count(), 25);
+    t = await panel.innerText();
+    assert.match(t, /Copilot CLI\s+Same first prompt\s+Read the open pull requests/);
+    assert.match(t, /Claude Code\s+Folder mostly runs by an app\s+History cleared by the tool/);
+    assert.match(t, /Read just now from each tool's own history\. AIQ keeps none of it, and secrets are removed\./);
+    assert.ok(!/judge|watch|monitor/i.test(t), "wording rules");
+    assert.deepEqual(await axe(home), []);
+    assert.deepEqual(home.errors, []);
+    if (theme === "light") {
+      // Its counted tasks open on Tasks, scoped to the folder.
+      const kept = await home.evaluate((fs) => window.__AIQ_FIXTURE__.snapshot.tasks.filter((x) => x.folder === fs).length, FS);
+      await panel.getByRole("button", { name: `${kept} tasks counted here ›` }).click();
+      await home.waitForFunction(() => document.querySelector("main h1")?.textContent === "Tasks");
+      assert.equal(await home.getByLabel("Project").inputValue(), FS);
+    } else {
+      await look.click();
+      assert.equal(await home.locator(".peek").count(), 0, "closes again");
+    }
+    await home.context().close();
+  }
+});
+
+await test("Look inside says plainly when it can't read, and tries again", async () => {
+  const home = await open("full", { edit: lookFixture, peek: PEEK, fail: ["set_aside_peek"] });
+  await home.getByRole("button", { name: "Look inside foresight" }).click();
+  const panel = home.getByRole("region", { name: `Inside ${FS}` });
+  await panel.getByRole("button", { name: "Try again" }).waitFor();
+  assert.match(await panel.innerText(), /Couldn't look inside that folder\./);
+  await home.evaluate(() => (window.__AIQ_FIXTURE__.fail = []));
+  await panel.getByRole("button", { name: "Try again" }).click();
+  await panel.locator(".peek-fp").waitFor();
+  // A folder with nothing recorded says so.
+  await home.getByRole("button", { name: "Look inside pipeline" }).click();
+  await home.getByRole("region", { name: /pipeline$/ }).getByText("No left-out runs are recorded here yet.").waitFor();
+  assert.deepEqual(home.errors, []);
+  await home.context().close();
 });
 
 await test("no terminal needed: Include a set-aside folder, Disconnect a tool, see what analysis sends, open the privacy page", async () => {

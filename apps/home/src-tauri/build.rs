@@ -1,5 +1,5 @@
 fn main() {
-    // Only these twenty-four app commands exist; the capability file allows exactly these (design: STRIDE, E).
+    // Only these twenty-five app commands exist; the capability file allows exactly these (design: STRIDE, E).
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
         "snapshot",
         "pause",
@@ -17,6 +17,7 @@ fn main() {
         "run_update",
         "disconnect_tool",
         "include_folder",
+        "set_aside_peek",
         "judge_preview",
         "open_privacy",
         "open_sign_in",

@@ -5,6 +5,7 @@
 //!   aiq core                                        long-lived core, one per OS user
 //!   aiq install|uninstall claude-code, status, show <id>, pause, resume, config set daily-cap <n>, forget --all
 //!   aiq import, forget --imported                   history import (docs/specs/history-import.md)
+mod aside;
 mod cli;
 mod export;
 mod hook;
@@ -48,6 +49,7 @@ Usage:
   aiq config set tip-highlight <on|off>         Yellow \"AIQ tip:\" label and VS Code colour (default on)
   aiq import [--dry-run]              Add your past Claude Code and Copilot CLI sessions to AIQ
   aiq include <folder>                Count a folder again that AIQ marked automated, not counted
+  aiq aside <folder> [--json]         Look inside a folder AIQ marked automated: its runs' first prompts
   aiq team-tips                       Where your team's Tool to try lines come from (AIQ gets them by itself);
                                       also: sign-in, off, auto, add <folder>
   aiq helpful|not|snooze|off <card-id>  Tell AIQ what you thought of a tip (snooze: 7 days; off: never again)
@@ -163,6 +165,7 @@ fn main() -> ExitCode {
         ["resume", ..] => cli::pause(false),
         ["config", "set", name, value, ..] => cli::config_set(name, value),
         ["include", folder, ..] => cli::include_folder(folder),
+        ["aside", folder, rest @ ..] => aside::cli(folder, rest),
         ["team-tips", rest @ ..] => team_tips::cli(rest),
         [verb @ ("helpful" | "not" | "snooze" | "off" | "on"), id, ..] => cli::tip_feedback(verb, id),
         ["tips", ..] => cli::tips(),

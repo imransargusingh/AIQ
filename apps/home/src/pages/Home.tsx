@@ -2,6 +2,7 @@
 // next step come from the rung judge (design rung-judge, coaching-from-rungs D9); Uncertain judgments are shown
 // on Tasks but never counted on a rung or in the split here. Until a task is judged it says so; nothing is
 // guessed. Model-written text renders as plain text only (TR-5).
+import { useState } from "react";
 import { api } from "../api";
 import { HabitChangeLine, LadderMap, MilestoneLine, NextSteps, RungMix, judgedBy, moved, pct } from "../coach";
 import { DAY, rungCounts, shift } from "../mix";
@@ -13,6 +14,7 @@ import { DroughtNote } from "../funnel";
 import { GettingStartedCard, GettingStartedPage } from "./GettingStarted";
 import { AnalysisCard, analysisLine } from "./Analysis";
 import { SyncCatchUp, SyncOffer } from "../computers";
+import { LookInside } from "../lookInside";
 
 export function Home(ctx: Ctx) {
   const { snap, go, announce, refresh } = ctx;
@@ -333,6 +335,8 @@ const WHY: Record<string, string> = {
  * person can tell an app's folder from their own. AIQ's own test folders fold into one line nobody needs to open. */
 function SetAsideList(ctx: Ctx & { include: (folder: string) => void }) {
   const { snap, include } = ctx;
+  const [open, setOpen] = useState<string[]>([]);
+  const toggle = (folder: string) => setOpen((o) => (o.includes(folder) ? o.filter((f) => f !== folder) : [...o, folder]));
   const all = snap.home.set_aside;
   if (all.length === 0) return <p className="mute">Nothing here yet. When an app or script drives the AI in a folder, AIQ doesn't count those runs.</p>;
   const mine = all.filter((f) => !f.own);
@@ -347,8 +351,10 @@ function SetAsideList(ctx: Ctx & { include: (folder: string) => void }) {
       last ? `last ${last.replace(/^(Today|Yesterday)/, (w) => w.toLowerCase())}` : null,
       f.kept > 0 ? `${plural(f.kept, "task")} of yours kept` : null,
     ].filter(Boolean);
+    const isOpen = open.includes(f.folder);
+    const panel = `peek-${all.indexOf(f)}`;
     return (
-      <li className="aside" key={f.folder}>
+      <li className={isOpen ? "aside open" : "aside"} key={f.folder}>
         <div className="aside-text">
           <span className="aside-name" title={f.folder}>
             <b>{f.own ? path : folderName(f.folder)}</b>
@@ -356,15 +362,27 @@ function SetAsideList(ctx: Ctx & { include: (folder: string) => void }) {
           </span>
           {facts.length > 0 && <span className="meta">{facts.join(" · ")}</span>}
         </div>
-        <button
-          className="btn small"
-          disabled={!snap.status.core}
-          onClick={() => include(f.folder)}
-          aria-label={`Count ${folderName(f.folder)}`}
-          title="Count every session in this folder from now on"
-        >
-          Count this folder
-        </button>
+        <div className="aside-acts">
+          <button
+            className="btnlink"
+            aria-expanded={isOpen}
+            aria-controls={panel}
+            aria-label={`Look inside ${folderName(f.folder)}`}
+            onClick={() => toggle(f.folder)}
+          >
+            <span className="chev" aria-hidden="true">›</span> Look inside
+          </button>
+          <button
+            className="btn small"
+            disabled={!snap.status.core}
+            onClick={() => include(f.folder)}
+            aria-label={`Count ${folderName(f.folder)}`}
+            title="Count every session in this folder from now on"
+          >
+            Count this folder
+          </button>
+        </div>
+        {isOpen && <LookInside ctx={ctx} row={f} id={panel} />}
       </li>
     );
   };

@@ -77,6 +77,9 @@ pub struct NewEvent<'a> {
     pub text: Option<&'a str>,
 }
 
+/// An imported session the automated rule left out: (tool, session, folder as recorded, start, why).
+pub type AutomatedImport = (String, String, String, Option<i64>, String);
+
 /// One imported source session and its events (history import, schema v3).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImportedSession {
@@ -1407,6 +1410,46 @@ impl Store {
             )
             .map(|n| n == 1)
             .map_err(err(codes::STORE_WRITE))
+    }
+
+    /// Live sessions still set aside in one folder key, newest first: (surface, session, reason, first prompt's time).
+    /// Same rule as `set_aside_session_counts`: a session that later got a second prompt is recorded, not listed.
+    pub fn set_aside_sessions_in(&self, folder: &str) -> Result<Vec<(String, String, String, i64)>> {
+        if !self.has_table("set_aside_session")? {
+            return Ok(Vec::new());
+        }
+        let mut st = self
+            .conn
+            .prepare(
+                "SELECT a.surface, a.surface_session_id, a.reason, a.utc_ms FROM set_aside_session a
+                 WHERE a.folder = ?1 AND NOT EXISTS (SELECT 1 FROM surface_session s
+                                   WHERE s.surface = a.surface AND s.surface_session_id = a.surface_session_id)
+                 ORDER BY a.utc_ms DESC",
+            )
+            .map_err(err(codes::STORE_OPEN))?;
+        let rows = st
+            .query_map([folder], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .map_err(err(codes::STORE_OPEN))?;
+        rows.collect::<std::result::Result<_, _>>().map_err(err(codes::STORE_OPEN))
+    }
+
+    /// Imported sessions the automated rule left out: (tool, session, folder as recorded, start, why). Empty before
+    /// the import tables exist. The folder is the raw path: compare it with `automated::folder_key`.
+    pub fn automated_imports(&self) -> Result<Vec<AutomatedImport>> {
+        if !self.has_table("import_session")? {
+            return Ok(Vec::new());
+        }
+        let mut st = self
+            .conn
+            .prepare(
+                "SELECT tool, source_session_id, folder, started_utc_ms, why FROM import_session
+                 WHERE outcome = 'automated'",
+            )
+            .map_err(err(codes::STORE_OPEN))?;
+        let rows = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .map_err(err(codes::STORE_OPEN))?;
+        rows.collect::<std::result::Result<_, _>>().map_err(err(codes::STORE_OPEN))
     }
 
     /// Per folder key: (live sessions still set aside, the newest one's time). A session a person later sent a second

@@ -482,6 +482,31 @@ async fn judge_preview() -> Result<Preview, String> {
     .await
 }
 
+/// Home's "Look inside" on a folder AIQ set aside: `aiq aside <folder> --json`, which reads the runs' first prompts
+/// from each tool's own history with secrets removed and stores nothing. The folder goes to AIQ's own binary as
+/// one argument, never through a shell. Its time is logged (home.log), so a slow folder shows.
+#[tauri::command]
+async fn set_aside_peek(folder: String) -> Result<serde_json::Value, String> {
+    blocking(move || {
+        let t = Instant::now();
+        let paths = Paths::from_env();
+        let r = if folder.is_empty() || folder.starts_with('-') || folder.len() > 1024 {
+            Err("Not a folder.".to_string())
+        } else {
+            match run_aiq(&["aside", &folder, "--json"]) {
+                Ok((true, out, _)) => {
+                    serde_json::from_str(out.trim()).map_err(|_| "AIQ answered in a way Home can't read.".to_string())
+                }
+                Ok((false, out, err)) => Err(if out.trim().is_empty() { err } else { out.trim().to_string() }),
+                Err(m) => Err(m),
+            }
+        };
+        log(&paths, "set_aside_peek", t, if r.is_ok() { "ok" } else { "error" });
+        r
+    })
+    .await?
+}
+
 /// The task page's "Try now": analyze this one task now (`aiq judge --task <id>`), whatever its retry wait says.
 /// Waits for the run (one or two calls, each at most 2 minutes) so the page can show the result. The id goes to
 /// AIQ's own binary as one argument, never through a shell.
@@ -863,6 +888,7 @@ fn main() {
             run_update,
             disconnect_tool,
             include_folder,
+            set_aside_peek,
             judge_preview,
             open_privacy,
             open_sign_in,

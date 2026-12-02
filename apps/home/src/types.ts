@@ -301,6 +301,24 @@ export interface Home {
   tips_today: number;
 }
 
+/** "Look inside" a set-aside folder (`aiq aside <folder> --json`): read just now from each tool's own history,
+ * secrets removed, nothing stored. */
+export interface Peek {
+  folder: string;
+  /** Every run left out here. */
+  total: number;
+  /** Runs read, newest first (at most 1,000). */
+  read: number;
+  /** Of those, runs whose history the tool has cleared. */
+  cleared: number;
+  /** Runs that started with the same first prompt, busiest first. */
+  groups: { text: string; runs: number; surfaces: string[]; last_ms: number | null }[];
+  /** The runs read, newest first. */
+  runs: { at_ms: number | null; surface: string; why: string; group: number | null; found: boolean }[];
+  /** Every run's start by local hour (0 = midnight). */
+  hours: number[];
+}
+
 /** A folder AIQ leaves out of coaching (design aiq-home-app D11). */
 export interface SetAside {
   /** The full folder path (key). */
