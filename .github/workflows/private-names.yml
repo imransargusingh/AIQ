@@ -1,0 +1,36 @@
+name: private-names
+
+# The team tips repo's address is private. It reaches a release build from a repository secret and is never written
+# in this repo (docs/team-tips/README.md). This fails when any part of it is in a tracked file, in a pull request's
+# title, description or commit messages, or in a pushed commit message (DC-099). There is no path filter: the address
+# first came in through a logged prompt and a test comment, and one of them is a file no other workflow reads.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    # "edited", so that fixing a title or description runs the check again.
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # The whole history: the check reads the message of every commit a pull request adds, so that a name in
+          # one is caught before a merge takes it into main's history. A shallow checkout makes the check fail.
+          fetch-depth: 0
+      - name: The check's own tests - it catches a planted name and never prints one
+        run: python3 -m unittest discover -s .github/scripts -p "test_*.py"
+      - name: No part of the team tips address in a tracked file, the pull request's text and commits, or a pushed commit
+        env:
+          AIQ_TEAM_TIPS_REPO: ${{ secrets.AIQ_TEAM_TIPS_REPO }}
+          # A pull request from a fork cannot read the secret, so it is not checked. Any other run without the
+          # address fails.
+          FROM_FORK: ${{ github.event.pull_request.head.repo.fork }}
+        run: python3 .github/scripts/private_names.py
