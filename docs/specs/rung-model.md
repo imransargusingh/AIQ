@@ -215,6 +215,12 @@ Aggregates and the invariant each protects:
 - **Given** alpha use **When** measured per job (each person locally; across people only through opt-in privacy-preserving aggregates) **Then** ≥ 70% of shown next steps are not flagged "isn't useful or doable", and "evidence is wrong" is flagged on ≤ 10% of judgments.
 - **Given** a job pack that fails any pre-release bar above **When** a release is cut **Then** that job's judgments ship as Uncertain only and drive no coaching.
 
+> **As built (checked 2026-12-02 against 0.1.73, `2f08ded`): this bar is a target, not a gate.** No CI job, release
+> step or runtime rule applies it: nothing measures exact or within-one agreement before a release, and no job's
+> judgments are switched to Uncertain for missing it. The last Copilot measurement (2026-11-05) was taken four
+> prompt versions before 0.1.73. Follow-up 4 of the 2026-12-01 review measures today's rules; follow-up 7 adds the
+> floors to CI from that result.
+
 ### Rubric and placement rule
 The rubric is pack data per job (R5): rung descriptions and examples for the judge, and guardrails over
 task facts (Q6, Q8). The shared ladder is
@@ -242,8 +248,8 @@ asked of the judge from task content.
 | Rung | Guardrail: needs at least (illustrative) | Guardrail: ruled out by |
 |---|---|---|
 | 1 Assisted | Any AI interaction | — |
-| 2 Directed | F4 yes and F6 yes | F5 no on 2+ re-prompts |
-| 3 Delegated | F1 yes, F13 yes, F6 yes | F12 yes; F2 ≥ 50% |
+| 2 Directed | F4 yes, and F6 not a confident no (r4, r5: an unknown or disputed F6 counts as checked) | F5 no on 2+ re-prompts; F6 no from every run at ≥ 0.6 |
+| 3 Delegated | F1 yes (F14 for Ask or research and Run or ship it), F13 yes, F6 not a confident no. Delegated does **not** re-test F4 or F5 (as built; `rung::delegated`) | F12 yes; F2 ≥ 50% (F2 is never read today); F6 no from every run at ≥ 0.6 |
 | 4 Orchestrated | Delegated, plus F7 yes, F8 yes and F3 = agent or automated | F8 no (manual handoffs); F3 = nobody |
 | 5 Factory | F9 yes with runs by others, and F3 = agent or automated (does not require Orchestrated: a team's versioned single-agent workflow qualifies) | Only this person runs it |
 
@@ -255,7 +261,10 @@ the rung to the highest rung whose guardrails hold. Floors use only facts read f
 never model-read facts; a guardrail resting on a low-confidence fact counts as not met, and the evidence names it.
 One exception, rubric r2: F6 (output checked) at 0.5 or more, yes in every run, counts as yes when the log shows
 the person wrote again after the agent's output (the judge hedges F6 because the check partly happens off the
-transcript; golden set g1 cases h02, h11, h20). When
+transcript; golden set g1 cases h02, h11, h20). Rubric r3: a fact AIQ couldn't tell lowers the rung once and marks
+the task Uncertain; the rung below that needs the same fact is not lowered again for it. Rubric r4 (2026-12-01): an
+F6 AIQ couldn't tell, with no dispute, counts as checked. Rubric r5 (2026-12-01): an F6 the runs disagree on counts
+as checked too; only a confident "no" from every run fails (`rung::checked`). When
 the judge's mixed evidence leaves it between two rungs, it picks the lower and says why. Judge
 outcomes and verification, not activity (anti-gaming).
 

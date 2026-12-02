@@ -622,7 +622,7 @@ jobs:
           path: dist/
           retention-days: 14
 
-  # Review finding U (2026-12-01, DC-100): the steps above install this build over itself on a nearly empty store.
+  # Review finding U (2026-12-01, DC-101): the steps above install this build over itself on a nearly empty store.
   # This job updates from the newest PUBLISHED release older than this build, the way a person's laptop does, over a
   # store seeded through that release's own import, hooks and settings. A draft is made only when it passes.
   upgrade-from-published:

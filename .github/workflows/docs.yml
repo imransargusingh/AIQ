@@ -1,6 +1,7 @@
 name: docs
 
-# docs/rungs-and-habits.md is generated from the habit pack, the Kinds list and the Rung guide words.
+# docs/rungs-and-habits.md is generated from the habit pack, the Kinds list and the Rung guide words, and its
+# rung and coaching prose restates rule functions in rung.rs and coach.rs (fingerprinted, DC-100).
 # This fails when one of them changed and the doc was not regenerated.
 on:
   push:
@@ -11,6 +12,8 @@ on:
       - "crates/aiq-core/packs/bundled.toml"
       - "crates/aiq-contracts/src/judge.rs"
       - "apps/home/src/format.ts"
+      - "crates/aiq-domain/src/rung.rs"
+      - "crates/aiq-domain/src/coach.rs"
       - ".github/workflows/docs.yml"
   pull_request:
     paths:
@@ -19,6 +22,8 @@ on:
       - "crates/aiq-core/packs/bundled.toml"
       - "crates/aiq-contracts/src/judge.rs"
       - "apps/home/src/format.ts"
+      - "crates/aiq-domain/src/rung.rs"
+      - "crates/aiq-domain/src/coach.rs"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
