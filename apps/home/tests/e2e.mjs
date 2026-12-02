@@ -1476,8 +1476,8 @@ const unanalyzed = (analysis) => (t) => {
 const ANALYSIS_STATES = [
   ["open", { closes_ms: 1793523600000 }, /quiet for 30 minutes, so this one after/],
   ["queued", { ahead: 12 }, /Waiting to be analyzed\. 12 newer tasks go first\./],
-  ["retrying", { next_try_ms: 1793527200000, tries: 1, last_try_ms: 1793520000000, reply: "GitHub Copilot CLI was not found." }, /tries again .*Try 1 of 3.*answered: GitHub Copilot CLI was not found\./],
-  ["gave_up", { tries: 3, last_try_ms: 1793520000000, reply: "timed out" }, /stopped trying.*3 tries.*answered on the last try: timed out/],
+  ["retrying", { next_try_ms: 1793527200000, tries: 1, last_try_ms: 1793520000000, reply: "It couldn't reach the network." }, /tries again .*Try 1 of 3.*What happened: It couldn't reach the network\./],
+  ["gave_up", { tries: 3, last_try_ms: 1793520000000, reply: "It didn't answer in time." }, /stopped trying.*3 tries.*What happened on the last try: It didn't answer in time\./],
   ["today_done", {}, /Waiting for tomorrow\./],
   ["blocked", { blocked: { tool: "copilot-cli", why: "missing", since_ms: 0 } }, /AIQ can't run Copilot CLI on this computer\./],
 ];

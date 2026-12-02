@@ -331,7 +331,7 @@ fn from_store(
     // Label calls, each with the tool's own words from label.log ("why <task> <message>").
     let labels =
         if has(store, "kind_label")? { store.kind_labels_since(since).map_err(|e| e.to_string())? } else { vec![] };
-    let why = label_why(&store.path().with_file_name("label.log"), scrub);
+    let why = label_why(&store.path().with_file_name("label.log"));
     let mut label_by: BTreeMap<(String, String, String), u32> = BTreeMap::new();
     for l in &labels {
         let msg = if l.outcome == "ok" { String::new() } else { why.get(&l.task_id).cloned().unwrap_or_default() };
@@ -568,13 +568,14 @@ fn tips_of(store: &Store, since: i64, scrub: &Scrub) -> Result<HashMap<String, V
 }
 
 /// label.log "why <task> <message>" lines, newest per task, scrubbed.
-fn label_why(log: &Path, scrub: &Scrub) -> HashMap<String, String> {
+fn label_why(log: &Path) -> HashMap<String, String> {
     let mut m = HashMap::new();
     for l in read_lines(log) {
         if let Some(rest) = l.strip_prefix("why ")
             && let Some((task, msg)) = rest.split_once(' ')
         {
-            m.insert(task.to_owned(), scrub.line(msg, LINE_MAX));
+            // Lines written before DC-110 held the tool's words: only their cause word leaves.
+            m.insert(task.to_owned(), aiq_contracts::judge::why_code(msg).to_owned());
         }
     }
     m
@@ -598,7 +599,32 @@ fn tail(p: &Path, keep: Option<&[&str]>, scrub: &Scrub) -> Vec<Value> {
     let lines: Vec<String> =
         read_lines(p).into_iter().filter(|l| keep.is_none_or(|k| k.iter().any(|w| l.contains(w)))).collect();
     let from = lines.len().saturating_sub(LOG_LINES);
-    lines[from..].iter().map(|l| Value::from(scrub.line(l, LINE_MAX))).collect()
+    lines[from..].iter().map(|l| Value::from(scrub.line(&causes_only(l), LINE_MAX))).collect()
+}
+
+/// A judge.log `failed` line or a label.log `why` line written before DC-110 held the tool's words (which can
+/// quote the task): keep the outcome and its cause word only. A line already in that form comes back the same.
+fn causes_only(l: &str) -> String {
+    use aiq_contracts::judge::why_code;
+    if let Some(rest) = l.strip_prefix("why ")
+        && let Some((task, msg)) = rest.split_once(' ')
+    {
+        return format!("why {task} {}", why_code(msg));
+    }
+    if l.starts_with("failed ")
+        && let Some(at) = l.find('[')
+        && let Ok(items) = serde_json::from_str::<Vec<String>>(&l[at..])
+    {
+        let items: Vec<String> = items
+            .iter()
+            .map(|i| {
+                let (outcome, words) = i.trim().split_once(' ').unwrap_or((i.trim(), ""));
+                format!("{outcome} {}", why_code(words))
+            })
+            .collect();
+        return format!("{}{}", &l[..at], serde_json::to_string(&items).unwrap_or_default());
+    }
+    l.to_owned()
 }
 
 fn round(x: f64) -> Value {

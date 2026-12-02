@@ -6,8 +6,10 @@
 //! residual risk (the store and spool are owner-only), a false hit only blanks a few characters of a
 //! prompt. The canary set in the tests must never survive.
 //! simplify: hand-written byte scanner instead of a regex crate (the domain crate is std-only, D3, and the
-//! hook has a 100 ms p95 budget). Upgrade trigger: more than about 20 shapes, or shapes that need
-//! alternation inside a token.
+//! hook has a 100 ms p95 budget). The first trigger (about 20 shapes) fired in 2026-12 when the review's
+//! 31 shapes went in; it stayed hand-written because D3 rules out a regex crate and `tests/secret_shapes.rs`
+//! pins every shape. Upgrade trigger now: a shape that needs alternation inside a token, or the hook's p95
+//! passing its budget.
 
 /// What a removed secret is replaced with.
 pub const MARKER: &str = "[secret removed]";
@@ -31,25 +33,42 @@ const PREFIXES: &[(&str, usize)] = &[
     ("npm_", 36),        // npm
     ("AKIA", 16),        // AWS access key id
     ("ASIA", 16),        // AWS temporary access key id
+    ("sk_live_", 20),    // Stripe secret key
+    ("sk_test_", 20),    // Stripe test secret key
+    ("rk_live_", 20),    // Stripe restricted key
+    ("hf_", 30),         // Hugging Face
+    ("ya29.", 20),       // Google OAuth access token
 ];
 
-/// `key=value` / `key: value` names whose value is a secret (matched without case).
-const KEYS: &[&str] = &[
-    "password",
-    "passwd",
-    "pwd",
-    "secret",
-    "client_secret",
-    "api_key",
-    "apikey",
-    "api-key",
-    "access_token",
-    "auth_token",
-    "token",
-    "accountkey",
-    "sharedaccesskey",
-    "aws_secret_access_key",
+/// Webhook addresses whose last path parts are the secret: the host stays, the path after it goes.
+const WEBHOOKS: &[&str] = &["hooks.slack.com/services/", "discord.com/api/webhooks/", "discordapp.com/api/webhooks/"];
+
+/// `key=value` / `key: value` names whose value is a secret (matched without case), with the shortest value
+/// that counts. A name longer than 4 is a common word (`code=200`), so its value must also be token-like
+/// (no `.` or `/`).
+const KEYS: &[(&str, usize)] = &[
+    ("password", 4),
+    ("passwd", 4),
+    ("pwd", 4),
+    ("secret", 4),
+    ("client_secret", 4),
+    ("api_key", 4),
+    ("apikey", 4),
+    ("api-key", 4),
+    ("access_token", 4),
+    ("auth_token", 4),
+    ("token", 4),
+    ("accountkey", 4),
+    ("sharedaccesskey", 4),
+    ("aws_secret_access_key", 4),
+    ("subscription-key", 4), // Azure API Management header
+    ("subscription_key", 4),
+    ("sig", 20),  // Azure SAS signature in a URL
+    ("code", 20), // Azure Functions key in a URL
 ];
+
+/// Names whose value may follow a space (`password s3cret` in .netrc). A `--name value` flag also may.
+const SPACE_KEYS: &[&str] = &["password", "passwd"];
 
 /// Longest value, URL password or key-block header looked at. Bounds the scan so a hostile 256 KB prompt
 /// stays linear (hook budget); a longer value is still cut at this length.
@@ -71,7 +90,7 @@ pub fn redact(s: &str) -> (String, usize) {
         } else if let Some(end) = url_password_at(b, i) {
             cuts.push((i + 1, end)); // keep the `:`
             i = end;
-        } else if let Some((vs, ve)) = keyed_value_at(b, i) {
+        } else if let Some((vs, ve)) = keyed_value_at(b, i).or_else(|| cookie_at(b, i)).or_else(|| webhook_at(b, i)) {
             cuts.push((vs, ve));
             i = ve;
         } else {
@@ -100,7 +119,8 @@ fn secret_at(b: &[u8], i: usize) -> Option<usize> {
     let rest = &b[i..];
     if rest.starts_with(b"-----BEGIN ") {
         let head_end = find(&b[..b.len().min(i + 11 + 64)], i + 11, b"-----")?;
-        if b[i + 11..head_end].ends_with(b"PRIVATE KEY") {
+        let head = &b[i + 11..head_end];
+        if head.ends_with(b"PRIVATE KEY") || head.ends_with(b"PRIVATE KEY BLOCK") {
             // Unterminated block (cut-off paste): remove to the end.
             return Some(
                 find(b, head_end + 5, b"-----END ").and_then(|e| find(b, e + 9, b"-----")).map_or(b.len(), |e| e + 5),
@@ -142,7 +162,107 @@ fn secret_at(b: &[u8], i: usize) -> Option<usize> {
             return Some(i + 7 + n);
         }
     }
-    None
+    if rest.len() > 6 && rest[..6].eq_ignore_ascii_case(b"basic ") {
+        // HTTP Basic: base64 of `user:password`. Only text that decodes to something with a `:` counts, so
+        // "Basic usage" stays.
+        let n = rest[6..]
+            .iter()
+            .take(MAX_SCAN)
+            .take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'/' | b'='))
+            .count();
+        if n >= 8 && base64_has_colon(&rest[6..6 + n]) {
+            return Some(i + 6 + n);
+        }
+    }
+    if rest.starts_with(b"SG.") {
+        // SendGrid: SG.<22>.<43>.
+        let a = 3 + rest[3..].iter().take_while(|c| tok(**c)).count();
+        if a - 3 >= 20 && rest.get(a) == Some(&b'.') {
+            let c = a + 1 + rest[a + 1..].iter().take_while(|c| tok(**c)).count();
+            if c - a > 40 {
+                return Some(i + c);
+            }
+        }
+    }
+    bare_token_at(rest).map(|n| i + n)
+}
+
+/// Tokens with no prefix that are still unmistakable, standing alone as a word: an Azure DevOps PAT (52
+/// characters of lowercase base32, or 84 alphanumerics with `AZDO` at 76) and an Entra client secret (40
+/// characters, `8Q~` at 3). Returns the length.
+fn bare_token_at(rest: &[u8]) -> Option<usize> {
+    let ends = |n: usize| rest.get(n).is_none_or(|c| !tok(*c) && *c != b'.' && *c != b'~');
+    let run = rest.iter().take(85).take_while(|c| tok(**c)).count();
+    if run == 52
+        && ends(52)
+        && rest[..52].iter().all(|c| c.is_ascii_lowercase() || (b'2'..=b'7').contains(c))
+        && rest[..52].iter().any(u8::is_ascii_digit)
+    {
+        return Some(52);
+    }
+    if run == 84 && ends(84) && rest[..84].iter().all(u8::is_ascii_alphanumeric) && &rest[76..80] == b"AZDO" {
+        return Some(84);
+    }
+    let run = rest.iter().take(41).take_while(|c| tok(**c) || **c == b'.' || **c == b'~').count();
+    (run == 40 && ends(40) && &rest[3..6] == b"8Q~").then_some(40)
+}
+
+/// Whether standard base64 `s` decodes to bytes that hold a `:` (a `user:password` pair).
+fn base64_has_colon(s: &[u8]) -> bool {
+    let val = |c: u8| match c {
+        b'A'..=b'Z' => Some(c - b'A'),
+        b'a'..=b'z' => Some(c - b'a' + 26),
+        b'0'..=b'9' => Some(c - b'0' + 52),
+        b'+' => Some(62),
+        b'/' => Some(63),
+        _ => None,
+    };
+    let (mut acc, mut bits) = (0u32, 0);
+    for v in s.iter().take_while(|c| **c != b'=').map(|c| val(*c)) {
+        let Some(v) = v else { return false };
+        acc = (acc << 6) | u32::from(v);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            if (acc >> bits) & 0xff == u32::from(b':') {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// `Cookie: a=1; b=2` / `Set-Cookie: …`: the header's value to the end of the line (or a closing quote).
+/// The value must hold a `=`, so "cookie: it expires" stays.
+fn cookie_at(b: &[u8], i: usize) -> Option<(usize, usize)> {
+    if i > 0 && b[i - 1].is_ascii_alphanumeric() {
+        return None;
+    }
+    if b.len() < i + 7 || !b[i..i + 6].eq_ignore_ascii_case(b"cookie") {
+        return None;
+    }
+    let mut j = i + 6;
+    while b.get(j) == Some(&b' ') {
+        j += 1;
+    }
+    if b.get(j) != Some(&b':') {
+        return None;
+    }
+    j += 1;
+    while b.get(j) == Some(&b' ') {
+        j += 1;
+    }
+    let end = j + b[j..].iter().take(MAX_SCAN).take_while(|c| !matches!(c, b'\n' | b'\r' | b'"' | b'\'')).count();
+    let end = j + b[j..end].iter().rposition(|c| !c.is_ascii_whitespace()).map_or(0, |p| p + 1);
+    b[j..end].contains(&b'=').then_some((j, end))
+}
+
+/// `https://hooks.slack.com/services/T…/B…/…`: when a webhook host starts at `i`, the span of its secret path.
+fn webhook_at(b: &[u8], i: usize) -> Option<(usize, usize)> {
+    let h = WEBHOOKS.iter().find(|h| b[i..].starts_with(h.as_bytes()))?;
+    let start = i + h.len();
+    let n = b[start..].iter().take(MAX_SCAN).take_while(|c| tok(**c) || **c == b'/').count();
+    (n >= 20).then_some((start, start + n))
 }
 
 /// `scheme://user:PASSWORD@host`: when `i` is the `:` before the password, the password's end.
@@ -169,7 +289,8 @@ fn keyed_value_at(b: &[u8], i: usize) -> Option<(usize, usize)> {
     if i > 0 && (b[i - 1].is_ascii_alphanumeric()) {
         return None;
     }
-    let key = KEYS.iter().find(|k| b.len() >= i + k.len() && b[i..i + k.len()].eq_ignore_ascii_case(k.as_bytes()))?;
+    let &(key, min) =
+        KEYS.iter().find(|(k, _)| b.len() >= i + k.len() && b[i..i + k.len()].eq_ignore_ascii_case(k.as_bytes()))?;
     let mut j = i + key.len();
     if b.get(j).is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_') {
         return None; // part of a longer word: "tokens", "secretary"
@@ -177,18 +298,25 @@ fn keyed_value_at(b: &[u8], i: usize) -> Option<(usize, usize)> {
     if b.get(j).is_some_and(|c| *c == b'"' || *c == b'\'') {
         j += 1; // closing quote of a JSON / YAML key
     }
+    let key_end = j;
     while b.get(j) == Some(&b' ') {
         j += 1;
     }
-    let sep = *b.get(j)?;
+    let mut sep = *b.get(j)?;
+    let flag = i >= 2 && &b[i - 2..i] == b"--";
     if sep != b'=' && sep != b':' {
-        return None;
+        // `--password VALUE` and .netrc's `password VALUE`.
+        if j == key_end || !(flag || SPACE_KEYS.contains(&key)) {
+            return None;
+        }
+        sep = b' ';
+    } else {
+        j += 1;
     }
-    j += 1;
     while b.get(j) == Some(&b' ') {
         j += 1;
     }
-    let quote = b.get(j).copied().filter(|c| *c == b'"' || *c == b'\'');
+    let quote = b.get(j).copied().filter(|c| sep != b' ' && (*c == b'"' || *c == b'\''));
     if quote.is_some() {
         j += 1;
     }
@@ -204,17 +332,26 @@ fn keyed_value_at(b: &[u8], i: usize) -> Option<(usize, usize)> {
                     .iter()
                     .take(MAX_SCAN)
                     .take_while(|c| {
-                        !c.is_ascii_whitespace() && !matches!(c, b';' | b',' | b'&' | b'"' | b'\'' | b'}' | b')')
+                        // After a space (a shell flag) the value runs to the next space: `&` and `;` are
+                        // common in passwords there.
+                        !c.is_ascii_whitespace()
+                            && (sep == b' ' || !matches!(c, b';' | b',' | b'&' | b'"' | b'\'' | b'}' | b')'))
                     })
                     .count()
         }
     };
     let v = &b[start..end];
     // Prose guard: "password: please reset it" is not a secret. An unquoted `:` value must look like a
-    // credential (a digit or a symbol in it); `=` and quoted values need only 4 characters.
+    // credential (a digit or a symbol in it); `=` and quoted values need only 4 characters. A value after a
+    // space must look like a credential and be at least 6 long ("use the --password flag").
     let plain_word = v.iter().all(|c| c.is_ascii_alphabetic());
-    let ok = v.len() >= 4 && (sep == b'=' || quote.is_some() || !plain_word);
-    ok.then_some((start, end))
+    let ok = match sep {
+        b' ' => v.len() >= 6 && !plain_word,
+        b'=' => v.len() >= min,
+        _ => v.len() >= min && (quote.is_some() || !plain_word),
+    };
+    let token_like = min <= 4 || !v.iter().any(|c| matches!(c, b'.' | b'/'));
+    (ok && token_like).then_some((start, end))
 }
 
 fn find(b: &[u8], from: usize, pat: &[u8]) -> Option<usize> {
@@ -303,6 +440,17 @@ mod tests {
             "Bearer tokens expire",
             "café ☕ résumé",
             "",
+            "the response code=200 and exit code: 1",
+            "code=src/main.rs:120 is where it fails",
+            "the cookie: it expires after a day",
+            "use the --password flag, then --token to refresh",
+            "the password reset link is broken",
+            "Basic usage of the API is fine",
+            "Authorization: Basic is not allowed here",
+            "see https://hooks.slack.com/services/ for the docs",
+            "commit 0123456789abcdef0123456789abcdef01234567 and sha256 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "averyveryveryverylongidentifierwithnodigitsatallxxxx",
+            "SG.config is the settings group",
         ] {
             assert_eq!(redact(s), (s.to_owned(), 0), "{s}");
         }
@@ -327,7 +475,22 @@ mod tests {
     #[test]
     fn hostile_input_stays_fast() {
         let n = 256 * 1024;
-        for unit in ["-----BEGIN X ", "_pwd:aaaaaaaaaaaaaaaa", "://u:", "a://u:p", "eyJ", "sk-", "password=\"", "x"] {
+        for unit in [
+            "-----BEGIN X ",
+            "_pwd:aaaaaaaaaaaaaaaa",
+            "://u:",
+            "a://u:p",
+            "eyJ",
+            "sk-",
+            "password=\"",
+            "x",
+            "basic AAAA",
+            "cookie:",
+            "--password ",
+            "hooks.slack.com/services/",
+            "a.~",
+            "SG.aaaa",
+        ] {
             let s = unit.repeat(n / unit.len());
             let t = std::time::Instant::now();
             let _ = redact(&s);

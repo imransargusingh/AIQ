@@ -51,7 +51,8 @@ impl Outcome {
         }
     }
 
-    /// Why a call failed, for judge.log (local, owner-only, bounded); never stored in the database.
+    /// Why a call failed, in the tool's words: for AIQ's own decisions only (sign-in, model fallback). Logs take
+    /// its [`aiq_contracts::judge::why_code`] word, never this text (DC-110); never stored in the database.
     pub(crate) fn detail(&self) -> &str {
         match self {
             Outcome::Schema(d) | Outcome::Error(d) | Outcome::NotSignedIn(d) => d,
@@ -1162,7 +1163,8 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
                 name,
                 results
                     .iter()
-                    .map(|c| format!("{} {}", c.outcome.label().0, c.outcome.detail()).trim().to_owned())
+                    // Only the outcome and a cause word, never the tool's words (DC-110).
+                    .map(|c| format!("{} {}", c.outcome.label().0, aiq_contracts::judge::why_code(c.outcome.detail())))
                     .collect::<Vec<_>>()
             ),
         };
@@ -3054,10 +3056,13 @@ mod tests {
     #[test]
     fn failures_wait_out_a_back_off_and_a_missing_tool_stops_its_provider() {
         let e = env();
-        let c = Fake::failing(Outcome::Error("boom".into()));
+        let c = Fake::failing(Outcome::Error("boom: rewrite the payroll export".into()));
         let p = Fake::failing(Outcome::Missing);
         let rep = go(&e, &c, &p, None);
         assert_eq!(rep.judged, 0);
+        // DC-110: judge.log names the outcome and a cause word, never the tool's words.
+        let log = std::fs::read_to_string(e.paths.data.join("judge.log")).unwrap_or_default();
+        assert!(log.contains("[\"error other\", \"error other\"]") && !log.contains("payroll"), "{log}");
         assert_eq!(c.calls(), 4, "each Claude task tried twice");
         assert_eq!(p.calls(), 1, "Copilot missing: one call, then its tasks wait");
         assert!(rep.unavailable.iter().any(|(n, _)| n == "copilot-cli"));
