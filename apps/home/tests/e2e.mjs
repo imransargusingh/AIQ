@@ -719,11 +719,39 @@ await test("Settings change through the core; tips a day", async () => {
   await page.context().close();
 });
 
+await test("Settings > Team tips: choose the built-in repo, another repo or a folder; the built-in address never shows", async () => {
+  const page = await open("full", {
+    hash: "#settings",
+    edit: (s) => {
+      s.team_tips = { set: true, state: "download", repo: true, problem: null, tools: [], source: "built_in", chosen_repo: null, folder: null };
+    },
+  });
+  const card = page.locator("section[aria-labelledby=st9]");
+  const group = card.getByRole("group", { name: "Where they come from" });
+  assert.equal(await group.getByRole("radio", { name: /Your team's repo/ }).isChecked(), true);
+  assert.doesNotMatch(await card.innerText(), /https?:\/\//, "no address while the built-in repo is in use");
+  await group.getByRole("radio", { name: "Another repo" }).check();
+  const field = card.getByRole("textbox", { name: "Repo address" });
+  const use = card.getByRole("button", { name: "Use this repo" });
+  await field.fill("https://user:pw@example.com/team/tips.git");
+  assert.equal(await use.isDisabled(), true, "a password in the address is refused");
+  await field.fill("https://example.com/team/tips.git");
+  await use.click();
+  await page.waitForFunction(() => document.querySelector("section[aria-labelledby=st9]").innerText.includes("from the repo you chose"));
+  await group.getByRole("radio", { name: "A folder on this computer" }).check();
+  await card.getByRole("button", { name: "Choose folder…" }).click();
+  await page.waitForFunction(() => document.querySelector("section[aria-labelledby=st9]").innerText.includes("from the folder you chose"));
+  assert.match(await card.innerText(), /team-tips/);
+  await page.evaluate(() => document.querySelector("main").scrollTo({ top: 0, behavior: "instant" }));
+  assert.deepEqual(await axe(page), []);
+  await page.close();
+});
+
 await test("Settings: a section index, Sharing and Keyboard folded in, analysis off says since when (item 8)", async () => {
   const page = await open("full", { hash: "#settings" });
   const nav = page.getByRole("navigation", { name: "Settings sections" });
   assert.deepEqual(await nav.getByRole("button").allInnerTexts(), ["Tips", "What AIQ keeps", "Your computers", "Analysis", "Updates", "Theme", "Tools"]);
-  assert.deepEqual(await page.locator("main h2").allInnerTexts(), ["Tips", "What AIQ keeps", "Your computers", "Analysis", "Updates", "Theme", "Tools and keyboard"]);
+  assert.deepEqual(await page.locator("main h2").allInnerTexts(), ["Tips", "Team tips", "What AIQ keeps", "Your computers", "Analysis", "Updates", "Theme", "Tools and keyboard"]);
   await nav.getByRole("button", { name: "Updates" }).click();
   await page.waitForFunction(() => document.activeElement?.id === "st6");
   // The index stays in view while the page scrolls.

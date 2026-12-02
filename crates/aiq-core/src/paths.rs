@@ -63,9 +63,18 @@ impl Paths {
     pub fn team_tips_found(&self) -> PathBuf {
         self.data.join("team-tips-found.txt")
     }
-    /// AIQ's own copy of the team's repo, downloaded from the address built into the release.
+    /// AIQ's own copy of the team's repo, downloaded from the chosen address or the one built into the release.
     pub fn team_tips_download(&self) -> PathBuf {
         self.data.join("team-tips")
+    }
+    /// The team repo the person chose in Settings (or `aiq team-tips repo`), instead of the one built in; one line, an
+    /// `https://` address.
+    pub fn team_tips_repo(&self) -> PathBuf {
+        self.data.join("team-tips-repo.txt")
+    }
+    /// The address AIQ's copy in [`Self::team_tips_download`] came from, so a changed repo is downloaded afresh.
+    pub fn team_tips_download_from(&self) -> PathBuf {
+        self.data.join("team-tips-from.txt")
     }
     /// The last team tips search's outcome code; one line.
     pub fn team_tips_outcome(&self) -> PathBuf {

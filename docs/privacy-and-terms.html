@@ -89,13 +89,13 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <p>itself.</p>
 <ul><li>To see which version you have: AIQ home shows it at the bottom of the side panel and in Settings,</li></ul>
 <p>under Updates. In a terminal, run <code>aiq version</code> or <code>aiq update</code>.</p>
-<h3>3. Team tips (only in builds made with a team tips repo)</h3>
-<ul><li>Some AIQ builds can add a <strong>Tool to try</strong> line naming a tool your team uses. Those builds download one</li></ul>
-<p>file, <code>team-tips.toml</code>, from your team&#x27;s repo every hour with <code>git</code>, using the sign-in Git Credential Manager already keeps for that site. AIQ never sees the sign-in, sends nothing about you, and never opens a sign-in window by itself. Without a sign-in or access, nothing is downloaded and tips show as usual.</p>
+<h3>3. Team tips (a team tips repo or folder)</h3>
+<ul><li>AIQ can add a <strong>Tool to try</strong> line naming a tool your team uses. Some builds come with a team repo. You can</li></ul>
+<p>also choose another repo or a folder in Settings, under <strong>Team tips</strong>. AIQ downloads one file, <code>team-tips.toml</code>, from that repo every hour with <code>git</code>, using the sign-in Git Credential Manager already keeps for that site. AIQ never sees the sign-in, sends nothing about you, and never opens a sign-in window by itself. Without a sign-in or access, nothing is downloaded and tips show as usual.</p>
 <ul><li>The file&#x27;s text is never stored in AIQ&#x27;s database, logged, exported or sent anywhere. The lines show</li></ul>
 <p>on Copilot CLI, VS Code and AIQ home, never on Claude Code.</p>
-<ul><li>Settings, under <strong>Team tips</strong>, shows where the lines come from and has <strong>Stop using</strong>. In a terminal:</li></ul>
-<p><code>aiq team-tips</code> and <code>aiq team-tips off</code>.</p>
+<ul><li>AIQ never uses a <code>team-tips.toml</code> it finds by itself in a code folder.</li><li>Settings, under <strong>Team tips</strong>, shows where the lines come from, lets you choose the repo or folder, and</li></ul>
+<p>has <strong>Stop using</strong>. In a terminal: <code>aiq team-tips</code>, <code>aiq team-tips repo &lt;address&gt;</code>, <code>aiq team-tips add &lt;folder&gt;</code> and <code>aiq team-tips off</code>.</p>
 <h3>4. Nothing else</h3>
 <ul><li><strong>No telemetry.</strong> AIQ sends no usage statistics, crash reports or analytics to anyone.</li><li>AIQ home makes no network calls of its own; while it is open it starts the update check above.</li><li>Three files are made only when you ask, and stay on your computer until you choose to send them:</li></ul>
 <p><code>aiq export</code> (all your data, prompts included), <code>aiq status --report</code> (a help file with counts, timings and error codes; no prompt text, and folders shown as <code>folder-1</code>, <code>folder-2</code>), and the <strong>diagnostics file</strong> (AIQ home, <strong>Your data</strong> &gt; <strong>Save a diagnostics file…</strong>, or <code>aiq export --diagnostics</code>): how AIQ ran over the last 14 days. It holds no prompt text unless you tick <strong>Include my prompts</strong> (or add <code>--prompts</code>), and never the agent&#x27;s replies, the analysis&#x27;s own sentences, team tip text, folder or file names (each folder is a letter), your user, account, email or computer name, or web addresses other than this project&#x27;s GitHub page. Log lines and tool messages in it are scrubbed of secrets, paths and those names. You can read the whole file before it is saved.</p>

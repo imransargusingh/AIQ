@@ -1,4 +1,5 @@
-//! `aiq team-tips [check] | add <folder> | off | auto | sign-in`: see and change where AIQ gets the team tips file
+//! `aiq team-tips [check] | add <folder> | repo <https-address> | repo built-in | off | auto | sign-in`: see and change
+//! where AIQ gets the team tips file
 //! (aiq.team-tips.v1). Nobody needs these by default: the core downloads the team's file by itself.
 //! Output names habits by id and counts entries; it never prints a tool's name, link or text, so running it
 //! from Claude Code or pasting it in a bug report shows nothing internal.
@@ -8,12 +9,15 @@ use aiq_core::team_tips::{self, Status};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "Usage: aiq team-tips [check] | add <folder> | off | auto | sign-in";
+const USAGE: &str =
+    "Usage: aiq team-tips [check] | add <folder> | repo <https-address> | repo built-in | off | auto | sign-in";
 
 pub fn cli(rest: &[&str]) -> ExitCode {
     let paths = Paths::from_env();
     match rest {
         ["add", folder, ..] => add(&paths, Path::new(folder)),
+        ["repo", "built-in" | "default", ..] => repo(&paths, None),
+        ["repo", url, ..] => repo(&paths, Some(url)),
         ["check", ..] | [] => check(&paths),
         ["off" | "remove", ..] => off(&paths),
         ["auto", ..] => auto(&paths),
@@ -40,6 +44,20 @@ fn add(paths: &Paths, folder: &Path) -> ExitCode {
         return ExitCode::from(1);
     }
     println!("AIQ will read team tips from {}.", folder.display());
+    check(paths)
+}
+
+/// Download from another repo (or back to the built-in one), then search at once so the answer shows now.
+fn repo(paths: &Paths, url: Option<&str>) -> ExitCode {
+    if let Err(e) = team_tips::set_repo(paths, url) {
+        println!("{e}. Nothing changed.");
+        return ExitCode::from(1);
+    }
+    match url {
+        Some(_) => println!("AIQ will download team tips from the repo you gave."),
+        None => println!("AIQ will download team tips from the repo built into AIQ."),
+    }
+    team_tips::refresh_found(paths);
     check(paths)
 }
 

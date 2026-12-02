@@ -9,7 +9,8 @@
 //! that names no tool. The file's text is never written to the store, a log or the core: callers render the
 //! line and drop it.
 use crate::paths::Paths;
-use aiq_contracts::team_tips::{FILE_NAME, MAX_BYTES, TeamTipsV1};
+pub use aiq_contracts::team_tips::FILE_NAME;
+use aiq_contracts::team_tips::{MAX_BYTES, TeamTipsV1};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -100,15 +101,54 @@ fn holds_team_tips(dir: &Path) -> bool {
     f.is_file() && read_file(&f).is_ok()
 }
 
-/// The team's repo AIQ downloads the file from. Set at build time from the release workflow's secret
-/// `AIQ_TEAM_TIPS_REPO` (Imran 2026-11-08, option B: the address ships inside the program but never in this repo's
-/// text); the same variable at run time overrides it, for tests. Empty or unset: no download.
-pub fn repo_url() -> Option<String> {
+/// The team's repo built into this AIQ. Set at build time from the release workflow's secret `AIQ_TEAM_TIPS_REPO`
+/// (Imran 2026-11-08, option B: the address ships inside the program but never in this repo's text); the same
+/// variable at run time overrides it, for tests. Empty or unset: none. Never shown in Settings.
+pub fn built_in_repo() -> Option<String> {
     std::env::var("AIQ_TEAM_TIPS_REPO")
         .ok()
         .or_else(|| option_env!("AIQ_TEAM_TIPS_REPO").map(str::to_owned))
         .map(|s| s.trim().to_owned())
         .filter(|s| s.starts_with("https://"))
+}
+
+/// The repo the person chose in Settings > Team tips (Imran 2026-12-02), if any.
+pub fn chosen_repo(paths: &Paths) -> Option<String> {
+    first_line(&paths.team_tips_repo()).filter(|u| check_repo(u).is_ok())
+}
+
+/// The repo AIQ downloads from: the person's choice, else the one built in.
+pub fn repo_url(paths: &Paths) -> Option<String> {
+    chosen_repo(paths).or_else(built_in_repo)
+}
+
+/// A repo address a person may choose: `https://`, no spaces, and no user name or password in it (a password in
+/// the address would be a secret written to a file; Git Credential Manager signs in instead).
+pub fn check_repo(url: &str) -> Result<(), &'static str> {
+    let u = url.trim();
+    let Some(rest) = u.strip_prefix("https://") else { return Err("The address must start with https://") };
+    let host = rest.split('/').next().unwrap_or("");
+    if host.is_empty() || !rest.contains('/') {
+        return Err("The address needs a host and a repo, like https://github.com/team/tips.git");
+    }
+    if host.contains('@') {
+        return Err("Leave the user name and password out of the address. Git signs you in by itself");
+    }
+    if u.chars().any(char::is_whitespace) {
+        return Err("The address can't contain spaces");
+    }
+    Ok(())
+}
+
+/// Use `url` instead of the built-in repo (`None`: back to the built-in one). Either way a chosen folder or "off"
+/// is cleared, so the repo is what AIQ uses next.
+pub fn set_repo(paths: &Paths, url: Option<&str>) -> Result<(), String> {
+    if let Some(u) = url {
+        check_repo(u).map_err(str::to_owned)?;
+    }
+    let _ = paths.ensure_dirs();
+    write_or_remove(&paths.team_tips_repo(), url.map(str::trim)).map_err(|e| e.to_string())?;
+    write_or_remove(&paths.team_tips_pointer(), None).map_err(|e| e.to_string())
 }
 
 /// How long one git call may take before it's stopped (a slow network must never pile up runs).
@@ -156,7 +196,10 @@ fn git(args: &[&str], cwd: Option<&Path>) -> Result<(), String> {
 /// then fetch and reset. Returns an outcome code for the log (never the address or the file's text).
 pub fn download(paths: &Paths, url: &str) -> Result<&'static str, String> {
     let dir = paths.team_tips_download();
-    if dir.join(".git").is_dir() {
+    // A copy from before the address was recorded came from the built-in repo.
+    let from = first_line(&paths.team_tips_download_from()).or_else(built_in_repo);
+    let same = from.as_deref() == Some(url);
+    if dir.join(".git").is_dir() && same {
         git(&["fetch", "--depth", "1", "--quiet", "origin", "HEAD"], Some(&dir))?;
         git(&["reset", "--hard", "--quiet", "FETCH_HEAD"], Some(&dir))?;
         Ok("updated")
@@ -167,10 +210,16 @@ pub fn download(paths: &Paths, url: &str) -> Result<&'static str, String> {
         let r = git(&["clone", "--depth", "1", "--quiet", url, &tmp.display().to_string()], None);
         if r.is_err() {
             let _ = std::fs::remove_dir_all(&tmp);
+            if !same {
+                // Another repo's copy must not show as this one's lines.
+                let _ = std::fs::remove_dir_all(&dir);
+                let _ = write_or_remove(&paths.team_tips_download_from(), None);
+            }
         }
         r?;
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::rename(&tmp, &dir).map_err(|_| "git_failed".to_owned())?;
+        let _ = write_or_remove(&paths.team_tips_download_from(), Some(url));
         Ok("downloaded")
     }
 }
@@ -181,7 +230,7 @@ pub fn download(paths: &Paths, url: &str) -> Result<&'static str, String> {
 /// last good copy, so going offline never drops the lines. Returns an outcome code for the log line (which never
 /// names a tool or the address).
 pub fn refresh_found(paths: &Paths) -> &'static str {
-    refresh_found_from(paths, repo_url().as_deref())
+    refresh_found_from(paths, repo_url(paths).as_deref())
 }
 
 pub fn refresh_found_from(paths: &Paths, url: Option<&str>) -> &'static str {
@@ -200,7 +249,7 @@ pub fn last_outcome(paths: &Paths) -> Option<String> {
 /// Credential Manager opens its own sign-in window, then searches again. Started only by the person (Home's
 /// button or `aiq team-tips sign-in`), never by the core.
 pub fn sign_in(paths: &Paths) -> &'static str {
-    let Some(url) = repo_url() else { return "no_repo" };
+    let Some(url) = repo_url(paths) else { return "no_repo" };
     use std::process::{Command, Stdio};
     let _ = Command::new("git")
         .args(["ls-remote", "--heads", &url])
@@ -229,7 +278,13 @@ fn search(paths: &Paths, url: Option<&str>) -> &'static str {
     let _ = paths.ensure_dirs();
     // Overwrites a clone an older AIQ found by itself, so it stops being used at the first search.
     let _ = write_or_remove(&paths.team_tips_found(), found.as_ref().map(|p| p.display().to_string()).as_deref());
-    if found.is_some() { outcome } else { "none" }
+    // With no copy, a failed download still names why, so Settings can offer Sign in or Git (both were
+    // unreachable while every failure without a copy read "none").
+    match (found.is_some(), outcome) {
+        (true, o) => o,
+        (false, o @ ("no_access" | "git_missing" | "git_timeout")) => o,
+        (false, _) => "none",
+    }
 }
 
 /// What reading the file gave. `Problem` carries a reason in AIQ's words and never the file's text.
@@ -414,11 +469,51 @@ link = "https://example.com/guide"
         g(team.path(), &["commit", "-q", "-am", "two"]);
         assert_eq!(refresh_found_from(&paths, Some(&url)), "updated");
         assert!(line_on(&paths, "copilot-cli", &id).unwrap().contains("Example Two"));
-        // Offline or no access: the last good copy stays in use.
+        // Offline or no access to the same repo: the last good copy stays in use.
+        let moved = data.path().join("moved");
+        std::fs::rename(team.path(), &moved).unwrap();
+        assert_eq!(refresh_found_from(&paths, Some(&url)), "no_access");
+        assert!(line_on(&paths, "copilot-cli", &id).unwrap().contains("Example Two"));
+        std::fs::rename(&moved, team.path()).unwrap();
+        // Another repo (Settings > Team tips, Imran 2026-12-02) is downloaded afresh, never fetched into the old copy.
+        let other = tempfile::tempdir().unwrap();
+        g(other.path(), &["init", "-q", "-b", "main"]);
+        g(other.path(), &["config", "user.email", "t@example.com"]);
+        g(other.path(), &["config", "user.name", "t"]);
+        std::fs::write(other.path().join(FILE_NAME), GOOD.replace("Example Test Runner", "Other Team Tool")).unwrap();
+        g(other.path(), &["add", "."]);
+        g(other.path(), &["commit", "-q", "-m", "one"]);
+        let other_url = format!("file://{}", other.path().display());
+        assert_eq!(refresh_found_from(&paths, Some(&other_url)), "downloaded");
+        assert!(line_on(&paths, "copilot-cli", &id).unwrap().contains("Other Team Tool"));
+        // A changed repo AIQ can't reach drops the old repo's lines: they would show as the new repo's.
         let gone = format!("file://{}", data.path().join("nowhere").display());
-        std::fs::remove_dir_all(paths.team_tips_download().join(".git")).unwrap();
-        assert_eq!(refresh_found_from(&paths, Some(&gone)), "no_access");
-        assert!(line_on(&paths, "copilot-cli", &id).is_some());
+        assert_eq!(refresh_found_from(&paths, Some(&gone)), "no_access", "so Settings offers Sign in");
+        assert_eq!(source(&paths), Source::None);
+        assert_eq!(line_on(&paths, "copilot-cli", &id), None);
+    }
+
+    #[test]
+    fn a_chosen_repo_replaces_the_built_in_one_and_clears_a_folder_or_off() {
+        let data = tempfile::tempdir().unwrap();
+        let paths = Paths::at(data.path());
+        for bad in [
+            "http://example.com/t.git",
+            "https://user:pw@example.com/t.git",
+            "https://example.com",
+            "https://ex ample.com/t",
+        ] {
+            assert!(set_repo(&paths, Some(bad)).is_err(), "{bad}");
+        }
+        assert_eq!(chosen_repo(&paths), None);
+        set_off(&paths).unwrap();
+        set_repo(&paths, Some("https://example.com/team/tips.git")).unwrap();
+        assert_eq!(chosen_repo(&paths).as_deref(), Some("https://example.com/team/tips.git"));
+        assert_eq!(repo_url(&paths).as_deref(), Some("https://example.com/team/tips.git"), "the choice wins");
+        assert_ne!(source(&paths), Source::Off, "choosing a repo turns team tips back on");
+        set_repo(&paths, None).unwrap();
+        assert_eq!(chosen_repo(&paths), None);
+        assert_eq!(repo_url(&paths), built_in_repo());
     }
 
     #[test]

@@ -23,6 +23,7 @@ aiq-home = { path = "../../../crates/aiq-home" }
 aiq-core = { path = "../../../crates/aiq-core" }
 aiq-domain = { path = "../../../crates/aiq-domain" }
 tauri-plugin-single-instance = "2.4.5"
+tauri-plugin-dialog = "2.7.3"
 
 [workspace]
 

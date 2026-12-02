@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { teamTipsText, teamTool } from "./team";
 
-const snap = { team_tips: { set: true, state: "download" as const, repo: true, problem: null, tools: [{ move_id: "check_code", tool: "T", how: "h." }] } };
+const snap = { team_tips: { set: true, state: "download" as const, repo: true, problem: null, tools: [{ move_id: "check_code", tool: "T", how: "h." }], source: "built_in" as const, chosen_repo: null, folder: null } };
 
 describe("teamTool", () => {
   it("finds a habit's tool by move id or next-step tip id, and nothing for other tips", () => {

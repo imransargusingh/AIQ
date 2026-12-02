@@ -11,7 +11,11 @@ place, so updating the folder updates the tips. AIQ never downloads it.
    with `git` and the person's own Git Credential Manager sign-in. It never opens a sign-in window by
    itself; someone who has never signed in to that site gets a one-time **Sign in** button in Settings >
    Team tips (or `aiq team-tips sign-in`). The address is never written in this repo.
-2. **A choice.** `aiq team-tips add <folder>` wins over the download; `aiq team-tips off` (or **Stop using** in
+2. **Another repo.** Settings > Team tips > Another repo (or `aiq team-tips repo <https-address>`) downloads from
+   that repo instead of the built-in one. The address may not hold a user name or password; Git signs in.
+   `aiq team-tips repo built-in` goes back. A changed repo is downloaded afresh, never mixed with the old copy.
+3. **A folder.** Settings > Team tips > A folder on this computer (Choose folder…), or
+   `aiq team-tips add <folder>`, wins over the download; `aiq team-tips off` (or **Stop using** in
    Settings) turns team tips off until `aiq team-tips auto`.
 
 AIQ never uses a `team-tips.toml` it finds in a code folder by itself: any cloned repo could hold one, and its

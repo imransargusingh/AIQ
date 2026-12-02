@@ -111,20 +111,39 @@ async fn pause(on: bool) -> Result<Snapshot, String> {
     .await?
 }
 
-/// Team tips (Settings > Team tips): stop using them, go back to automatic, or sign in once to the team's repo.
-/// Sign-in runs git with its own sign-in window (Git Credential Manager); AIQ never sees the sign-in.
+/// Team tips (Settings > Team tips): stop using them, go back to automatic, sign in once to the team's repo, or
+/// choose where the lines come from (Imran 2026-12-02): the built-in repo, another repo (`value`, an https address),
+/// or a folder picked in the Windows folder picker. Sign-in runs git with its own sign-in window (Git Credential
+/// Manager); AIQ never sees the sign-in. The picker runs here, in Rust: the page gets no file system access.
 #[tauri::command]
-async fn team_tips(action: String) -> Result<Snapshot, String> {
+async fn team_tips(app: tauri::AppHandle, action: String, value: Option<String>) -> Result<Snapshot, String> {
+    let folder = if action == "choose_folder" {
+        use tauri_plugin_dialog::DialogExt;
+        match app.dialog().file().set_title("Choose your team tips folder").blocking_pick_folder() {
+            Some(f) => Some(f.into_path().map_err(|e| e.to_string())?),
+            None => return blocking(|| read(&Paths::from_env())).await, // cancelled: nothing changes
+        }
+    } else {
+        None
+    };
     blocking(move || {
         let t = Instant::now();
         let paths = Paths::from_env();
         let tt = aiq_core::team_tips::refresh_found;
         let r = match action.as_str() {
             "off" => aiq_core::team_tips::set_off(&paths).map(|_| "off").map_err(|e| e.to_string()),
-            "auto" => aiq_core::team_tips::set_folder(&paths, None)
-                .map(|_| tt(&paths))
-                .map_err(|e| e.to_string()),
+            "auto" => aiq_core::team_tips::set_folder(&paths, None).map(|_| tt(&paths)).map_err(|e| e.to_string()),
             "sign_in" => Ok(aiq_core::team_tips::sign_in(&paths)),
+            "use_built_in" => aiq_core::team_tips::set_repo(&paths, None).map(|_| tt(&paths)),
+            "use_repo" => aiq_core::team_tips::set_repo(&paths, Some(value.as_deref().unwrap_or(""))).map(|_| tt(&paths)),
+            "choose_folder" => {
+                let f = folder.expect("picked above");
+                if f.join(aiq_core::team_tips::FILE_NAME).is_file() {
+                    aiq_core::team_tips::set_folder(&paths, Some(&f)).map(|_| "chosen").map_err(|e| e.to_string())
+                } else {
+                    Err(format!("that folder has no {}", aiq_core::team_tips::FILE_NAME))
+                }
+            }
             _ => Err(format!("AIQ home can't do {action}.")),
         };
         log(&paths, "team_tips", t, &format!("action={action} {}", r.as_deref().unwrap_or("error")));
@@ -813,6 +832,7 @@ fn main() {
     connect_new_tools();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, cwd| show_open_window(app, &cwd)))
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             use tauri::Manager;
             // An away install closed AIQ home and upgrade.ps1 reopened it (design auto-update U5n): open minimised,
