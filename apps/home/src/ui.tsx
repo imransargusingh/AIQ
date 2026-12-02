@@ -95,13 +95,15 @@ export function stuck(snap: Ctx["snap"]) {
   if (snap.status.paused || a.state !== "blocked" || !a.blocked) return null;
   const b = a.blocked;
   const out = b.why === "not_signed_in";
+  const failing = b.why === "failing";
   return {
     ...b,
     out,
+    failing,
     /** The setup tools (copilot, vscode, claude-code) whose tasks wait on it. */
     tools: ANALYZES[b.tool] as readonly string[],
     /** One short line: the sidebar and the Settings rows. */
-    short: out ? `${TOOL_NAME[b.tool]} signed out` : `can't run ${TOOL_NAME[b.tool]}`,
+    short: out ? `${TOOL_NAME[b.tool]} signed out` : failing ? `${TOOL_NAME[b.tool]} keeps failing` : `can't run ${TOOL_NAME[b.tool]}`,
   };
 }
 
@@ -116,6 +118,19 @@ function AnalysisBlocked({ snap, announce }: Pick<Ctx, "snap" | "announce">) {
   const b = stuck(snap);
   if (!b) return null;
   const out = b.out;
+  if (b.failing) {
+    // The tool answers but fails task after task (a usage limit, an outage): nothing for the person to do.
+    return (
+      <div className="banner" role="alert" data-testid="analysis-blocked">
+        <div className="grow">
+          <b>{TOOL_NAME[b.tool]} keeps failing, so AIQ paused analysis.</b>{" "}
+          Since {sinceWords(b.since_ms, snap.now_ms, snap.offset_min)}.{" "}
+          {plural(a.waiting, "task")} wait. This often means a usage limit. AIQ tries one task an hour and catches up by
+          itself, and the waiting tasks keep their tries.
+        </div>
+      </div>
+    );
+  }
   // The tool still sends AIQ its sessions; only AIQ's own call to it fails.
   const live = snap.setup.tools.some((t) => t.hooked && t.present && b.tools.includes(t.tool));
   const act = async () => {

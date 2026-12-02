@@ -1377,6 +1377,7 @@
           "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
           "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it."
         },
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000000001-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -1407,6 +1408,7 @@
           "try_this": "ask for the complete draft, and list the sections or questions a finished one must cover.",
           "starter": "Write the whole <doc>. Done when it covers <sections> for <reader>. Then list what you were unsure of."
         },
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000000015-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -1436,6 +1438,7 @@
           "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
           "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it."
         },
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000000001-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -1466,6 +1469,7 @@
           "try_this": "ask for the complete draft, and list the sections or questions a finished one must cover.",
           "starter": "Write the whole <doc>. Done when it covers <sections> for <reader>. Then list what you were unsure of."
         },
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000000015-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -1487,6 +1491,7 @@
         "potential": null,
         "state": "right_rung",
         "next": null,
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000000023-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -1507,6 +1512,7 @@
         "potential": null,
         "state": "too_few",
         "next": null,
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000000029-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -1898,6 +1904,7 @@
               "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
               "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000000001-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -1930,6 +1937,7 @@
               "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
               "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000000001-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -1954,6 +1962,7 @@
             "potential": null,
             "state": "right_rung",
             "next": null,
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000000023-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -1974,6 +1983,7 @@
             "potential": null,
             "state": "too_few",
             "next": null,
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000000029-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -2211,6 +2221,7 @@
               "try_this": "ask for the complete draft, and list the sections or questions a finished one must cover.",
               "starter": "Write the whole <doc>. Done when it covers <sections> for <reader>. Then list what you were unsure of."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000000015-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -2240,6 +2251,7 @@
               "try_this": "ask for the complete draft, and list the sections or questions a finished one must cover.",
               "starter": "Write the whole <doc>. Done when it covers <sections> for <reader>. Then list what you were unsure of."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000000015-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",

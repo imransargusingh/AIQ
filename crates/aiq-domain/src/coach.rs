@@ -482,6 +482,12 @@ pub struct TypeRow {
     pub state: RowState,
     /// The coached move (state Coach), or the flagged one (state Flagged).
     pub move_id: Option<String>,
+    /// Every move this row could coach, best first (`move_id` is the first). The live tip walks it and takes the
+    /// first the person has not turned off, snoozed, adopted or flagged since the rows were built, so one answer
+    /// never silences the whole kind (review T, 2026-12-02).
+    pub candidates: Vec<String>,
+    /// Moves flagged "This doesn't fit" for this kind, in pack order: skipped here, listed so Home can undo them.
+    pub flagged: Vec<String>,
     /// Newest first.
     pub task_ids: Vec<String>,
     pub newest_ms: i64,
@@ -494,16 +500,36 @@ pub fn adopted(habits: &[Habit]) -> BTreeSet<(String, String)> {
     habits.iter().filter(|h| h.state == HabitState::Adopted).map(|h| (h.job.clone(), h.move_id.clone())).collect()
 }
 
+/// The (job, move) pairs a row skips for its next move: adopted habits, and tips the person turned off ("Don't
+/// show again") or snoozed. A tip id is one move on every job, so its answer reaches each job the move fits. Before
+/// (review T, 2026-12-02), such a move stayed the row's move and every later task of the kind dropped its tip:
+/// measured 0 tips on 4 later tasks whose analyses supported three other habits.
+pub fn skipped(
+    habits: &[Habit],
+    feedback: &[Feedback],
+    moves: &[MoveDef],
+    now_ms: i64,
+    p: &CoachParams,
+) -> BTreeSet<(String, String)> {
+    let mut out = adopted(habits);
+    for m in moves.iter().filter(|m| tip_pref(feedback, &tip_id(&m.move_id), now_ms, p) != TipPref::Shown) {
+        for job in rung::PACK_JOBS.iter().filter(|j| job_matches(m, j)) {
+            out.insert(((*job).to_owned(), m.move_id.clone()));
+        }
+    }
+    out
+}
+
 /// The task type of a job-level row (`job_rows`): all of the job's kinds together.
 pub const ANY_KIND: &str = "any";
 
 /// One row per (job, task type) with judged tasks whose first prompt is in the window, most frequent first.
-/// A move whose habit is Adopted (`adopted`) is not coached; the row coaches its next move instead.
+/// A move in `skip` (`skipped`) or flagged for this kind is not coached; the row coaches its next move instead.
 pub fn type_rows(
     tasks: &[JudgedTask],
     moves: &[MoveDef],
     flags: &[Flag],
-    adopted: &BTreeSet<(String, String)>,
+    skip: &BTreeSet<(String, String)>,
     now_ms: i64,
     p: &CoachParams,
 ) -> Vec<TypeRow> {
@@ -520,7 +546,7 @@ pub fn type_rows(
         .into_iter()
         .map(|((job, ty), ts)| {
             let label = task_type_label(job, ty).unwrap_or("Other");
-            rate(job, ty, label, ts, moves, &|m| is_flagged(job, ty, m), adopted, p)
+            rate(job, ty, label, ts, moves, &|m| is_flagged(job, ty, m), skip, p)
         })
         .collect();
     rows.sort_by(|a, b| b.tasks.cmp(&a.tasks).then_with(|| a.label.cmp(b.label)).then_with(|| a.job.cmp(&b.job)));
@@ -530,30 +556,28 @@ pub fn type_rows(
 /// One row per pack job over all of its kinds (task type `ANY_KIND`), for a live task whose job is known but whose
 /// kind is not (design kind-label, "Coach by job"). Every habit is defined per job, never per kind, so the job is
 /// enough to pick one. Measured 2026-11-10 on the laptop: a sure label's job matched the analysis 17 of 21 times,
-/// its job and kind 9 of 13. A move flagged "This doesn't fit" on any kind of the job is not coached here.
+/// its job and kind 9 of 13. A flag belongs to the kind it was given on, so this row reads none: the live tip skips
+/// a move flagged for the task's own kind when it walks `candidates` (review T, 2026-12-02: one flag on one kind
+/// silenced every kind of the job coached through this row).
 pub fn job_rows(
     tasks: &[JudgedTask],
     moves: &[MoveDef],
-    flags: &[Flag],
-    adopted: &BTreeSet<(String, String)>,
+    skip: &BTreeSet<(String, String)>,
     now_ms: i64,
     p: &CoachParams,
 ) -> Vec<TypeRow> {
     let since = now_ms - p.window_days as i64 * DAY_MS;
-    let flagged = flagged_now(flags);
     rung::PACK_JOBS
         .iter()
         .filter_map(|job| {
             let ts: Vec<&JudgedTask> = tasks.iter().filter(|t| t.first_ms >= since && t.job == *job).collect();
-            (!ts.is_empty()).then(|| {
-                let any_kind = |m: &str| flagged.iter().any(|(j, _, f)| j == job && f == m);
-                rate(job, ANY_KIND, "This kind of task", ts, moves, &any_kind, adopted, p)
-            })
+            (!ts.is_empty()).then(|| rate(job, ANY_KIND, "This kind of task", ts, moves, &|_| false, skip, p))
         })
         .collect()
 }
 
-/// Rate one group of tasks (D3): its typical rung and the move coachable on most of them at that rung.
+/// Rate one group of tasks (D3): its typical rung and the moves coachable on most of them at that rung, then the
+/// next habits up the ladder (`next_habits`).
 #[allow(clippy::too_many_arguments)]
 fn rate(
     job: &str,
@@ -562,7 +586,7 @@ fn rate(
     mut ts: Vec<&JudgedTask>,
     moves: &[MoveDef],
     flagged: &dyn Fn(&str) -> bool,
-    adopted: &BTreeSet<(String, String)>,
+    skip: &BTreeSet<(String, String)>,
     p: &CoachParams,
 ) -> TypeRow {
     ts.sort_by(|a, b| b.first_ms.cmp(&a.first_ms).then_with(|| a.task_id.cmp(&b.task_id)));
@@ -579,17 +603,28 @@ fn rate(
         potential: None,
         state: RowState::NotSure,
         move_id: None,
+        candidates: vec![],
+        flagged: moves
+            .iter()
+            .filter(|m| job_matches(m, job) && flagged(&m.move_id))
+            .map(|m| m.move_id.clone())
+            .collect(),
         task_ids: ts.iter().map(|t| t.task_id.clone()).collect(),
         newest_ms: ts.first().map_or(0, |t| t.first_ms),
     };
+    let skipped = |m: &MoveDef| skip.contains(&(job.to_owned(), m.move_id.clone()));
     let Some(today) = today else {
         // Every task is Uncertain (most often AIQ couldn't tell whether the result was checked): no rung to rate,
         // but the habits AIQ could see still say what to try next, from the rung most of them read as.
         if (ts.len() as u32) >= p.recurring_min
             && let Some(base) = typical_rung(ts.iter().map(|t| t.current))
         {
-            next_habit_row(&mut row, job, base, &ts, moves, flagged, adopted, p);
+            row.candidates = next_habits(job, base, &ts, moves, &|m| skipped(m) || flagged(&m.move_id), p);
+            if !row.candidates.is_empty() {
+                (row.state, row.potential) = (RowState::Coach, Some((base + 1).min(5)));
+            }
         }
+        row.move_id = row.candidates.first().cloned();
         return row;
     };
     if (ts.len() as u32) < p.recurring_min {
@@ -607,75 +642,70 @@ fn rate(
         row.state = RowState::RightRung;
         return row;
     }
-    // The move coachable on the most tasks at today's rung (pack order breaks ties); it needs a majority. A move
-    // the person has already adopted is skipped, so the next one is coached instead.
-    let best = moves
+    // The moves coachable on a majority of tasks at today's rung, most tasks first (pack order breaks ties). A move
+    // the person adopted, turned off, snoozed or flagged for this kind is skipped, so the next one is coached.
+    let mut majority: Vec<(&MoveDef, usize)> = moves
         .iter()
-        .filter(|m| m.step == today && job_matches(m, job))
-        .filter(|m| !adopted.contains(&(job.to_owned(), m.move_id.clone())))
+        .filter(|m| m.step == today && job_matches(m, job) && !skipped(m))
         .map(|m| (m, at.iter().filter(|t| moves_for(t, moves).iter().any(|x| x.move_id == m.move_id)).count()))
-        .fold(None::<(&MoveDef, usize)>, |acc, (m, c)| match acc {
-            Some((_, bc)) if bc >= c => acc,
-            _ => Some((m, c)),
-        });
-    if let Some((m, c)) = best
-        && c as f64 / n > p.type_majority
-    {
-        if flagged(&m.move_id) {
-            row.state = RowState::Flagged;
-        } else {
-            row.state = RowState::Coach;
-            row.potential = Some(today + 1);
+        .filter(|(_, c)| *c as f64 / n > p.type_majority)
+        .collect();
+    majority.sort_by_key(|x| std::cmp::Reverse(x.1));
+    let first_flagged = majority.iter().find(|(m, _)| flagged(&m.move_id)).map(|(m, _)| m.move_id.clone());
+    let mut candidates: Vec<String> =
+        majority.iter().filter(|(m, _)| !flagged(&m.move_id)).map(|(m, _)| m.move_id.clone()).collect();
+    for id in next_habits(job, today, &ts, moves, &|m| skipped(m) || flagged(&m.move_id), p) {
+        if !candidates.contains(&id) {
+            candidates.push(id);
         }
-        row.move_id = Some(m.move_id.clone());
     }
-    if row.state == RowState::NotSure {
-        next_habit_row(&mut row, job, today, &ts, moves, flagged, adopted, p);
+    if candidates.is_empty() {
+        // Nothing else to coach: a flagged move stays on show, so Home can offer Undo.
+        if let Some(id) = first_flagged {
+            (row.state, row.move_id) = (RowState::Flagged, Some(id));
+        }
+        return row;
     }
+    row.state = RowState::Coach;
+    row.potential = Some((today + 1).min(5));
+    row.move_id = candidates.first().cloned();
+    row.candidates = candidates;
     row
 }
 
 /// Coaching always aims up the ladder (Imran, 2026-12-01: "the goal of AIQ is to help people progress"). When no
 /// move clears the majority at today's rung (every one is adopted already, or the analysis couldn't tell enough),
 /// the row coaches the habit these tasks show least: from the lowest step at or above today that has a habit not
-/// yet adopted, not flagged, and missing on most of at least `recurring_min` tasks where AIQ could see it. Every
-/// task counts, Uncertain ones too, since a fact AIQ saw is seen whatever rung it couldn't place. Measured
-/// 2026-12-01 on the laptop: every step-1 and step-2 code habit was adopted, so code and doc tasks got no tip
-/// for 8 days while "put the test command in your instructions file" showed on 3 of 11 tasks.
-#[allow(clippy::too_many_arguments)]
-fn next_habit_row(
-    row: &mut TypeRow,
+/// yet adopted, not skipped, and missing on most of at least `recurring_min` tasks where AIQ could see it. Every
+/// task counts, Uncertain ones too, since a fact AIQ saw is seen whatever rung it couldn't place; a "no" below the
+/// move's confidence floor counts neither way (`observe_floored`). Measured 2026-12-01 on the laptop: every
+/// step-1 and step-2 code habit was adopted, so code and doc tasks got no tip for 8 days while "put the test
+/// command in your instructions file" showed on 3 of 11 tasks. Returns the moves best first: lowest step, then
+/// the habit seen least; pack order breaks ties.
+fn next_habits(
     job: &str,
     base: u8,
     ts: &[&JudgedTask],
     moves: &[MoveDef],
-    flagged: &dyn Fn(&str) -> bool,
-    adopted: &BTreeSet<(String, String)>,
+    skip: &dyn Fn(&MoveDef) -> bool,
     p: &CoachParams,
-) {
-    let mut best: Option<(u8, f64, &MoveDef)> = None;
-    for m in moves.iter().filter(|m| m.step >= base && job_matches(m, job)) {
-        if adopted.contains(&(job.to_owned(), m.move_id.clone())) || flagged(&m.move_id) {
+) -> Vec<String> {
+    let mut found: Vec<(u8, f64, usize, &MoveDef)> = vec![];
+    for (i, m) in moves.iter().enumerate().filter(|(_, m)| m.step >= base && job_matches(m, job)) {
+        if skip(m) {
             continue;
         }
-        let obs: Vec<bool> = ts.iter().filter_map(|t| observe_seen(t, m)).collect();
+        let obs: Vec<bool> = ts.iter().filter_map(|t| observe_floored(t, m)).collect();
         if (obs.len() as u32) < p.recurring_min {
             continue;
         }
         let share = obs.iter().filter(|s| **s).count() as f64 / obs.len() as f64;
-        if share > p.type_majority {
-            continue;
-        }
-        // Lowest step first, then the habit seen least; pack order breaks ties.
-        if best.is_none_or(|(st, sh, _)| m.step < st || (m.step == st && share < sh)) {
-            best = Some((m.step, share, m));
+        if share <= p.type_majority {
+            found.push((m.step, share, i, m));
         }
     }
-    if let Some((_, _, m)) = best {
-        row.state = RowState::Coach;
-        row.potential = Some((base + 1).min(5));
-        row.move_id = Some(m.move_id.clone());
-    }
+    found.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+    found.into_iter().map(|(_, _, _, m)| m.move_id.clone()).collect()
 }
 
 /// Most common rung among these current rungs; ties go lower. None when there are none.
@@ -1203,6 +1233,20 @@ pub fn observe_seen(t: &JudgedTask, m: &MoveDef) -> Option<bool> {
     Some(vals.into_iter().all(|v| v == Some(true)))
 }
 
+/// `observe_seen` with the move's own confidence floor (`min_confidence`) on a "no": a fact read as missing below
+/// the floor counts neither way, as in `moves_for`. The next-habit path coaches what tasks miss, so a "no" it
+/// can't trust must not count as a miss (review T, 2026-12-02: the brief tip was coached from a "goal stated: no"
+/// at 0.7, a fact the pack trusts only at 0.8 after it read right 10 of 15 times).
+pub fn observe_floored(t: &JudgedTask, m: &MoveDef) -> Option<bool> {
+    let seen = observe_seen(t, m)?;
+    let Some(floor) = m.min_confidence else { return Some(seen) };
+    if seen {
+        return Some(true);
+    }
+    let conf = |id: &str| t.facts.all().into_iter().find(|f| f.id == id).map_or(1.0, |f| f.confidence);
+    m.facts.iter().all(|id| conf(id) >= floor).then_some(false)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Habit {
     pub job: String,
@@ -1719,6 +1763,11 @@ mod tests {
         format!("{{{}}}", parts.join(","))
     }
 
+    /// `facts` with every listed fact at one confidence.
+    fn facts_at(known: &[(&str, bool)], conf: f64) -> String {
+        facts(known, None).replace("\"confidence\":0.9", &format!("\"confidence\":{conf}"))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn task(
         id: &str,
@@ -1905,7 +1954,7 @@ mod tests {
         let r = type_rows(&ts, &m, &[], &step1, NOW, &p);
         assert_eq!((r[0].state, r[0].move_id.as_deref()), (RowState::Coach, Some("hand_over")));
         assert_eq!((r[0].today, r[0].potential), (Some(1), Some(2)), "it still aims one rung up");
-        let jr = job_rows(&ts, &m, &[], &step1, NOW, &p);
+        let jr = job_rows(&ts, &m, &step1, NOW, &p);
         assert_eq!(jr[0].move_id.as_deref(), Some("hand_over"), "the job's row too, so every kind gets it");
         // A habit shown on most tasks is not a gap: the next one is coached instead. Step 2 is all adopted here,
         // so step 3: written_brief is seen on all three (F7 yes), F8 is unknown, so nothing is left.
@@ -1964,7 +2013,7 @@ mod tests {
         ];
         let kinds = type_rows(&ts, &m, &[], &BTreeSet::new(), NOW, &p);
         assert!(kinds.iter().all(|r| r.state == RowState::TooFew), "one task of each kind");
-        let jobs = job_rows(&ts, &m, &[], &BTreeSet::new(), NOW, &p);
+        let jobs = job_rows(&ts, &m, &BTreeSet::new(), NOW, &p);
         assert_eq!(jobs.len(), 1, "only jobs with tasks");
         let j = &jobs[0];
         assert_eq!(
@@ -1973,16 +2022,9 @@ mod tests {
         );
         assert_eq!(card_label("code_change", ANY_KIND), "changing code");
         assert_eq!(card_label("code_change", "fix_bug"), "fixing a bug, test or build error");
-        // A flag on any kind of the job stops the job row's move.
-        let f = Flag {
-            job: "code_change".into(),
-            task_type: "tests".into(),
-            move_id: "brief".into(),
-            action: "flag".into(),
-            reason: Some("not_useful".into()),
-            utc_ms: 1,
-        };
-        assert_eq!(job_rows(&ts, &m, &[f], &BTreeSet::new(), NOW, &p)[0].state, RowState::Flagged);
+        // A flag belongs to its own kind: the job's row reads no flags (the live tip skips a move flagged for the
+        // task's own kind as it walks the row's candidates), so a flag on "tests" no longer silences "fix_bug".
+        assert_eq!(j.candidates.first().map(String::as_str), Some("brief"));
     }
 
     #[test]
@@ -2024,11 +2066,74 @@ mod tests {
             reason: Some("evidence_wrong".into()),
             utc_ms: at,
         };
+        // Review T (2026-12-02): a flag used to silence the whole kind. Now the kind coaches its next move, and the
+        // flagged one is listed so Home can undo it.
         let r = type_rows(&ts, &m, &[flag("flag", 1)], &BTreeSet::new(), NOW, &p);
-        assert_eq!((r[0].state, r[0].potential), (RowState::Flagged, None));
+        assert_eq!(r[0].state, RowState::Coach, "the next move is coached");
+        assert!(r[0].move_id.is_some() && r[0].move_id.as_deref() != Some("written_brief"));
+        assert!(!r[0].candidates.iter().any(|c| c == "written_brief"), "never a candidate");
+        assert_eq!(r[0].flagged, vec!["written_brief".to_owned()]);
+        // With nothing else to coach, the flagged move stays on show (Home's Undo), and no tip comes from it.
+        let only: Vec<MoveDef> = m.iter().filter(|x| x.move_id == "written_brief").cloned().collect();
+        let r = type_rows(&ts, &only, &[flag("flag", 1)], &BTreeSet::new(), NOW, &p);
+        assert_eq!(
+            (r[0].state, r[0].potential, r[0].move_id.as_deref()),
+            (RowState::Flagged, None, Some("written_brief"))
+        );
+        assert!(r[0].candidates.is_empty());
         assert!(opportunities(&r, &[], &[], NOW, &p, 3).is_empty());
         let r = type_rows(&ts, &m, &[flag("flag", 1), flag("undo", 2)], &BTreeSet::new(), NOW, &p);
-        assert_eq!(r[0].state, RowState::Coach);
+        assert_eq!((r[0].state, r[0].move_id.as_deref()), (RowState::Coach, Some("written_brief")));
+        assert!(r[0].flagged.is_empty());
+    }
+
+    /// Review T (2026-12-02): "Don't show again" or "Snooze" on one tip left that move as the kind's move, so every
+    /// later task of the kind dropped its tip (measured 0 tips on 4 later tasks that supported three habits). The
+    /// answered move is skipped like an adopted one, and the next is coached; a snooze ends after its days.
+    #[test]
+    fn a_tip_turned_off_or_snoozed_is_skipped_and_the_next_move_coached() {
+        let (m, p) = (moves(), params());
+        let ts: Vec<_> = (0..3).map(|i| delegated_person_checks(&format!("t{i}"), i + 1)).collect();
+        let before = type_rows(&ts, &m, &[], &BTreeSet::new(), NOW, &p);
+        assert_eq!(before[0].move_id.as_deref(), Some("written_brief"));
+        let fb =
+            |answer: &str, at: i64| Feedback { tip_id: tip_id("written_brief"), answer: answer.into(), utc_ms: at };
+        for answers in [vec![fb("off", NOW - DAY_MS)], vec![fb("snooze", NOW - DAY_MS)]] {
+            let skip = skipped(&[], &answers, &m, NOW, &p);
+            assert!(skip.contains(&("code_change".to_owned(), "written_brief".to_owned())));
+            let r = type_rows(&ts, &m, &[], &skip, NOW, &p);
+            assert_eq!(r[0].state, RowState::Coach, "{answers:?}: the kind still coaches");
+            assert!(r[0].move_id.as_deref() != Some("written_brief") && r[0].move_id.is_some());
+            let jr = job_rows(&ts, &m, &skip, NOW, &p);
+            assert!(jr[0].move_id.is_some() && jr[0].move_id.as_deref() != Some("written_brief"), "the job row too");
+        }
+        // Turned back on, or a snooze past its days: the move is coached again.
+        assert!(skipped(&[], &[fb("off", 1), fb("on", 2)], &m, NOW, &p).is_empty());
+        let old = fb("snooze", NOW - (p.snooze_days as i64 + 1) * DAY_MS);
+        assert!(skipped(&[], &[old], &m, NOW, &p).is_empty());
+        // Helpful / not helpful never skip a move.
+        assert!(skipped(&[], &[fb("not_helpful", 1), fb("helpful", 2)], &m, NOW, &p).is_empty());
+    }
+
+    /// Review T (2026-12-02): the next-habit path counted a "no" below the move's own confidence floor as a miss, so
+    /// the brief tip was coached from "goal stated: no" at 0.7 though the pack trusts that "no" only at 0.8.
+    #[test]
+    fn the_next_habit_path_applies_each_moves_confidence_floor() {
+        let (mut m, p) = (moves(), params());
+        m.iter_mut().filter(|x| x.move_id == "brief").for_each(|x| x.min_confidence = Some(0.8));
+        let unsure = |id: &str, day: i64, conf: f64| {
+            task(id, day, "fix_bug", 1, "uncertain", false, &facts_at(&[("F4", false)], conf), Some(0))
+        };
+        let low: Vec<JudgedTask> = (0..3).map(|i| unsure(&format!("u{i}"), i + 1, 0.7)).collect();
+        let r = type_rows(&low, &m, &[], &BTreeSet::new(), NOW, &p);
+        assert!(!r[0].candidates.iter().any(|c| c == "brief"), "a 0.7 no is not a miss: {:?}", r[0].candidates);
+        let sure: Vec<JudgedTask> = (0..3).map(|i| unsure(&format!("u{i}"), i + 1, 0.9)).collect();
+        let r = type_rows(&sure, &m, &[], &BTreeSet::new(), NOW, &p);
+        assert_eq!(r[0].move_id.as_deref(), Some("brief"), "a 0.9 no is");
+        // A "yes" is counted whatever its confidence (the floor guards coaching a gap, not seeing a habit).
+        let t = task("y", 1, "fix_bug", 1, "uncertain", false, &facts_at(&[("F4", true)], 0.5), Some(0));
+        let brief = m.iter().find(|x| x.move_id == "brief").unwrap();
+        assert_eq!(observe_floored(&t, brief), Some(true));
     }
 
     #[test]

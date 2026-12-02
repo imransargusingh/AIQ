@@ -237,6 +237,14 @@ function AnalysisState({ a, tool, taskId, ctx, reload }: { a: TaskAnalysis; tool
       );
     case "blocked": {
       const b = a.blocked!;
+      if (b.why === "failing") {
+        return (
+          <div className="empty an-bad" data-testid="analysis-state">
+            <b>{`${via} keeps failing, so AIQ paused analysis.`}</b>
+            <span className="mute">This task waits and keeps its tries. AIQ tries one task an hour and catches up by itself.</span>
+          </div>
+        );
+      }
       const act = async () => {
         const r = b.why === "missing" ? await api.openHelp(b.tool) : await api.openSignIn(b.tool);
         announce(r.ok ? (b.why === "missing" ? "Opened the install page." : "Opened a terminal. Type /login there; AIQ tries again by itself.") : r.message);

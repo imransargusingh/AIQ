@@ -98,7 +98,11 @@ function fixture<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
     case "guidance_flag": {
       // Written to the store even while the core is down (control falls back to a direct write).
       const k = s.coaching.kinds.find((x) => x.job === args.job && x.task_type === args.taskType);
-      if (!k || !k.next || k.next.move_id !== args.moveId) out = { ok: false, message: "Not changed: no such next step." };
+      const other = k?.flagged?.find((f) => f.move_id === args.moveId);
+      if (k && other && args.action === "undo") {
+        k.flagged = k.flagged!.filter((f) => f !== other);
+        out = { ok: true };
+      } else if (!k || !k.next || k.next.move_id !== args.moveId) out = { ok: false, message: "Not changed: no such next step." };
       else {
         k.state = args.action === "flag" ? "flagged" : "coach";
         s.coaching.opportunities = s.coaching.kinds.filter((x) => x.state === "coach").slice(0, 3);

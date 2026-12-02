@@ -5,7 +5,7 @@
 use aiq_contracts::codes;
 use aiq_domain::clock::{Now, local_day};
 use rusqlite::{Connection, OptionalExtension, params};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 pub mod forget;
@@ -168,6 +168,21 @@ pub struct ReadyCard {
     pub session: String,
     pub card_json: String,
     pub decided_utc_ms: i64,
+}
+
+/// Different tasks whose analysis failed in a row, with no success between, after which a tool counts as down
+/// ("failing") until a call succeeds (`Store::tools_down`). One run stops calling it at this many.
+pub const FAILING_TASKS: usize = 3;
+/// The newest calls `tools_down` reads to find a failing tool.
+const FAILING_SCAN: i64 = 200;
+
+/// A card whose newest decision held it (`Store::held_card`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct HeldCard {
+    pub card_id: String,
+    pub signal_id: String,
+    pub card_json: String,
+    pub reason_code: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1170,11 +1185,48 @@ impl Store {
             .map_err(err(codes::STORE_WRITE))
     }
 
+    /// A card is ready while its newest decision is show_ready and it is not delivered. A held card decided again
+    /// at its task's turn end gets a newer show_ready row (`held_card`); an expired one gets a newer drop row.
     const READY_SQL: &str = "SELECT d.card_id, d.signal_id, d.surface, d.surface_session_id, d.card_json, d.utc_ms
          FROM card_decision d
          WHERE d.outcome = 'show_ready' AND d.computer IS NULL
            AND NOT EXISTS (SELECT 1 FROM card_delivery v WHERE v.card_id = d.card_id)
-           AND NOT EXISTS (SELECT 1 FROM card_decision x WHERE x.card_id = d.card_id AND x.outcome <> 'show_ready')";
+           AND d.rowid = (SELECT max(x.rowid) FROM card_decision x WHERE x.card_id = d.card_id)";
+
+    /// The newest card decided for this task in this session on this computer, when that decision held it (outcome
+    /// hold): what a turn end of the same task decides again. None once it was shown, dropped or decided ready.
+    pub fn held_card(&self, surface: &str, session: &str, task_id: &str) -> Result<Option<HeldCard>> {
+        self.conn
+            .query_row(
+                "SELECT d.card_id, d.signal_id, d.card_json, d.outcome, d.reason_code FROM card_decision d
+                 JOIN signal s ON s.signal_id = d.signal_id
+                 WHERE d.surface = ?1 AND d.surface_session_id = ?2 AND s.task_id = ?3 AND d.computer IS NULL
+                 ORDER BY d.rowid DESC LIMIT 1",
+                params![surface, session, task_id],
+                |r| {
+                    Ok((
+                        HeldCard {
+                            card_id: r.get(0)?,
+                            signal_id: r.get(1)?,
+                            card_json: r.get(2)?,
+                            reason_code: r.get(4)?,
+                        },
+                        r.get::<_, String>(3)?,
+                    ))
+                },
+            )
+            .optional()
+            .map(|o| o.filter(|(_, outcome)| outcome == "hold").map(|(h, _)| h))
+            .map_err(err(codes::STORE_OPEN))
+    }
+
+    /// The task a signal was raised for.
+    pub fn signal_task(&self, signal_id: &str) -> Result<Option<String>> {
+        self.conn
+            .query_row("SELECT task_id FROM signal WHERE signal_id = ?1", [signal_id], |r| r.get(0))
+            .optional()
+            .map_err(err(codes::STORE_OPEN))
+    }
 
     fn ready_rows(&self, filter: &str, p: &[&dyn rusqlite::ToSql]) -> Result<Vec<ReadyCard>> {
         let sql = format!("{} {filter} ORDER BY d.utc_ms", Self::READY_SQL);
@@ -1856,9 +1908,9 @@ impl Store {
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err(codes::STORE_OPEN))
     }
 
-    /// Each provider whose newest judge call on this computer says the tool can't run (missing, not_signed_in):
-    /// (provider, outcome, since), where since is the first call of that unbroken run of such failures. Empty when
-    /// every tool works.
+    /// Each provider whose newest judge call on this computer says the tool can't run (missing, not_signed_in), or
+    /// whose newest calls failed on `FAILING_TASKS` tasks in a row ("failing"): (provider, why, since), where since is
+    /// the first call of that unbroken run of failures. Empty when every tool works.
     pub fn tools_down(&self) -> Result<Vec<(String, String, i64)>> {
         if !self.has_table("judge_call")? {
             return Ok(vec![]);
@@ -1877,7 +1929,48 @@ impl Store {
             )
             .map_err(err(codes::STORE_OPEN))?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(err(codes::STORE_OPEN))?;
-        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err(codes::STORE_OPEN))
+        let mut down: Vec<(String, String, i64)> =
+            rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err(codes::STORE_OPEN))?;
+        // A tool that answers but fails task after task (a usage limit, an outage) is down too, as "failing": the
+        // newest calls failed on FAILING_TASKS different tasks with no success between (review T, 2026-12-02: the
+        // judge called it for every waiting task, three rounds, then gave up on all of them).
+        // simplify: reads the newest FAILING_SCAN calls (the started index), so "since" is the oldest failure among
+        // them when a run is longer. Upgrade trigger: Home shows a "since" later than the first failure a person saw.
+        let mut st = self
+            .conn
+            .prepare(
+                "SELECT provider, task_id, outcome, started_utc_ms FROM judge_call WHERE computer IS NULL
+                 ORDER BY started_utc_ms DESC, rowid DESC LIMIT ?1",
+            )
+            .map_err(err(codes::STORE_OPEN))?;
+        let calls = st
+            .query_map([FAILING_SCAN], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?))
+            })
+            .map_err(err(codes::STORE_OPEN))?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(err(codes::STORE_OPEN))?;
+        // Per provider, newest first: the failures before its newest success.
+        let mut runs: BTreeMap<String, (bool, BTreeSet<String>, i64)> = BTreeMap::new();
+        for (provider, task, outcome, at) in calls {
+            let r = runs.entry(provider).or_insert((false, Default::default(), at));
+            if r.0 {
+                continue;
+            }
+            if outcome == "ok" {
+                r.0 = true;
+            } else {
+                r.1.insert(task);
+                r.2 = at;
+            }
+        }
+        for (provider, (_, tasks, since)) in runs {
+            if tasks.len() >= FAILING_TASKS && !down.iter().any(|(p, _, _)| *p == provider) {
+                down.push((provider, "failing".to_owned(), since));
+            }
+        }
+        down.sort();
+        Ok(down)
     }
 
     /// This computer's judge calls since `since_ms`. Another computer's calls arrive by sync and say nothing about
