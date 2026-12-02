@@ -35,6 +35,18 @@ class Repo:
         if track:
             subprocess.run(["git", "add", "--", rel], cwd=self.root, check=True)
 
+    def commit(self, message: str) -> str:
+        """Commit what is in the index and return the commit's id."""
+        who = ["-c", "user.name=test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false"]
+        subprocess.run(["git", *who, "commit", "-q", "--allow-empty", "-m", message], cwd=self.root, check=True)
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.root, check=True, capture_output=True, text=True)
+        return head.stdout.strip()
+
+    def pull_request(self, title: str, body: str) -> dict:
+        """A pull request event over what is committed now. It adds no commit of its own."""
+        at = self.commit("Start")
+        return {"pull_request": {"title": title, "body": body, "base": {"sha": at}, "head": {"sha": at}}}
+
     def check(self, address: str | None = ADDRESS, event: dict | None = None, fork: bool = False):
         env = {k: v for k, v in os.environ.items() if k not in ("AIQ_TEAM_TIPS_REPO", "GITHUB_EVENT_PATH", "FROM_FORK")}
         if address is not None:
@@ -106,8 +118,9 @@ class PrivateNames(unittest.TestCase):
         self.assertEqual(code, 0, out)
 
     def test_a_pull_request_description_with_a_name_fails(self):
-        event = {"pull_request": {"title": "Team tips download", "body": f"Signed in to {HOST} first.\nThe {REPO} repo."}}
-        code, out = Repo(self).check(event=event)
+        repo = Repo(self)
+        event = repo.pull_request("Team tips download", f"Signed in to {HOST} first.\nThe {REPO} repo.")
+        code, out = repo.check(event=event)
         self.assertEqual(code, 1, out)
         self.assertIn("The pull request's description holds a private name (part 1 of the team tips address)", out)
         self.assertIn("The pull request's description holds a private name (part 3 of the team tips address)", out)
@@ -118,8 +131,36 @@ class PrivateNames(unittest.TestCase):
         event = {"commits": [{"id": "0123456789abcdef", "message": "ok"}, {"id": "fedcba9876543210", "message": OWNER}]}
         code, out = Repo(self).check(event=event)
         self.assertEqual(code, 1, out)
-        self.assertIn("The message of commit fedcba987 holds a private name (part 2 of the team tips address)", out)
+        self.assertIn("The message of pushed commit fedcba987 holds a private name (part 2 of the team tips", out)
         self.assert_no_name(out)
+
+    def test_a_commit_message_in_the_pull_request_with_a_name_fails_before_it_merges(self):
+        repo = Repo(self)
+        base = repo.commit("Start")
+        repo.write("src/a.rs", "fn a() {}\n")
+        clean = repo.commit("Add a")
+        repo.write("src/b.rs", "fn b() {}\n")
+        named = repo.commit(f"Get the tips from {HOST.upper()}\n\nThe {REPO} repo holds them.")
+        pr = {"title": "Add a and b", "body": "Two functions.", "base": {"sha": base}, "head": {"sha": named}}
+        code, out = repo.check(event={"pull_request": pr})
+        self.assertEqual(code, 1, out)
+        for k in (1, 3):
+            want = f"The message of commit {named[:9]} in this pull request holds a private name (part {k} of the team"
+            self.assertIn(want, out)
+        self.assertNotIn(clean[:9], out)
+        self.assertNotIn(base[:9], out)
+        self.assertIn("2 places found", out)
+        self.assert_no_name(out)
+
+    def test_a_pull_request_whose_commits_cannot_be_read_stops_the_check(self):
+        repo = Repo(self)
+        head = repo.commit("Start")
+        # A shallow checkout does not hold the base commit. The check must not pass on what it could not read.
+        for base in ("1" * 40, "--all", None):
+            pr = {"title": "Add a", "body": "", "base": {"sha": base}, "head": {"sha": head}}
+            code, out = repo.check(event={"pull_request": pr})
+            self.assertEqual(code, 2, out)
+            self.assertIn("could not read the commits of this pull request", out)
 
     def test_no_address_stops_the_check_except_on_a_fork(self):
         code, out = Repo(self).check(address=None)

@@ -1825,16 +1825,19 @@ summary: >-
 - **Control (CI):** `.github/workflows/private-names.yml` runs `.github/scripts/private_names.py` on every pull
   request and every push to main, with no path filter. It reads the address from the secret the release uses, so
   the repo still holds no private name. It fails when any part (host, owner, repo, in any letter case) is in a
-  tracked file's content or path, in the pull request's title or description, or in a pushed commit message. It
-  prints a path and a line number, never the text it found. A run that should have the address and does not fails;
-  a pull request from a fork cannot read the secret and is not checked.
+  tracked file's content or path, in the pull request's title or description, in the message of a commit the pull
+  request adds, or in a pushed commit message. A name in a pull request's commit message is caught there, before a
+  merge takes it into main's history; for that the job checks out the whole history, and a run that cannot read
+  the pull request's commits fails. It prints a path and a line number, never the text it found. A run that should
+  have the address and does not fails; a pull request from a fork cannot read the secret and is not checked.
 - **Control (tests):** `.github/scripts/test_private_names.py` runs in the same workflow before the check: a name
-  planted in a logged prompt, a comment, a UTF-16 file, a path, a pull request description and a commit message
-  each fail, and no output holds the planted name. Red before the fix: on main the check found both lines.
+  planted in a logged prompt, a comment, a UTF-16 file, a path, a pull request description, a commit message of
+  the pull request and a pushed commit message each fail, and no output holds the planted name. Red before the
+  fix: on main the check found both lines.
 - **Instances:** the test comment now says "the team's git host". The logged prompt still holds the name: an
   agent's edit of a past audit entry was stopped, and it waits for the owner's decision.
-- **Not covered:** a commit message on a branch before its pull request opens; Actions logs; a fork. Old commits,
-  tags and release files are unchanged: rewriting history is the owner's decision.
+- **Not covered:** a branch that has no pull request yet (nothing runs until one opens); Actions logs; a fork. Old
+  commits, tags and release files are unchanged: rewriting history is the owner's decision.
 - **Rule:** a rule about a name that must never be written needs a check that reads the secret itself. An agent
   that knows a private name writes "the team's git host", never the name: in code, logs, commit messages and pull
   request text.

@@ -6,22 +6,31 @@ written in this repo (docs/team-tips/README.md). It was written anyway, in a log
 pull request description (DC-099). This check reads the address from the environment, so it holds no private name
 itself. It prints a file path and a line number, never the text it found.
 
-It looks at every tracked file (content and path) and, when GitHub's event file is present, at the pull request's
-title and description or the pushed commits' messages.
+It looks at every tracked file (content and path). When GitHub's event file is present it also looks at what people
+wrote in the event: a pull request's title, description and the message of every commit it adds, or the messages of
+pushed commits. A name in a pull request's commit message is caught there, before a merge takes it into main's
+history, so the checkout must hold the whole history (fetch-depth: 0).
 
 Usage:
     AIQ_TEAM_TIPS_REPO=https://<host>/<owner>/<repo>.git python3 .github/scripts/private_names.py
 
-Exit: 0 no private name found; 1 found; 2 the check could not run (no address, or one it cannot read).
+Exit: 0 no private name found; 1 found; 2 the check could not run (no address, one it cannot read, or a pull request
+whose commits it cannot read).
 """
 import json
 import os
+import re
 import subprocess
 import sys
 
 ADDRESS_ENV = "AIQ_TEAM_TIPS_REPO"
 # A part shorter than this would match ordinary words, so it is not checked (the run says how many were skipped).
 MIN_LEN = 4
+COMMIT_ID = re.compile(r"[0-9a-f]{40,64}")
+
+
+class CommitsNotRead(Exception):
+    """The commits a pull request adds could not be listed. A shallow checkout does not hold them."""
 
 
 def names_of(address: str) -> tuple[list[str], int]:
@@ -76,22 +85,38 @@ def places_in_files(root: str, files: list[str], names: list[str]) -> list[str]:
     return found
 
 
-def places_in_event(event_path: str | None, names: list[str]) -> list[str]:
+def commits_of_pull_request(root: str, pr: dict) -> list[tuple[str, str]]:
+    """The id and message of every commit the pull request adds: all of them, or CommitsNotRead."""
+    base, head = str((pr.get("base") or {}).get("sha")), str((pr.get("head") or {}).get("sha"))
+    if not (COMMIT_ID.fullmatch(base) and COMMIT_ID.fullmatch(head)):
+        raise CommitsNotRead
+    log = subprocess.run(["git", "log", "-z", "--format=%H%n%B", f"{base}..{head}"], cwd=root, capture_output=True)
+    if log.returncode != 0:
+        raise CommitsNotRead
+    entries = [e.partition("\n") for e in log.stdout.decode("utf-8", "replace").split("\0") if e.strip()]
+    return [(commit_id, message) for commit_id, _, message in entries]
+
+
+def places_in_event(root: str, event_path: str | None, names: list[str]) -> list[str]:
     """One error line for each text people wrote in this GitHub event (a pull request, pushed commits) with a name."""
     if not event_path or not os.path.isfile(event_path):
         return []
     with open(event_path, encoding="utf-8") as f:
         event = json.load(f)
-    texts = []
+    texts = []  # What the text is, the text, and what to do about a name in it.
     pr = event.get("pull_request") or {}
     if pr:
-        texts.append(("The pull request's title", pr.get("title") or ""))
-        texts.append(("The pull request's description", pr.get("body") or ""))
+        texts.append(("The pull request's title", pr.get("title") or "", "Edit it out."))
+        texts.append(("The pull request's description", pr.get("body") or "", "Edit it out."))
+        for commit_id, message in commits_of_pull_request(root, pr):
+            what = f"The message of commit {commit_id[:9]} in this pull request"
+            texts.append((what, message, "Reword that commit before the pull request merges."))
     for c in event.get("commits") or []:
-        texts.append((f"The message of commit {str(c.get('id', ''))[:9]}", c.get("message") or ""))
+        what = f"The message of pushed commit {str(c.get('id', ''))[:9]}"
+        texts.append((what, c.get("message") or "", "It is in this branch's history now. Tell the repo's owner."))
     return [
-        f"::error::{what} holds a private name ({part(k)}). Edit it out."
-        for what, text in texts
+        f"::error::{what} holds a private name ({part(k)}). {to_do}"
+        for what, text, to_do in texts
         for k, name in enumerate(names, 1)
         if name in text.lower()
     ]
@@ -123,7 +148,14 @@ def main() -> int:
         return 2
     root = os.getcwd()
     files = tracked_files(root)
-    found = places_in_files(root, files, names) + places_in_event(os.environ.get("GITHUB_EVENT_PATH"), names)
+    try:
+        found = places_in_files(root, files, names) + places_in_event(root, os.environ.get("GITHUB_EVENT_PATH"), names)
+    except CommitsNotRead:
+        print(
+            "::error::private names: could not read the commits of this pull request, so the check cannot run. "
+            "The checkout needs the whole history (fetch-depth: 0)."
+        )
+        return 2
     for line in found:
         print(line)
     print(
