@@ -1896,7 +1896,7 @@ summary: >-
 - **Rule:** a release test starts from what people have (the last published build and a store it wrote), not from
   the build under test.
 
-### DC-102 — A delete that clears one copy of data AIQ keeps in several places
+### DC-130 — A delete that clears one copy of data AIQ keeps in several places
 - **Signature:** 2026-12-01 whole-product review of 0.1.73, finding D. "Delete everything" removed the store and left
   `sync/` (Imran's laptop: 2,330 change files, 47.4 MB, every synced prompt as plain JSON); the next store found
   another computer's folder there, joined sync by itself and loaded everything back. "Delete this prompt" cleared

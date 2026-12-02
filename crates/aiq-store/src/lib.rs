@@ -1668,7 +1668,7 @@ impl Store {
             ],
         )
         .map_err(err(codes::STORE_WRITE))?;
-        // A prompt the person deleted keeps its text out of a re-import too (DC-102).
+        // A prompt the person deleted keeps its text out of a re-import too (DC-130).
         let mut forgotten = forget::Forgotten::load(&tx)?;
         for (i, e) in s.events.iter().enumerate() {
             let obj = serde_json::json!({"tool": s.tool, "source_session_id": s.source_session_id, "seq": i as i64,
@@ -2063,7 +2063,7 @@ impl Store {
 
     /// Delete one prompt's text, the person's "delete this item" (design aiq-home-deferred-pages E1, E2): its
     /// `content` row, the text of its imported copy and the model's sentences in any analysis that read it, in one
-    /// transaction with the delete note (DC-102, `forget`). The event row stays (append-only fact: a prompt
+    /// transaction with the delete note (DC-130, `forget`). The event row stays (append-only fact: a prompt
     /// happened). The bytes go too: `secure_delete` zeroes the freed pages, and a TRUNCATE checkpoint empties the WAL
     /// that still held the deleted rows. Returns false when the event has no stored text (unknown id, a turn end, or
     /// already deleted).

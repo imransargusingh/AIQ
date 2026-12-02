@@ -92,7 +92,7 @@ mod tests {
 
     #[test]
     fn a_deleted_prompts_imported_copy_is_found_within_the_same_window_as_here() {
-        // DC-102: the store clears a forgotten prompt's imported copy by time, within its own constant. Twins and
+        // DC-130: the store clears a forgotten prompt's imported copy by time, within its own constant. Twins and
         // forgetting must agree on what "the same prompt" is.
         assert_eq!(TWIN_MS, aiq_store::forget::TWIN_MS);
     }

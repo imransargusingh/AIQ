@@ -1,4 +1,4 @@
-//! Forget one prompt's text everywhere AIQ keeps it (DC-102, review finding D).
+//! Forget one prompt's text everywhere AIQ keeps it (DC-130, review finding D).
 //!
 //! A prompt's words can sit in four places: its `content` row, the imported copy of the same session
 //! (`import_event.text`, the usual case: 51 of 67 live prompts had one, aiq-home `twins.rs`), the sentences an
@@ -106,7 +106,7 @@ fn judgment_cleared(obj: &Map<String, Value>) -> bool {
     ev_done && str_field(obj, "gap").trim().is_empty() && blockers.is_empty()
 }
 
-/// The one forget path (DC-102), inside the caller's transaction: the prompt's `content` row, the text of its
+/// The one forget path (DC-130), inside the caller's transaction: the prompt's `content` row, the text of its
 /// imported copies, and the model's sentences in every analysis that read either. Returns true when the prompt still
 /// had its text here. Safe to run again: what is already cleared is left as it is.
 pub(crate) fn forget_text_in(conn: &Connection, event_id: &str) -> Result<bool> {
