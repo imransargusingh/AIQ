@@ -1421,6 +1421,40 @@ await test("rung guide: steps by kind of work, where you are, your next step ope
   await page.context().close();
 });
 
+// Imran 2026-12-02: every team tool gets a place in the Rung guide, not only the ones whose tip fired.
+// Made-up entries only: a real team tips file never enters this repo.
+await test("rung guide: a Team mark on habits with a team tool, and the picked habit's panel names it", async () => {
+  const tool = (move_id, name, how, link) => ({ move_id, tool: name, how, ...(link ? { link } : {}) });
+  const tools = [
+    tool("written_brief", "Example Rules File", "Keeps your project rules in one file every session reads.", "https://example.com/rules"),
+    tool("hand_over_doc", "Example Doc Template", "Gives the agent your team's doc outline."),
+  ];
+  const page = await open("progress", {
+    hash: "#guide",
+    edit: (s) => Object.assign(s.team_tips, { set: true, state: "download", source: "built_in", tools }),
+  });
+  const grid = page.getByRole("table", { name: "Habits by rung step and kind of work" });
+  // "written_brief" is an "any" move (four cells) and "hand_over_doc" one cell: five marks, one per pill.
+  assert.equal(await grid.locator(".gd-pill .gd-team").count(), 5);
+  assert.match(await page.locator("main header").innerText(), /Your team has a tool that helps with this habit/);
+  // The guide opens on "Keep an instructions file…" (written_brief): its panel names the team's tool.
+  const side = page.getByRole("complementary", { name: "The habit you picked" });
+  const box = side.getByTestId("team-tool");
+  assert.match(await box.innerText(), /Your team uses\s*Example Rules File\s*Keeps your project rules in one file every session reads\.\s*Guide: https:\/\/example\.com\/rules/);
+  // A habit with no team tool shows no box.
+  await grid.getByRole("button", { name: "Send all your changes in one message, then review the draft" }).click();
+  assert.equal(await side.getByTestId("team-tool").count(), 0);
+  await grid.getByRole("button", { name: /Ask for the whole draft and list what it must cover/ }).click();
+  assert.match(await side.getByTestId("team-tool").innerText(), /Example Doc Template/);
+  assert.deepEqual(await axe(page), []);
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+  // With no team file, no mark and no legend.
+  const plain = await open("progress", { hash: "#guide" });
+  assert.equal(await plain.locator(".gd-team").count(), 0);
+  await plain.context().close();
+});
+
 await test("narrow window (720x520) has no horizontal page scroll", async () => {
   for (const [id] of pages) {
     const page = await open("full", { hash: `#${id}`, width: 720, height: 520 });

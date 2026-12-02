@@ -2,11 +2,14 @@
 // across; pick a habit to read why, what to try and its starter beside the grid. The habits are the pack's moves
 // (pack text only, never model text), each with what the analysis counts as doing it (Imran 2026-11-06). Where
 // you are comes from the kinds of task (`coaching.kinds`): a job's cell at its most common rung is marked
-// "You're here", and a habit that is a kind's current next step says so.
+// "You're here", and a habit that is a kind's current next step says so. A habit the team tips file has a tool for
+// carries a "Team" mark, and its panel names the tool (Imran 2026-12-02: every team tool gets a place, not only
+// the ones whose tip fired). Home is AIQ's own window, so it may name the tool; Claude Code never does.
 import { useState } from "react";
 import { RUNGS, jobName, sentence } from "../format";
 import type { GuideMove, Snapshot } from "../types";
 import { Banners, Rung, Title, type Ctx } from "../ui";
+import { TeamToolBox, teamTool } from "../team";
 
 const JOBS = ["code_change", "write_doc", "ask_research", "run_ship"];
 const STEPS = [1, 2, 3, 4];
@@ -64,6 +67,9 @@ export function Guide(ctx: Ctx) {
       <header className="group">
         <Title>Rung guide</Title>
         <p className="mute">The habits that move work up each rung, for each kind of work. Pick one to see how to try it.</p>
+        {(snap.team_tips?.tools.length ?? 0) > 0 && (
+          <p className="meta" style={{ margin: 0 }}><span className="gd-team" aria-hidden="true">Team</span> Your team has a tool that helps with this habit.</p>
+        )}
       </header>
       {g.length === 0 ? (
         <p className="mute">The guide shows once AIQ's core has started.</p>
@@ -109,6 +115,7 @@ export function Guide(ctx: Ctx) {
                             onClick={() => pick(x, j)}
                           >
                             {x.habit}
+                            {teamTool(snap, x.move_id) && <span className="gd-team" title="Your team has a tool for this">Team</span>}
                             {next && <span className="gd-tag">Your next step</span>}
                           </button>
                         );
@@ -129,6 +136,7 @@ export function Guide(ctx: Ctx) {
               <p style={{ margin: 0 }}>
                 <b>Try this:</b> {m.try_this}
               </p>
+              <TeamToolBox t={teamTool(snap, m.move_id)} />
               {m.counts && (
                 <p className="gd-counts">
                   <b>How AIQ notices it:</b> {m.counts}

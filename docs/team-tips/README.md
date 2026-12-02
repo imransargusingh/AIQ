@@ -46,7 +46,7 @@ One entry per habit at most. Habit ids stay the same when a habit's words change
 |---|---|
 | Copilot CLI | Yes: in the tip in the conversation, and on the status line when the line stays within 104 characters |
 | VS Code | Yes: in the tip notification and in its details |
-| AIQ Home | Yes: under "Try this" on a kind's next step and in tip history |
+| AIQ Home | Yes: under "Try this" on a kind's next step and in tip history; in the Rung guide, a **Team** mark on each habit with a tool, named in the habit's panel |
 | `aiq show` | Yes, except when run inside Claude Code (`CLAUDECODE` set) |
 | Claude Code | **Never** |
 
