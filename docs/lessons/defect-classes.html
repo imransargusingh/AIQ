@@ -1044,4 +1044,62 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <ul><li><strong>Control (tests):</strong> <code>a_task_another_computer_analyzed_last_is_left_to_it</code> (red with the guard off: &quot;the Devbox</li></ul>
 <p>redoes it&quot;).</p>
 <ul><li><strong>Rule:</strong> when two copies can share one id, &quot;who owns it&quot; must be decided from data both sides end up holding,</li></ul>
-<p>never from where each side first saw it.</p></main></body></html>
+<p>never from where each side first saw it.</p>
+<h3>DC-096 — A coach that falls silent once the current rung&#x27;s habits are done</h3>
+<ul><li><strong>Signature:</strong> 2026-12-01, Imran&#x27;s laptop store (read-only replay of <code>coaching::Cache</code>). No next-step tip was decided</li></ul>
+<p>after 23 Nov. Since 21 Nov, 15 code and doc tasks had a known kind but every row was &quot;not sure&quot;: every step-1 and step-2 code habit was Adopted (written brief 15 of 16, test output 9 of 12, whole task handed over 13 of 19), so <code>rate</code> found no move at today&#x27;s rung and stopped. The rung stayed at Assisted mostly because the check fact was unknown (99 of 138 rung-1 code tasks), which no habit can move. Another 16 tasks were progress checks, which get no rung by design, counted as lost question tips.</p>
+<ul><li><strong>Why it survives:</strong> the row rule looked only at moves of today&#x27;s rung, and only through <code>moves_for</code>, which needs</li></ul>
+<p>a confident &quot;no&quot; at the next rung&#x27;s gate. A person who has done everything at that rung, or whose gate AIQ can&#x27;t read, got nothing. The goal (help people climb) was not encoded as a rule, only implied by the move table.</p>
+<ul><li><strong>Sweep:</strong> kind rows and job rows (both through <code>rate</code>); a row whose tasks are all Uncertain (no rung at all) took</li></ul>
+<p>the same early return. The live tip, Home&#x27;s &quot;could reach&quot; and the reach split all read these rows. The funnel and dry-day note read <code>tip_path</code> steps, where progress checks fell into <code>label_not_coached</code>.</p>
+<ul><li><strong>Control (build):</strong> <code>coach::next_habit_row</code>: when no move clears the majority, coach the habit these tasks show</li></ul>
+<p>least, from the lowest step at or above today with one not adopted, not flagged, and missing on most of at least <code>recurring_min</code> tasks where AIQ could see it (Uncertain tasks included, through <code>observe_seen</code>). A sure <code>ask_research</code>/<code>progress</code> label records <code>Step::ProgressCheck</code>, which leaves the funnel&#x27;s tasks, lost list and dry days.</p>
+<ul><li><strong>Control (tests):</strong> <code>with_every_habit_at_the_rung_adopted_the_next_rungs_habit_is_coached</code>,</li></ul>
+<p><code>tasks_uncertain_because_the_check_is_unknown_still_get_the_next_habit</code> (both red before: &quot;not_sure&quot;), <code>progress_checks_need_no_tip_and_never_make_a_day_dry</code>, <code>a_sure_progress_check_label_needs_no_tip_and_leaves_the_counts</code>.</p>
+<ul><li><strong>Rule:</strong> a coach must always have a next step while the person has a habit left to learn. &quot;Nothing at this rung&quot;</li></ul>
+<p>means look one rung up, never silence.</p>
+<h3>DC-097 — A rung gate that needs evidence the logs can&#x27;t show</h3>
+<ul><li><strong>Signature:</strong> 2026-12-01, Imran&#x27;s laptop store (read-only probe, 30 days). 99 of 137 sure rung-1 code tasks were</li></ul>
+<p>held at Assisted only because AIQ couldn&#x27;t tell whether the output was checked. Of 122 such tasks, 93 had no prompt after the agent&#x27;s first reply: the check happens in the editor or the terminal, off the transcript. The analysis prompt said the same (&quot;not 2 if output is used unchecked&quot;), so the model&#x27;s own rung was also 1 on most. Imran: &quot;I think we should assume that the user does this.&quot;</p>
+<ul><li><strong>Why it survives:</strong> an unknown fact and a confident &quot;no&quot; both failed the gate, and r3 only stopped the same</li></ul>
+<p>unknown from lowering twice. The rule asked for proof of a habit AIQ has no way to see on most surfaces.</p>
+<ul><li><strong>Sweep:</strong> the F6 need in <code>directed</code>, <code>delegated</code> and <code>missing</code> (rungs 2 and 3; 4 reads 3); the Directed line of</li></ul>
+<p><code>SYSTEM</code>, which the check reader shares through <code>check_system</code>. F4, F13 and F1 are read from the prompt or the logs, so they can be seen; F9 is always unknown and gates Factory only (parked, see aiq-rung-habits-proposal).</p>
+<ul><li><strong>Control (build):</strong> r4 <code>rung::checked</code>: an F6 with no dispute counts unless it is a confident no. j10 tells the</li></ul>
+<p>model to assume the check. <code>check_assumed_may_change</code> plus judge.rs <code>check_assumed</code> analyze again, once, the tasks from the last 60 days whose F6 was not told; older ones keep their analysis (r3 and j9 are kept).</p>
+<ul><li><strong>Control (tests):</strong> <code>a_check_aiq_could_not_see_is_assumed_and_a_confident_no_still_counts</code>,</li></ul>
+<p><code>the_prompt_assumes_the_check_at_directed</code>, <code>only_untold_checks_from_before_j10_are_read_again</code>, the queue window in <code>an_earlier_versions_analysis_stays_only_with_a_kind_on_todays_list</code>, and the re-recorded golden replay.</p>
+<ul><li><strong>Rule:</strong> a gate may only ask for a fact AIQ can observe. When the evidence lives off the transcript, assume the</li></ul>
+<p>common case and fail only on a confident sign of the opposite.</p>
+<h3>DC-098 — A version bump re-runs a &quot;read again once&quot; rule meant for an older change</h3>
+<ul><li><strong>Signature:</strong> 2026-12-01, 0.1.72 on Imran&#x27;s laptop. The re-analysis for j10 (assume the check, DC-097) was forecast at</li></ul>
+<p>about 106 tasks and queued about 186. Measured on a store copy with the real queue: of the 89 tasks redone in the first hours, 64 were j9 analyses with no job or the kind <code>other</code>, and 60 more waited, from any age. j10 changed only the Directed line; those tasks had already been read against today&#x27;s kinds list.</p>
+<ul><li><strong>Why it survives:</strong> <code>kind_outdated</code> keyed the Kinds re-cut rule (11-14: a task with no job, <code>other</code> or no kind is</li></ul>
+<p>read again once) on &quot;any version that is not today&#x27;s&quot;. Each bump of <code>JUDGE_VERSION</code> turned the last version into a kept one and re-armed the rule. The test encoded it: it took the newest kept version as an example of &quot;outdated&quot;. The forecast read the F6 rule alone, so it could not see the second rule.</p>
+<ul><li><strong>Sweep:</strong> <code>kind_outdated</code> (no job, <code>other</code>, no kind; a retired kind and <code>KINDS_REWORDED</code> were already keyed to</li></ul>
+<p>versions that existed when the list changed). Latent sibling: <code>brief_may_change</code> in judge.rs is keyed on &quot;fact set is not today&#x27;s&quot;, so a future fs6 would read fs5 analyses again for a brief fs5 already read; key it to fs5 when fs6 is cut. Rubric changes are keyed on r1 and on the placement text, not on the version.</p>
+<ul><li><strong>Control (build):</strong> <code>rung::KINDS_LIST_VERSION</code> (j9): an unnamed kind is read again only when its analysis is</li></ul>
+<p>older than the list. Bump it only with a list or job-line change.</p>
+<ul><li><strong>Control (tests):</strong> <code>unnamed_kinds_are_read_again_only_from_before_todays_list</code> (red before: j9 <code>other</code> was</li></ul>
+<p>outdated under j10); judge.rs version test now uses j8 as its kept-but-older example.</p>
+<ul><li><strong>Rule:</strong> a &quot;read again once&quot; rule names the version of the change that motivated it. Before any version bump,</li></ul>
+<p>forecast the queue with the real <code>queue</code> on a store copy, not with one rule&#x27;s own predicate.</p>
+<ul><li><strong>Recurrence note (r5, 2026-12-01):</strong> the same signature had a second cause in DC-097&#x27;s own control: runs that</li></ul>
+<p>disagree on F6 still counted as &quot;couldn&#x27;t tell&quot;. After the j10 re-analysis the two Copilot runs (Sol, then Luna) split on F6 for 80 of 243 tasks, the two Claude runs for 2 of 63. Imran: &quot;assume the user checked - unless there is clear evidence to the contrary&quot;. r5 <code>checked</code> fails only on a confident no; <code>split_check_may_change</code> re-reads the held-down ones in the 60-day window (measured with the real queue on a laptop copy: 22 tasks). Test: <code>only_judgments_held_down_by_a_split_check_are_read_again</code>.</p>
+<h3>DC-099 — A private name written where the public can read it</h3>
+<ul><li><strong>Signature:</strong> 2026-12-01, the whole-product review. The team tips repo&#x27;s address is private: by option B</li></ul>
+<p>(2026-11-08) it ships inside the program and is never written in this repo. A search of the tracked files found its host name twice, in a logged prompt in the audit log and in a test comment in <code>team_tips.rs</code>. Both came from the change that built option B. That change&#x27;s pull request description names the host and the repo too.</p>
+<ul><li><strong>Why it survives:</strong> the rule was prose only (a comment, <code>docs/team-tips/README.md</code>, project memory), and nothing</li></ul>
+<p>ran it. A repo check cannot name what the repo must not hold, so no grep rule was written. The session that knew the address wrote the audit entry, the comment and the description, and an audit entry stores its prompt word for word (AL4: redact before logging).</p>
+<ul><li><strong>Sweep (measured 2026-12-02, counts only, no name printed):</strong> tracked files: 2 lines, the host only; the owner</li></ul>
+<p>and repo names are in none. Git history over every branch, tag and pull request head (1,025 commits): one change brought the host in, as a squash and its branch commit; it is still in the same two files at 45 of 74 tags, 84 of 241 branches and 116 of 325 pull request heads. No commit message, tag message or ref name holds a part. Issue and pull request text and comments (326 and 13): one description. Release notes: none. Release zips: <code>aiq.exe</code> holds the address by design (option B): present in the first release after the change and in the latest, absent in the one before.</p>
+<ul><li><strong>Control (CI):</strong> <code>.github/workflows/private-names.yml</code> runs <code>.github/scripts/private_names.py</code> on every pull</li></ul>
+<p>request and every push to main, with no path filter. It reads the address from the secret the release uses, so the repo still holds no private name. It fails when any part (host, owner, repo, in any letter case) is in a tracked file&#x27;s content or path, in the pull request&#x27;s title or description, or in a pushed commit message. It prints a path and a line number, never the text it found. A run that should have the address and does not fails; a pull request from a fork cannot read the secret and is not checked.</p>
+<ul><li><strong>Control (tests):</strong> <code>.github/scripts/test_private_names.py</code> runs in the same workflow before the check: a name</li></ul>
+<p>planted in a logged prompt, a comment, a UTF-16 file, a path, a pull request description and a commit message each fail, and no output holds the planted name. Red before the fix: on main the check found both lines.</p>
+<ul><li><strong>Instances:</strong> the test comment now says &quot;the team&#x27;s git host&quot;. The logged prompt still holds the name: an</li></ul>
+<p>agent&#x27;s edit of a past audit entry was stopped, and it waits for the owner&#x27;s decision.</p>
+<ul><li><strong>Not covered:</strong> a commit message on a branch before its pull request opens; Actions logs; a fork. Old commits,</li></ul>
+<p>tags and release files are unchanged: rewriting history is the owner&#x27;s decision.</p>
+<ul><li><strong>Rule:</strong> a rule about a name that must never be written needs a check that reads the secret itself. An agent</li></ul>
+<p>that knows a private name writes &quot;the team&#x27;s git host&quot;, never the name: in code, logs, commit messages and pull request text.</p></main></body></html>

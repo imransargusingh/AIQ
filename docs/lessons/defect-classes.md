@@ -1805,3 +1805,36 @@ summary: >-
   clear evidence to the contrary". r5 `checked` fails only on a confident no; `split_check_may_change` re-reads the
   held-down ones in the 60-day window (measured with the real queue on a laptop copy: 22 tasks). Test:
   `only_judgments_held_down_by_a_split_check_are_read_again`.
+
+### DC-099 — A private name written where the public can read it
+- **Signature:** 2026-12-01, the whole-product review. The team tips repo's address is private: by option B
+  (2026-11-08) it ships inside the program and is never written in this repo. A search of the tracked files found
+  its host name twice, in a logged prompt in the audit log and in a test comment in `team_tips.rs`. Both came from
+  the change that built option B. That change's pull request description names the host and the repo too.
+- **Why it survives:** the rule was prose only (a comment, `docs/team-tips/README.md`, project memory), and nothing
+  ran it. A repo check cannot name what the repo must not hold, so no grep rule was written. The session that knew
+  the address wrote the audit entry, the comment and the description, and an audit entry stores its prompt word
+  for word (AL4: redact before logging).
+- **Sweep (measured 2026-12-02, counts only, no name printed):** tracked files: 2 lines, the host only; the owner
+  and repo names are in none. Git history over every branch, tag and pull request head (1,025 commits): one change
+  brought the host in, as a squash and its branch commit; it is still in the same two files at 45 of 74 tags, 84 of
+  241 branches and 116 of 325 pull request heads. No commit message, tag message or ref name holds a part. Issue
+  and pull request text and comments (326 and 13): one description. Release notes: none. Release zips: `aiq.exe`
+  holds the address by design (option B): present in the first release after the change and in the latest, absent
+  in the one before.
+- **Control (CI):** `.github/workflows/private-names.yml` runs `.github/scripts/private_names.py` on every pull
+  request and every push to main, with no path filter. It reads the address from the secret the release uses, so
+  the repo still holds no private name. It fails when any part (host, owner, repo, in any letter case) is in a
+  tracked file's content or path, in the pull request's title or description, or in a pushed commit message. It
+  prints a path and a line number, never the text it found. A run that should have the address and does not fails;
+  a pull request from a fork cannot read the secret and is not checked.
+- **Control (tests):** `.github/scripts/test_private_names.py` runs in the same workflow before the check: a name
+  planted in a logged prompt, a comment, a UTF-16 file, a path, a pull request description and a commit message
+  each fail, and no output holds the planted name. Red before the fix: on main the check found both lines.
+- **Instances:** the test comment now says "the team's git host". The logged prompt still holds the name: an
+  agent's edit of a past audit entry was stopped, and it waits for the owner's decision.
+- **Not covered:** a commit message on a branch before its pull request opens; Actions logs; a fork. Old commits,
+  tags and release files are unchanged: rewriting history is the owner's decision.
+- **Rule:** a rule about a name that must never be written needs a check that reads the secret itself. An agent
+  that knows a private name writes "the team's git host", never the name: in code, logs, commit messages and pull
+  request text.
