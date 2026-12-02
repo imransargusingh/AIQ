@@ -1835,3 +1835,24 @@ summary: >-
   rule message; renaming `delegated` fails with "not found"; a test-only line appended to `coach.rs` stays green.
 - **Rule:** a generated doc's hand-written prose is tied by a fingerprint to the code it restates, and a spec or
   privacy statement about behaviour is re-checked in the same PR that changes the behaviour.
+
+### DC-101 — A release tested only against itself, never from what people already have
+- **Signature:** 2026-12-01 whole-product review, finding U. Every release step installed the new build over itself
+  under a made-up higher number (`v99.0.0`), on a store that held a handful of test rows. No step started from the
+  release people actually run, with a store that had real rows in it. A store-format change, or a core that cannot
+  start on real data, would first be seen on people's computers, and updates install by themselves.
+- **Why it survives:** the self-update tests prove the update *machinery* (checksum, waiting, swap, put back) and pass
+  every time, so the gap looks covered. The design gate G4 ("upgrade from the previous release keeps the store")
+  stayed "Not run" in `docs/design/private-alpha.md` since the alpha started.
+- **Sweep:** release.yml steps (all over-itself or stand-in zips); `packaging/windows/tests/*` (network stand-ins);
+  `aiq-store` tests migrate stores built by this build's own earlier migrations (`Store::open_with(.., &MIGRATIONS[..n])`
+  in tests/store.rs and tests/sync.rs), never a store a released build wrote. Not covered still: going back across a store-format change (finding U, a separate fix).
+- **Control (CI gate):** the release workflow's `upgrade-from-published` job
+  (`packaging/windows/tests/upgrade-from-published.ps1`): installs the newest published release older than the build
+  with its own install.ps1, seeds the store through that release's `aiq import`, hooks and settings, updates with that
+  release's `upgrade.ps1 -Check -Apply` from a stand-in feed offering this build, then fails unless the updated core
+  runs and answers, the store's format number equals this build's migration count, no table lost rows, the seeded
+  prompt text is still there and a new prompt is stored. `draft-release` needs it, so no draft without it. It also
+  runs on any PR that touches `crates/aiq-store/**`.
+- **Rule:** a release test starts from what people have (the last published build and a store it wrote), not from
+  the build under test.
