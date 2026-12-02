@@ -2076,3 +2076,18 @@ summary: >-
 - **Control (test):** `downloads_the_teams_file_keeps_it_current_and_keeps_it_when_offline` now ends with a
   changed repo AIQ can't reach: no copy, outcome `no_access`, so Settings offers Sign in.
 - **Rule:** a state a screen offers a button for needs a test that reaches it from an empty start.
+
+### DC-151 — A long first run that reports only when it ends, so the screen looks empty, not busy
+- **Signature:** 2026-12-02, Imran: a new Devbox (CPC-imran-J4TX3) "doesn't display much" right after joining sync.
+  Measured read-only on the laptop: it joined 15:26Z with 2,362 files (46k rows) to apply. One pass applied them all
+  and wrote `sync-status.json` only at its end, and Settings read "In sync" from the first file. Nothing said history
+  was still arriving, so a sparse Home read as "AIQ has little to show".
+- **Why it survives:** every sync test used a handful of files, so a pass always finished at once.
+- **Sweep:** sync first pass (fixed). Other long first runs: analysis of imported history already shows "N of M
+  analyzed" (first-run-analysis); history import is per session and Home shows what arrives. No other work
+  writes its status only at the end.
+- **Control (tests):** `a_computer_that_just_joined_shows_the_history_still_to_arrive_and_catches_up_pass_by_pass`,
+  `a_file_that_will_not_apply_is_not_counted_as_catching_up`; Home e2e "sync: a computer that just joined says its
+  history is still arriving".
+- **Rule:** work that can run longer than a refresh reports progress as it goes, and a test drives it with a budget
+  small enough to stop partway.

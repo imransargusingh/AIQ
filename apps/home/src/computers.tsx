@@ -39,10 +39,43 @@ export function computerFilter(snap: Snapshot): { options: { value: string; labe
   };
 }
 
+const n = (v: number) => v.toLocaleString("en-GB");
+
+/** Names joined for a sentence: "A", "A and B", "A, B and C". */
+function names(v: string[]): string {
+  return v.length < 2 ? (v[0] ?? "") : `${v.slice(0, -1).join(", ")} and ${v[v.length - 1]}`;
+}
+
+/** Home: while another computer's history is still arriving (first sync), say so, so a sparse Home reads as "filling
+ *  in", not "empty". Gone once every file is applied. */
+export function SyncCatchUp({ snap }: { snap: Snapshot }) {
+  const s = snap.sync;
+  if (s?.setting !== "on") return null;
+  const busy = s.peers.filter((p) => p.state === "ok" && (p.files_left ?? 0) > 0);
+  if (busy.length === 0) return null;
+  const done = busy.reduce((a, p) => a + (p.files_done ?? 0), 0);
+  const total = done + busy.reduce((a, p) => a + (p.files_left ?? 0), 0);
+  return (
+    <section className="card" aria-labelledby="sync-catchup" data-testid="sync-catchup">
+      <h2 id="sync-catchup">Bringing in your work from {names(busy.map((p) => p.name || "your other computer"))}</h2>
+      <div className="an-prog">
+        <progress max={total} value={done} aria-label={`${n(done)} of ${n(total)} files`} />
+        <span className="meta">
+          <b>{n(done)}</b> of {n(total)} files
+        </span>
+      </div>
+      <p className="an-ok" style={{ margin: 0 }}>
+        <span aria-hidden="true">✓</span> Nothing to do. Tasks and their analysis from {busy.length > 1 ? "those computers" : "that computer"} fill in Home as they arrive.
+      </p>
+    </section>
+  );
+}
+
 function peerLine(p: SyncPeer, now: number, off: number): { text: string; tone: "ok" | "wait" | "mute" } {
   const last = p.last_ms != null ? ago(p.last_ms, now, off) : null;
   switch (p.state) {
     case "ok":
+      if (p.files_left) return { text: `Bringing in its work · ${n(p.files_done ?? 0)} of ${n((p.files_done ?? 0) + p.files_left)} files`, tone: "wait" };
       return last ? { text: `In sync · ${last}`, tone: "ok" } : { text: "Joining…", tone: "wait" };
     case "paused":
       return { text: `Sync is off on ${p.name || "that computer"} · each keeps what it has`, tone: "mute" };

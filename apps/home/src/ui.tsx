@@ -119,14 +119,17 @@ function AnalysisBlocked({ snap, announce }: Pick<Ctx, "snap" | "announce">) {
   if (!b) return null;
   const out = b.out;
   if (b.failing) {
+    const days = Math.floor((snap.now_ms - b.since_ms) / 86_400_000);
     // The tool answers but fails task after task (a usage limit, an outage): nothing for the person to do.
     return (
       <div className="banner" role="alert" data-testid="analysis-blocked">
         <div className="grow">
           <b>{TOOL_NAME[b.tool]} keeps failing, so AIQ paused analysis.</b>{" "}
           Since {sinceWords(b.since_ms, snap.now_ms, snap.offset_min)}.{" "}
-          {plural(a.waiting, "task")} wait. This often means a usage limit. AIQ tries one task an hour and catches up by
-          itself, and the waiting tasks keep their tries.
+          {plural(a.waiting, "task")} wait.{" "}
+          {/* A usage limit lifts within a day; past that the guess would mislead (a Devbox failing for 22 days, 2026-12-02). */}
+          {days < 1 ? "This often means a usage limit. " : `It has kept failing for ${plural(days, "day")}. `}
+          AIQ tries one task an hour and catches up by itself, and the waiting tasks keep their tries.
         </div>
       </div>
     );

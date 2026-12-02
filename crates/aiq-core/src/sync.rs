@@ -19,6 +19,9 @@ pub const SETTING_SYNC: &str = "sync";
 pub const MAX_LINES: usize = 5000;
 /// How often the core looks for new files when sync is on, or for another computer when it is not decided.
 pub const EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long one pass applies files before it writes the status and lets the next pass go on, so a computer that just
+/// joined shows its catch-up as it goes rather than one status at the end of a long first pass.
+pub const APPLY_BUDGET: std::time::Duration = std::time::Duration::from_secs(5);
 /// How soon a changed setting is noticed.
 const NOTICE: std::time::Duration = std::time::Duration::from_secs(3);
 const SELF_FILE: &str = "computer.json";
@@ -52,6 +55,12 @@ pub struct Peer {
     pub last_ms: Option<i64>,
     /// Rows from it here, in all.
     pub rows: i64,
+    /// Its change files applied here (the newest one's number), and whole ones this computer can see but has not
+    /// applied yet: a computer that just joined sees its whole history waiting, so Home can say it is still arriving.
+    #[serde(default)]
+    pub files_done: i64,
+    #[serde(default)]
+    pub files_left: i64,
 }
 
 /// The status file Home reads (`sync-status.json`): written by the core after a pass that changed what it says
@@ -79,6 +88,13 @@ pub struct Status {
 pub struct Offer {
     /// Its computer name, when it already has a sync folder; else the Windows user folder it was found in.
     pub name: String,
+}
+
+impl Status {
+    /// Another computer's files wait here that the last pass stopped short of: run the next pass straight away.
+    pub fn catching_up(&self) -> bool {
+        self.setting == "on" && self.peers.iter().any(|p| p.state == "ok" && p.files_left > 0)
+    }
 }
 
 pub fn status_file(paths: &Paths) -> PathBuf {
@@ -299,8 +315,14 @@ fn relay(from: &Path, to: &Path) -> std::io::Result<u32> {
 }
 
 /// Apply a peer's files in order from the next one this store needs, until one is missing, held or fails.
-fn apply_from(store: &mut Store, dir: &Path, peer: &mut Peer, now_ms: i64) {
+/// Past `until`, it stops (after one file when `one`, so every pass moves on); the next pass goes on.
+fn apply_from(store: &mut Store, dir: &Path, peer: &mut Peer, now_ms: i64, until: std::time::Instant, one: bool) {
+    let mut first = one;
     loop {
+        if !first && std::time::Instant::now() >= until {
+            return;
+        }
+        first = false;
         let want = match store.sync_applied_upto(&peer.id) {
             Ok(n) => n + 1,
             Err(e) => {
@@ -339,6 +361,18 @@ fn apply_from(store: &mut Store, dir: &Path, peer: &mut Peer, now_ms: i64) {
 /// new from the others. Returns the status Home shows (also written to `sync-status.json`). Never panics on a
 /// missing folder or a bad file: each failure is a code in `errors` or a peer's state, and the next pass tries again.
 pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -> Status {
+    pass_within(store, paths, remote, now_ms, APPLY_BUDGET)
+}
+
+/// `pass`, applying files for about `budget` (at least one file per computer); `catching_up` says more wait.
+pub fn pass_within(
+    store: &mut Store,
+    paths: &Paths,
+    remote: &[PathBuf],
+    now_ms: i64,
+    budget: std::time::Duration,
+) -> Status {
+    let until = std::time::Instant::now() + budget;
     let mut st = Status { name: computer_name(), utc_ms: now_ms, ..Default::default() };
     let Ok(me) = store.device_id() else {
         st.errors.push(aiq_contracts::codes::STORE_OPEN.into());
@@ -476,7 +510,7 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
         for (pdir, c) in peer_dirs(dir, &me, &left) {
             if let Some(p) = peers.iter_mut().find(|p| p.id == c.id) {
                 if p.state == "ok" {
-                    apply_from(store, &pdir, p, now_ms);
+                    apply_from(store, &pdir, p, now_ms, until, false);
                 }
                 continue;
             }
@@ -488,7 +522,7 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
                 ..Default::default()
             };
             if c.on {
-                apply_from(store, &pdir, &mut p, now_ms);
+                apply_from(store, &pdir, &mut p, now_ms, until, true);
                 if c.schema < schema {
                     older.push(c.id.clone());
                 }
@@ -517,6 +551,14 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
             (p.rows, p.last_ms) = (*rows, Some(*at));
         }
     }
+    // Files still to apply, from the names alone (no file is read): the newest file seen for each computer in any
+    // sync folder this computer can see, minus the newest applied here.
+    let dirs: Vec<&PathBuf> = remote_sync.iter().chain(std::iter::once(&local)).collect();
+    for p in &mut peers {
+        let done = store.sync_applied_upto(&p.id).unwrap_or_default();
+        let newest = dirs.iter().map(|d| newest_seq(&d.join(&p.id))).max().unwrap_or(0);
+        (p.files_done, p.files_left) = (done, (newest - done).max(0));
+    }
     st.peers = peers;
     st.pending = store.sync_pending().unwrap_or_default();
     write_status(paths, &st);
@@ -526,6 +568,16 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
         st.errors.push(aiq_contracts::codes::SYNC_WRITE.into());
     }
     st
+}
+
+/// The highest change-file number in one computer's folder; 0 when it has none or cannot be read.
+fn newest_seq(dir: &Path) -> i64 {
+    let Ok(rd) = std::fs::read_dir(dir) else { return 0 };
+    rd.filter_map(Result::ok)
+        .filter_map(|e| e.file_name().into_string().ok())
+        .filter_map(|n| n.strip_suffix(".jsonl").and_then(|s| s.parse::<i64>().ok()))
+        .max()
+        .unwrap_or(0)
 }
 
 /// Computers this store has applied files from, named from the last status (they may be out of reach now).
@@ -553,6 +605,8 @@ fn known_peers(store: &Store, local: &Path, remote: &[PathBuf], me: &str, left: 
                 detail: None,
                 last_ms: Some(at),
                 rows,
+                files_done: 0,
+                files_left: 0,
                 id,
             }
         })
@@ -585,6 +639,9 @@ pub fn stop() {
 pub fn run(paths: Paths) {
     let mut last_setting: Option<String> = None;
     let mut last_pass: Option<std::time::Instant> = None;
+    // The last pass stopped with another computer's files still to apply (first sync): go on without waiting.
+    let mut again = false;
+    let mut done_before: i64 = 0;
     // Once per start: the standing deletes reach what an earlier AIQ, or a copy that arrived after its delete, left
     // in the store (DC-130). Each later delete clears everything as it happens.
     if !*GATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -611,7 +668,7 @@ pub fn run(paths: Paths) {
             };
             // A choice the person just made ("Keep in sync", the switch) runs a pass within seconds, not a minute.
             let setting = store.setting(SETTING_SYNC).ok().flatten();
-            if !(last_pass.is_some_and(|t| t.elapsed() < EVERY) && setting == last_setting) {
+            if again || !(last_pass.is_some_and(|t| t.elapsed() < EVERY) && setting == last_setting) {
                 last_pass = Some(std::time::Instant::now());
                 let t = std::time::Instant::now();
                 let remote = reachable_homes(&paths);
@@ -619,12 +676,17 @@ pub fn run(paths: Paths) {
                     .duration_since(std::time::UNIX_EPOCH)
                     .map_or(0, |d| d.as_millis() as i64);
                 let st = pass(&mut store, &paths, &remote, now);
+                // Only while the last pass moved on: a file that will not apply never spins the loop.
+                let done: i64 = st.peers.iter().map(|p| p.files_done).sum();
+                again = st.catching_up() && done > done_before;
+                done_before = done;
                 if st.setting == "on" || st.offer.is_some() {
                     tracing::info!(
                         sync.setting = %st.setting,
                         sync.remote = remote.len(),
                         sync.peers = st.peers.len(),
                         sync.pending = st.pending,
+                        sync.files_left = st.peers.iter().map(|p| p.files_left).sum::<i64>(),
                         sync.errors = %st.errors.join(","),
                         sync.in_place = %take_in_place(),
                         sync.ms = t.elapsed().as_millis() as u64,
@@ -634,7 +696,9 @@ pub fn run(paths: Paths) {
                 last_setting = store.setting(SETTING_SYNC).ok().flatten();
             }
         }
-        std::thread::sleep(NOTICE);
+        if !again {
+            std::thread::sleep(NOTICE);
+        }
     }
 }
 
