@@ -18,6 +18,7 @@ on:
       - "extensions/vscode/**"
       - "crates/aiq-core/src/update.rs"
       - "crates/aiq-core/src/autostart.rs"
+      - "crates/aiq-store/**"
       - ".github/workflows/release.yml"
   workflow_dispatch:
     inputs:
@@ -623,9 +624,56 @@ jobs:
           path: dist/
           retention-days: 14
 
+  # Review finding U (2026-12-01, DC-101): the steps above install this build over itself on a nearly empty store.
+  # This job updates from the newest PUBLISHED release older than this build, the way a person's laptop does, over a
+  # store seeded through that release's own import, hooks and settings. A draft is made only when it passes.
+  upgrade-from-published:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: |
+            packaging/windows/tests
+            crates/aiq-store/src
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: aiq-release-windows-x64
+          path: dist
+      - name: Download the newest published release older than this build
+        id: old
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = [version]'${{ needs.windows.outputs.version }}'
+          # Published only (drafts and pre-releases are never offered to people), newest first by version.
+          $rels = gh api "repos/${{ github.repository }}/releases?per_page=100" | ConvertFrom-Json
+          $old = $rels | Where-Object { -not $_.draft -and -not $_.prerelease -and $_.tag_name -match '^v(\d+\.\d+\.\d+)$' -and [version]$Matches[1] -lt $v } |
+            Sort-Object { [version]($_.tag_name -replace '^v', '') } -Descending | Select-Object -First 1
+          if (-not $old) { Write-Error "no published release older than $v to update from"; exit 1 }
+          $dl = Join-Path $env:RUNNER_TEMP 'published'
+          gh release download $old.tag_name --repo '${{ github.repository }}' --pattern 'aiq-*-windows-x64.zip' --pattern SHA256SUMS --dir $dl
+          if ($LASTEXITCODE -ne 0) { Write-Error "could not download $($old.tag_name)"; exit 1 }
+          $zip = Get-ChildItem $dl -Filter 'aiq-*-windows-x64.zip' | Select-Object -First 1
+          $want = ((Get-Content (Join-Path $dl SHA256SUMS)) -split '\s+')[0]
+          if ((Get-FileHash $zip.FullName -Algorithm SHA256).Hash -ne $want) { Write-Error "$($old.tag_name)'s zip does not match its SHA256SUMS"; exit 1 }
+          "Updating from $($old.tag_name) to $v."
+          "zip=$($zip.FullName)" >> $env:GITHUB_OUTPUT
+      - name: Update from it over a seeded store; the new core runs, the store migrates, no rows are lost
+        shell: pwsh
+        run: |
+          $v = '${{ needs.windows.outputs.version }}'
+          # This build's store format: one migration file per format number (crates/aiq-store/src/lib.rs MIGRATIONS).
+          $schema = @(Get-ChildItem crates/aiq-store/src -Filter 'schema_v*.sql').Count
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/tests/upgrade-from-published.ps1 `
+            -OldZip '${{ steps.old.outputs.zip }}' -NewZip "dist/aiq-$v-windows-x64.zip" -NewSums dist/SHA256SUMS -NewVersion $v -SchemaVersion $schema
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   draft-release:
     if: github.ref_type == 'tag' || inputs.draft_release
-    needs: windows
+    needs: [windows, upgrade-from-published]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
