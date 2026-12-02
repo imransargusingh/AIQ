@@ -1805,3 +1805,37 @@ summary: >-
   clear evidence to the contrary". r5 `checked` fails only on a confident no; `split_check_may_change` re-reads the
   held-down ones in the 60-day window (measured with the real queue on a laptop copy: 22 tasks). Test:
   `only_judgments_held_down_by_a_split_check_are_read_again`.
+
+### DC-100 — One answer, hold or outage that silences every later tip of its kind
+- **Signature:** 2026-12-01 whole-product review (section T, probes on 0.1.73). After "Don't show again" on one tip,
+  0 tips on 4 later tasks whose analyses supported three other habits (snooze: the same for 7 days). A flag on one
+  kind silenced every kind of its job coached through the job's row. A tip held at the first prompt for the quiet
+  time was gone for the whole task (held at minute 26, turn ended at minute 46, no tip). A Claude Code tip waiting
+  from a short first turn printed at the end of a later, unrelated task and held that task's own tip. A tool at a
+  usage limit was called for every waiting task, three rounds, then every task was given up (stand-in tools: 30
+  calls, 0 analyses, Home "done"). The next-habit path (DC-096) counted a "no" below the move's confidence floor.
+- **Why it survives:** each rule was written for the single tip in front of it ("drop this tip"), and the tests
+  asserted that drop. Nothing asked what happens to the next task: a per-tip answer was stored on the row, a hold was
+  a final decision, and a per-task retry rule had no notion of a tool that fails for everyone.
+- **Sweep:** kind rows and job rows (`coach::rate`, both paths); the live decision (`decide_kind`); every hold reason
+  of the trigger engine (budget holds vs tip holds); the ready rule in the store; the session's waiting tip at a new
+  task; the judge run loop and the check run loop (the check loop keeps its own two stops: it samples, so a streak there
+  costs few calls; next step if checks grow); Home's analysis state, banner, sidebar, task page and the status-line note.
+- **Control (build):** `coach::skipped` folds tips turned off or snoozed into the skip set with adopted habits; a
+  flagged move is skipped, never the row's end (`TypeRow.flagged` keeps Home's Undo); rows carry ranked `candidates`
+  and the live tip takes the first the person has not answered, skipping a move flagged for the task's own kind only;
+  `job_rows` reads no flags. `next_habits` uses `observe_floored`. A budget hold (quiet time, another tip waiting, daily
+  cap, one a session) is decided again at each turn end of its open task (`redecide_held`, counter
+  `AIQ-CARD-REDECIDED`); ready now means "newest decision is show_ready". A new task expires the session's earlier
+  waiting tip. `Store::tools_down` reports a tool whose newest calls failed on `FAILING_TASKS` (3) tasks in a row as
+  "failing"; the judge run stops calling it at that count, and later runs try one task at most hourly.
+- **Control (tests):** `a_tip_turned_off_or_snoozed_is_skipped_and_the_next_move_coached`,
+  `a_flagged_move_is_never_coached_and_undo_restores_it`, `the_next_habit_path_applies_each_moves_confidence_floor`,
+  `a_flag_stays_on_its_own_kind_when_the_jobs_row_coaches`, `a_tip_held_for_the_quiet_time_shows_at_a_later_turn_end_of_its_task`,
+  `a_new_task_expires_the_earlier_tasks_waiting_tip_and_gets_its_own`,
+  `a_tool_failing_task_after_task_is_stopped_without_spending_the_queues_tries`, and the changed
+  `off_snooze_and_quiet_period_hold_the_tip`, `flagged_type_and_setting_off_raise_no_card`,
+  `every_new_task_ends_its_tip_path_at_a_counted_step`; Home e2e for the Undo line and the "keeps failing" banner. Each
+  new core test was run red against the code without its fix.
+- **Rule:** a person's answer, a hold or a failure applies to the thing it was about, never to everything after it.
+  When a rule drops or holds, a test must show what the next task gets.

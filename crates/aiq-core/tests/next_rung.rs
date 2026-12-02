@@ -229,23 +229,89 @@ fn off_snooze_and_quiet_period_hold_the_tip() {
     h.advance(20 * MIN);
     h.prompt("copilot-cli", "b", NEW);
     assert!(h.decisions().iter().any(|(_, r, _)| r == "quiet_period"), "{:?}", h.decisions());
-    // "Don't show this again" holds it.
+    // "Don't show this again" stops that tip, and the kind's next move is coached instead (review T, 2026-12-02:
+    // it used to silence every later task of the kind).
     h.svc.tip_feedback(Some(&c.card_id), None, "off", "cli").unwrap();
     h.advance(2 * HOUR);
     h.prompt("copilot-cli", "d", NEW);
-    assert!(full(h.cp_turn_end("d")).is_none());
-    assert!(h.decisions().iter().any(|(_, r, _)| r == "tip_off"));
+    let next = full(h.cp_turn_end("d")).expect("the next move's tip");
+    assert_ne!(next.tip_id, c.tip_id);
+    // Every move of the kind turned off: nothing is left to coach.
+    for m in code_moves() {
+        h.svc.tip_feedback(None, Some(&format!("next_rung.{m}")), "off", "home").unwrap();
+    }
+    h.advance(2 * HOUR);
+    h.prompt("copilot-cli", "d2", NEW);
+    assert!(full(h.cp_turn_end("d2")).is_none(), "{:?}", h.decisions());
+    for m in code_moves().iter().filter(|m| *m != "written_brief") {
+        h.svc.tip_feedback(None, Some(&format!("next_rung.{m}")), "on", "home").unwrap();
+    }
     // Turned back on: shows again.
     h.svc.tip_feedback(None, Some("next_rung.written_brief"), "on", "home").unwrap();
     h.advance(2 * HOUR);
     h.prompt("copilot-cli", "e", NEW);
-    assert!(full(h.cp_turn_end("e")).is_some(), "{:?}", h.decisions());
-    // Snooze: 7 days on every surface.
+    let e = full(h.cp_turn_end("e")).unwrap_or_else(|| panic!("{:?}", h.decisions()));
+    assert_eq!(e.tip_id, "next_rung.written_brief");
+    // Snooze: 7 days on every surface, and the next move is coached meanwhile.
     h.svc.tip_feedback(None, Some("next_rung.written_brief"), "snooze", "vscode").unwrap();
     h.advance(73 * HOUR);
     h.prompt("copilot-cli", "f", NEW);
-    assert!(full(h.cp_turn_end("f")).is_none());
-    assert!(h.decisions().iter().any(|(_, r, _)| r == "snoozed"));
+    let f = full(h.cp_turn_end("f")).expect("the next move while one is snoozed");
+    assert_ne!(f.tip_id, "next_rung.written_brief");
+    // Past the snooze: the snoozed tip is the kind's move again.
+    h.advance(5 * 24 * HOUR);
+    h.prompt("copilot-cli", "g", NEW);
+    assert_eq!(full(h.cp_turn_end("g")).map(|c| c.tip_id).as_deref(), Some("next_rung.written_brief"));
+}
+
+/// Review T (2026-12-02, tip loss): a tip held at the first prompt because the quiet time had not passed was gone for
+/// the whole task, even when a turn ended after the quiet time (measured: held at minute 26, turn ends at minute 46,
+/// no tip). A held tip stays eligible while its task is open and is decided again at each turn end.
+#[test]
+fn a_tip_held_for_the_quiet_time_shows_at_a_later_turn_end_of_its_task() {
+    let mut h = H::new();
+    h.seed();
+    h.prompt("copilot-cli", "a", NEW);
+    full(h.cp_turn_end("a")).expect("first tip starts the quiet time");
+    h.advance(20 * MIN);
+    h.prompt("copilot-cli", "b", NEW);
+    assert!(h.decisions().iter().any(|(o, r, _)| o == "hold" && r == "quiet_period"), "{:?}", h.decisions());
+    // Its first turn ends inside the quiet time: still held, and nothing new is recorded.
+    assert!(full(h.cp_turn_end("b")).is_none());
+    let holds = |h: &mut H| h.decisions().iter().filter(|(o, _, _)| o == "hold").map(|(_, _, n)| n).sum::<u64>();
+    assert_eq!(holds(&mut h), 1);
+    // A later turn of the same task ends after the quiet time: the held tip shows.
+    h.advance(15 * MIN);
+    h.prompt("copilot-cli", "b", "also cover unicode input");
+    let c = full(h.cp_turn_end("b")).unwrap_or_else(|| panic!("held tip lost: {:?}", h.decisions()));
+    assert_eq!(c.opportunity_id, "next_rung");
+    assert_eq!(holds(&mut h), 0, "the card's state is shown now: {:?}", h.decisions());
+    let n = h.svc.status().core_counters.iter().find(|(k, _)| k == aiq_contracts::codes::CARD_REDECIDED).map(|x| x.1);
+    assert_eq!(n, Some(1));
+    // A tip held for its own reasons is never decided again: one a session already shown holds the next task's tip.
+    h.advance(31 * MIN + 30 * MIN);
+    h.prompt("copilot-cli", "b", NEW);
+    assert!(full(h.cp_turn_end("b")).is_none(), "one tip a session");
+}
+
+/// Review T (2026-12-02): in Claude Code a label that came back after a short first turn left the tip waiting; it
+/// printed at the end of a later, unrelated task in the same session, whose own tip was held as "another tip was
+/// already waiting". A new task now expires the earlier task's waiting tip, and decides its own.
+#[test]
+fn a_new_task_expires_the_earlier_tasks_waiting_tip_and_gets_its_own() {
+    let mut h = H::new();
+    h.seed();
+    h.prompt("claude-code", "cc", NEW);
+    let first = Store::open(&h.path).unwrap().ready_card("claude-code", "cc").unwrap().expect("first task's tip waits");
+    // No turn end reached the hook; 40 minutes later a new task starts in the same session.
+    h.advance(40 * MIN);
+    h.prompt("claude-code", "cc", "write unit tests for the tokenizer module covering empty input");
+    assert!(h.decisions().iter().any(|(o, r, _)| o == "drop" && r == "expired"), "{:?}", h.decisions());
+    let stop = EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None });
+    let e = h.ev("claude-code", "cc", stop);
+    let c = h.svc.take_card(&e, None, true).unwrap_or_else(|| panic!("own tip: {:?}", h.decisions()));
+    assert_ne!(c.card_id, first.card_id, "the new task's own tip, not the earlier task's");
+    assert!(h.decisions().iter().all(|(_, r, _)| r != "one_at_a_time"), "{:?}", h.decisions());
 }
 
 /// Regression (Imran, 2026-11-15): there is no same-tip repeat rule. On 11-13 five ready tips were dropped as
@@ -270,13 +336,23 @@ fn the_same_tip_shows_again_after_the_quiet_period() {
     assert!(h.decisions().iter().any(|(o, r, _)| o == "hold" && r == "daily_cap"), "{:?}", h.decisions());
 }
 
+/// Every move a code task can be coached on (the pack's code and any-job moves).
+fn code_moves() -> Vec<String> {
+    let pack = BundledPack.load().unwrap();
+    pack.moves.iter().filter(|m| m.job == "code_change" || m.job == "any").map(|m| m.move_id.clone()).collect()
+}
+
+/// Review T (2026-12-02): "This doesn't fit" on one tip used to silence the whole kind. The flagged move is never
+/// coached, and the kind's next move is, so the person keeps getting tips.
 #[test]
 fn flagged_type_and_setting_off_raise_no_card() {
     let mut h = H::new();
     h.seed();
     h.svc.guidance_flag("code_change", "tests", "written_brief", "flag", Some("not_useful"), None).unwrap();
     h.prompt("copilot-cli", "a", NEW);
-    assert!(full(h.cp_turn_end("a")).is_none(), "flagged move is never coached");
+    let c = full(h.cp_turn_end("a")).expect("the kind's next move is coached");
+    assert_ne!(c.tip_id, "next_rung.written_brief", "flagged move is never coached");
+    h.advance(2 * HOUR);
     assert!(h.svc.guidance_flag("code_change", "tests", "nope", "flag", Some("other"), None).is_err());
     assert!(
         h.svc.guidance_flag("code_change", "spec", "brief", "flag", Some("other"), None).is_err(),
@@ -694,6 +770,30 @@ fn a_sure_job_with_an_unsure_kind_still_gives_the_jobs_tip() {
     assert_eq!(last_step(&h, &t), "label_unsure");
 }
 
+/// Review T (2026-12-02): a flag on one kind silenced every kind of the job coached through the job's row. A flag
+/// stays on its own kind: another kind still gets the move, and a task of the flagged kind gets the next move.
+#[test]
+fn a_flag_stays_on_its_own_kind_when_the_jobs_row_coaches() {
+    let mut h = H::new();
+    h.seed();
+    with_labeller(&mut h);
+    // Flagged on "Writing tests": a "fix_bug" task (too few of its own, so the job's row) still gets it.
+    h.svc.guidance_flag("code_change", "tests", "written_brief", "flag", Some("not_useful"), None).unwrap();
+    let t = h.prompt("copilot-cli", "s", UNLIKE);
+    store_label_two(&h, &t, "s", 0.95, "fix_bug", 0.95);
+    h.svc.on_kind_label(&t).unwrap();
+    let card = full(h.cp_turn_end("s")).expect("the job's tip on another kind");
+    assert_eq!(card.tip_id, "next_rung.written_brief");
+    // Flagged on "fix_bug" itself: that kind's next task skips the move and gets the next one.
+    h.svc.guidance_flag("code_change", "fix_bug", "written_brief", "flag", Some("not_useful"), None).unwrap();
+    h.advance(80 * HOUR);
+    let t = h.prompt("copilot-cli", "u", UNLIKE);
+    store_label_two(&h, &t, "u", 0.95, "fix_bug", 0.95);
+    h.svc.on_kind_label(&t).unwrap();
+    let card = full(h.cp_turn_end("u")).unwrap_or_else(|| panic!("next move: {}", last_step(&h, &t)));
+    assert_ne!(card.tip_id, "next_rung.written_brief");
+}
+
 #[test]
 fn an_unsure_label_or_one_for_a_task_the_session_left_raises_nothing() {
     let mut h = H::new();
@@ -997,12 +1097,22 @@ fn every_new_task_ends_its_tip_path_at_a_counted_step() {
     h.advance(2 * HOUR);
     let t = h.prompt("copilot-cli", "b", UNLIKE);
     assert_eq!(last_step(&h, &t), "no_match");
-    // Flagged kind: a known kind held on purpose, by its state.
+    // One flag no longer holds the kind: its next move is decided (review T, 2026-12-02).
     h.svc.guidance_flag("code_change", "tests", "written_brief", "flag", Some("not_useful"), None).unwrap();
     h.advance(2 * HOUR);
     let t = h.prompt("copilot-cli", "c", NEW);
+    assert_eq!(last_step(&h, &t), "decided");
+    // Every move of the kind flagged: a known kind held on purpose, by its state.
+    let code: Vec<String> = code_moves();
+    for m in &code {
+        h.svc.guidance_flag("code_change", "tests", m, "flag", Some("not_useful"), None).unwrap();
+    }
+    h.advance(2 * HOUR);
+    let t = h.prompt("copilot-cli", "c2", NEW);
     assert_eq!(last_step(&h, &t), "kind_flagged");
-    h.svc.guidance_flag("code_change", "tests", "written_brief", "undo", None, None).unwrap();
+    for m in &code {
+        h.svc.guidance_flag("code_change", "tests", m, "undo", None, None).unwrap();
+    }
     // Tips turned off.
     h.svc.set("next_rung_tips", "off").unwrap();
     h.advance(2 * HOUR);

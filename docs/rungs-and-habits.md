@@ -53,7 +53,7 @@ AIQ looks at each Kind of task over the last 30 days and picks one habit to coac
 3. **The habit missing most.** At that rung, AIQ coaches the habit that would have moved most of those tasks up a step. It must apply to more than half of them.
 4. **Habits you already have are skipped.** A habit is *Tried* after you use it once, and *Adopted* when you use it on more than half of at least 3 tasks where it could apply, over 14 days. AIQ never coaches an Adopted habit. A habit you stop using goes back to Tried.
 5. **Always a next habit.** If no habit at today's rung qualifies (because you have adopted them all, or AIQ couldn't tell enough), AIQ coaches the habit you show least from the next step that has one you haven't adopted. It needs at least 3 tasks where AIQ could see the habit, and you must be doing it on half of them or fewer. Uncertain tasks count here, because a habit AIQ saw is still seen even when it couldn't place the rung.
-6. **Your answers win.** A habit you said doesn't fit a Kind of task is not coached for it.
+6. **Your answers win, and coaching goes on.** A habit you said doesn't fit a Kind of task is not coached for it, and a tip you turned off or snoozed is not shown. AIQ coaches the Kind's next habit instead, so one answer never stops a Kind's tips.
 
 Habits that ask you to check the output are coached only on tasks that clearly show the output was used unchecked. A check AIQ can't see never counts against you.
 

@@ -3065,12 +3065,13 @@
         "potential": 4,
         "state": "coach",
         "next": {
-          "move_id": "agent_checks",
-          "habit": "Put the test command in your instructions file",
-          "why": "then every task ends with the agent running the tests and fixing what fails, without you asking.",
-          "try_this": "add a line such as: before you finish, run <test command>, fix what fails in this change, and never change a test just to make it pass.",
-          "starter": "Add to <instructions file>: before you finish, run <test command>. Fix failures in this change only. Never change a test just to make it pass. If something else fails, tell me."
+          "move_id": "split_and_check",
+          "habit": "Give each separate part to a sub-agent, with a check between parts",
+          "why": "an automated check between steps catches a bad step before the next one builds on it.",
+          "try_this": "ask for a short plan, a sub-agent for each separate part, and a test or check the agent runs before the next part starts. Plain words work, such as: use a sub-agent for each part.",
+          "starter": "Split <the task> into parts that don't depend on each other. Give each part to a sub-agent, and run <check> after each before going on."
         },
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000020007-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -3111,6 +3112,7 @@
           "try_this": "ask for the complete draft, and list the sections or questions a finished one must cover.",
           "starter": "Write the whole <doc>. Done when it covers <sections> for <reader>. Then list what you were unsure of."
         },
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000020010-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -3144,6 +3146,7 @@
           "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
           "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it."
         },
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000000059-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -3166,12 +3169,13 @@
         "potential": 4,
         "state": "coach",
         "next": {
-          "move_id": "agent_checks",
-          "habit": "Put the test command in your instructions file",
-          "why": "then every task ends with the agent running the tests and fixing what fails, without you asking.",
-          "try_this": "add a line such as: before you finish, run <test command>, fix what fails in this change, and never change a test just to make it pass.",
-          "starter": "Add to <instructions file>: before you finish, run <test command>. Fix failures in this change only. Never change a test just to make it pass. If something else fails, tell me."
+          "move_id": "split_and_check",
+          "habit": "Give each separate part to a sub-agent, with a check between parts",
+          "why": "an automated check between steps catches a bad step before the next one builds on it.",
+          "try_this": "ask for a short plan, a sub-agent for each separate part, and a test or check the agent runs before the next part starts. Plain words work, such as: use a sub-agent for each part.",
+          "starter": "Split <the task> into parts that don't depend on each other. Give each part to a sub-agent, and run <check> after each before going on."
         },
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000020007-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -3212,6 +3216,7 @@
           "try_this": "ask for the complete draft, and list the sections or questions a finished one must cover.",
           "starter": "Write the whole <doc>. Done when it covers <sections> for <reader>. Then list what you were unsure of."
         },
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000020010-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -3239,6 +3244,7 @@
         "potential": null,
         "state": "right_rung",
         "next": null,
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000020001-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -3269,6 +3275,7 @@
           "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
           "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it."
         },
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000000059-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -3295,6 +3302,7 @@
           "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
           "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it."
         },
+        "flagged": [],
         "ranked_last": false,
         "last_task_id": "019000000067-0000-7000-8000-000000000000",
         "last_gap": "Give the agent <b>a brief</b>.",
@@ -3735,12 +3743,13 @@
             "potential": 4,
             "state": "coach",
             "next": {
-              "move_id": "agent_checks",
-              "habit": "Put the test command in your instructions file",
-              "why": "then every task ends with the agent running the tests and fixing what fails, without you asking.",
-              "try_this": "add a line such as: before you finish, run <test command>, fix what fails in this change, and never change a test just to make it pass.",
-              "starter": "Add to <instructions file>: before you finish, run <test command>. Fix failures in this change only. Never change a test just to make it pass. If something else fails, tell me."
+              "move_id": "split_and_check",
+              "habit": "Give each separate part to a sub-agent, with a check between parts",
+              "why": "an automated check between steps catches a bad step before the next one builds on it.",
+              "try_this": "ask for a short plan, a sub-agent for each separate part, and a test or check the agent runs before the next part starts. Plain words work, such as: use a sub-agent for each part.",
+              "starter": "Split <the task> into parts that don't depend on each other. Give each part to a sub-agent, and run <check> after each before going on."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000020007-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -3781,6 +3790,7 @@
               "try_this": "ask for the complete draft, and list the sections or questions a finished one must cover.",
               "starter": "Write the whole <doc>. Done when it covers <sections> for <reader>. Then list what you were unsure of."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000020010-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -3810,6 +3820,7 @@
               "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
               "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000000059-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -3832,12 +3843,13 @@
             "potential": 4,
             "state": "coach",
             "next": {
-              "move_id": "agent_checks",
-              "habit": "Put the test command in your instructions file",
-              "why": "then every task ends with the agent running the tests and fixing what fails, without you asking.",
-              "try_this": "add a line such as: before you finish, run <test command>, fix what fails in this change, and never change a test just to make it pass.",
-              "starter": "Add to <instructions file>: before you finish, run <test command>. Fix failures in this change only. Never change a test just to make it pass. If something else fails, tell me."
+              "move_id": "split_and_check",
+              "habit": "Give each separate part to a sub-agent, with a check between parts",
+              "why": "an automated check between steps catches a bad step before the next one builds on it.",
+              "try_this": "ask for a short plan, a sub-agent for each separate part, and a test or check the agent runs before the next part starts. Plain words work, such as: use a sub-agent for each part.",
+              "starter": "Split <the task> into parts that don't depend on each other. Give each part to a sub-agent, and run <check> after each before going on."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000020007-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -3872,6 +3884,7 @@
             "potential": null,
             "state": "right_rung",
             "next": null,
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000020001-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -3902,6 +3915,7 @@
               "try_this": "ask for the complete draft, and list the sections or questions a finished one must cover.",
               "starter": "Write the whole <doc>. Done when it covers <sections> for <reader>. Then list what you were unsure of."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000020010-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -3931,6 +3945,7 @@
               "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
               "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000000059-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -3957,6 +3972,7 @@
               "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
               "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000000067-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -4318,6 +4334,7 @@
               "try_this": "ask for the complete draft, and list the sections or questions a finished one must cover.",
               "starter": "Write the whole <doc>. Done when it covers <sections> for <reader>. Then list what you were unsure of."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000005015-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",
@@ -4347,6 +4364,7 @@
               "try_this": "ask for the complete draft, and list the sections or questions a finished one must cover.",
               "starter": "Write the whole <doc>. Done when it covers <sections> for <reader>. Then list what you were unsure of."
             },
+            "flagged": [],
             "ranked_last": false,
             "last_task_id": "019000005015-0000-7000-8000-000000000000",
             "last_gap": "Give the agent <b>a brief</b>.",

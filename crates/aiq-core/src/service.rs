@@ -184,6 +184,10 @@ enum LabelWait {
 /// laptop with more than ~100 new tasks a day (each settles within minutes, so the map rarely holds more than a few).
 const MAX_LABEL_WAIT: usize = 1024;
 
+/// Hold reasons that come from the budget, not the tip: a held tip with one of these is decided again at a later
+/// turn end of its task (`redecide_held`).
+const BUDGET_HOLDS: [&str; 4] = ["quiet_period", "one_at_a_time", "daily_cap", "session_budget"];
+
 /// A later prompt is full enough for a second label try with at least this many content words (`features`).
 /// assume: 4 words separates a real ask ("fix the login redirect bug in auth.ts" = 5) from a reply ("yes", "ok go
 /// ahead" = 1-2). Confirm: the funnel's `label_retry` rows and their outcomes on the laptop. If false: too low
@@ -335,6 +339,8 @@ pub fn stuck_note_text(provider: &str, why: &str) -> String {
     let tool = if provider == "copilot-cli" { "Copilot CLI" } else { "Claude Code" };
     if why == "missing" {
         format!("AIQ can't analyze your tasks: it can't run {tool} · see AIQ home")
+    } else if why == "failing" {
+        format!("AIQ can't analyze your tasks: {tool} keeps failing · AIQ tries again hourly")
     } else {
         format!("AIQ can't analyze your tasks: {name} is signed out · {login}")
     }
@@ -679,6 +685,9 @@ impl<C: Clock> Service<C> {
         if ev.kind() == "stop" {
             // The agent finished a turn: its Task stays open one idle gap from now (DC-073).
             self.engine.agent_stop(&ev.surface, &ev.surface_session_id, ts);
+            if tips {
+                self.redecide_held(&ev.surface, &ev.surface_session_id)?;
+            }
         }
         let Some(text) = text else { return Ok(()) };
         let sig = {
@@ -700,6 +709,9 @@ impl<C: Clock> Service<C> {
             self.on_signal(&ev.surface, &ev.surface_session_id, &sig, trace_id)?;
         }
         if new_task {
+            // An earlier task's tip still waiting in this session belongs to that task: it must not print at the end
+            // of this one, nor hold this task's own tip as "another tip was already waiting" (review T, 2026-12-02).
+            self.expire_other_tasks(&ev.surface, &ev.surface_session_id, &ev.event_id)?;
             // A live first prompt of a new task (only live events reach here: imports never raise a card, D11).
             self.next_rung(&ev.surface, &ev.surface_session_id, &ev.event_id, text, trace_id)?;
         } else {
@@ -1230,10 +1242,30 @@ impl<C: Clock> Service<C> {
         let job_row = || cache.job_rows.iter().find(|r| r.job == g.job);
         let chosen = if use_job { job_row() } else { kind_row };
         let row = chosen.filter(|r| r.state == coach::RowState::Coach);
-        let Some((row, m)) = row.and_then(|r| {
-            let id = r.move_id.as_deref()?;
-            pack.moves.iter().find(|m| m.move_id == id).map(|m| (r, m))
-        }) else {
+        // Walk the row's moves, best first: a move flagged for this task's own kind is never coached here, and the
+        // first move the person has not turned off, snoozed or adopted wins. Only when every move is answered is
+        // the first one recorded, with its reason (review T, 2026-12-02: one answer silenced the whole kind).
+        let flagged = coach::flagged_now(&cache.flags);
+        let own_flag = |job: &str, m: &str| {
+            g.task_type.is_some_and(|t| flagged.contains(&(job.to_owned(), t.to_owned(), m.to_owned())))
+        };
+        let open = |job: &str, m: &str| {
+            coach::tip_pref(&cache.feedback, &coach::tip_id(m), now.utc_ms, &pack.coach) == TipPref::Shown
+                && !cache.habits.iter().any(|h| h.job == job && h.move_id == m && h.state == HabitState::Adopted)
+        };
+        let all_flagged =
+            row.is_some_and(|r| !r.candidates.is_empty() && r.candidates.iter().all(|m| own_flag(&r.job, m)));
+        let picked = row.and_then(|r| {
+            let ms: Vec<&aiq_contracts::pack::MoveDef> = r
+                .candidates
+                .iter()
+                .filter(|id| !own_flag(&r.job, id))
+                .filter_map(|id| pack.moves.iter().find(|m| &m.move_id == id))
+                .collect();
+            ms.iter().find(|m| open(&r.job, &m.move_id)).or(ms.first()).map(|m| (r, *m))
+        });
+        let Some((row, m)) = picked else {
+            let state = if all_flagged { Some(coach::RowState::Flagged) } else { chosen.map(|r| r.state) };
             info!(
                 ms = started.elapsed().as_millis() as u64,
                 similarity = g.score,
@@ -1241,7 +1273,7 @@ impl<C: Clock> Service<C> {
                 coach.outcome = "not_coachable",
                 "coach.guess"
             );
-            self.tip_step(task_id, surface, Step::for_kind(chosen.map(|r| r.state)));
+            self.tip_step(task_id, surface, Step::for_kind(state));
             return Ok(());
         };
         let tip = coach::tip_id(&m.move_id);
@@ -1844,23 +1876,8 @@ impl<C: Clock> Service<C> {
             },
             now.utc_ms,
         )?;
-        // A tip a hook is printing right now counts as shown, as at the hand-out (DC-022).
-        self.expire_handovers();
-        let printing = self.handovers.len() as u32;
-        let input = DecideInput {
-            paused: self.paused(),
-            job: p.job,
-            core_opportunity: p.core_opportunity,
-            score: p.score,
-            threshold: p.threshold,
-            delivered_in_session: self.handovers.values().any(|h| h.surface == surface && h.session == session)
-                || self.store.delivered_in_session(surface, session)?,
-            in_quiet_period: printing > 0 || self.quiet()?,
-            ready_in_session: self.store.ready_card(surface, session)?.is_some(),
-            deliveries_counted_today: self.counted_today()? + printing,
-            daily_cap: self.daily_cap(),
-            suppressed: p.suppressed,
-        };
+        let input =
+            self.decide_input(surface, session, p.job, p.core_opportunity, p.score, p.threshold, p.suppressed)?;
         let (outcome, reason) = decide(&input);
         self.store.insert_decision(
             &NewDecision {
@@ -1884,6 +1901,112 @@ impl<C: Clock> Service<C> {
             aiq.reprompt_count = p.reprompt_count,
             "card decision"
         );
+        Ok(())
+    }
+
+    /// The trigger engine's input: the signal's own parts, and the budget as it stands now.
+    #[allow(clippy::too_many_arguments)]
+    fn decide_input(
+        &mut self,
+        surface: &str,
+        session: &str,
+        job: Job,
+        core_opportunity: bool,
+        score: f64,
+        threshold: f64,
+        suppressed: Option<Reason>,
+    ) -> Result<DecideInput, StoreError> {
+        // A tip a hook is printing right now counts as shown, as at the hand-out (DC-022).
+        self.expire_handovers();
+        let printing = self.handovers.len() as u32;
+        Ok(DecideInput {
+            paused: self.paused(),
+            job,
+            core_opportunity,
+            score,
+            threshold,
+            delivered_in_session: self.handovers.values().any(|h| h.surface == surface && h.session == session)
+                || self.store.delivered_in_session(surface, session)?,
+            in_quiet_period: printing > 0 || self.quiet()?,
+            ready_in_session: self.store.ready_card(surface, session)?.is_some(),
+            deliveries_counted_today: self.counted_today()? + printing,
+            daily_cap: self.daily_cap(),
+            suppressed,
+        })
+    }
+
+    /// A turn of the open task ended: decide its held tip again. A tip held at the first prompt for the budget (the
+    /// quiet time, another tip waiting, the daily cap, one a session) stays eligible while its task is open, so the
+    /// hold is a wait, not a loss. Before (review T, 2026-12-02): a tip held at minute 26 of the quiet time was gone
+    /// for the whole task though the turn ended at minute 46. Holds for the tip itself (not sure enough, the kind of
+    /// work) are not budget holds and are never decided again; the person's answers since are read again.
+    fn redecide_held(&mut self, surface: &str, session: &str) -> Result<(), StoreError> {
+        let Some(task) = self.engine.task_id(surface, session).map(str::to_owned) else { return Ok(()) };
+        let Some(h) = self.store.held_card(surface, session, &task)? else { return Ok(()) };
+        if !BUDGET_HOLDS.contains(&h.reason_code.as_str()) {
+            return Ok(());
+        }
+        let Ok(card) = serde_json::from_str::<CardV1>(&h.card_json) else { return Ok(()) };
+        let now = self.clock.now().utc_ms;
+        let suppressed =
+            self.coach.as_ref().and_then(|c| match coach::tip_pref(&c.feedback, &card.tip_id, now, &self.pack.coach) {
+                TipPref::Off => Some(Reason::TipOff),
+                TipPref::Snoozed(_) => Some(Reason::Snoozed),
+                TipPref::Shown => None,
+            });
+        // The signal passed the job and confidence checks when it was held; only the budget and answers can change.
+        let input = self.decide_input(surface, session, Job::Unclassified, true, 1.0, 0.0, suppressed)?;
+        let (outcome, reason) = decide(&input);
+        if outcome == Outcome::Hold && reason.as_str() == h.reason_code {
+            return Ok(()); // still held for the same reason: nothing new to record
+        }
+        self.store.insert_decision(
+            &NewDecision {
+                decision_id: &new_id(),
+                card_id: &h.card_id,
+                signal_id: &h.signal_id,
+                surface,
+                session,
+                outcome: outcome.as_str(),
+                reason_code: reason.as_str(),
+                rule_id: &self.pack.trigger.rule_id,
+                pack_version: &self.pack.version,
+                card_json: &h.card_json,
+            },
+            now,
+        )?;
+        self.counters.inc(codes::CARD_REDECIDED);
+        info!(
+            aiq.outcome = outcome.as_str(),
+            aiq.reason = reason.as_str(),
+            was = h.reason_code.as_str(),
+            "card decided again at turn end"
+        );
+        Ok(())
+    }
+
+    /// A new task started in this session: drop any tip still waiting there for an earlier task (reason expired).
+    fn expire_other_tasks(&mut self, surface: &str, session: &str, task_id: &str) -> Result<(), StoreError> {
+        let Some(c) = self.store.ready_card(surface, session)? else { return Ok(()) };
+        if self.store.signal_task(&c.signal_id)?.as_deref() == Some(task_id) {
+            return Ok(());
+        }
+        self.store.insert_decision(
+            &NewDecision {
+                decision_id: &new_id(),
+                card_id: &c.card_id,
+                signal_id: &c.signal_id,
+                surface,
+                session,
+                outcome: Outcome::Drop.as_str(),
+                reason_code: Reason::Expired.as_str(),
+                rule_id: &self.pack.trigger.rule_id,
+                pack_version: &self.pack.version,
+                card_json: &c.card_json,
+            },
+            self.clock.now().utc_ms,
+        )?;
+        info!(aiq.surface = surface, "earlier task's waiting tip expired: a new task started");
         Ok(())
     }
 

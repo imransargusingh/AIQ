@@ -147,7 +147,7 @@ def build() -> str:
       f"haven't adopted. It needs at least {coach['recurring_min']} tasks where AIQ could see the habit, and you "
       "must be doing it on half of them or fewer. Uncertain tasks count here, because a habit AIQ saw is still seen "
       "even when it couldn't place the rung.")
-    w("6. **Your answers win.** A habit you said doesn't fit a Kind of task is not coached for it.\n")
+    w("6. **Your answers win, and coaching goes on.** A habit you said doesn't fit a Kind of task is not coached for it, and a tip you turned off or snoozed is not shown. AIQ coaches the Kind's next habit instead, so one answer never stops a Kind's tips.\n")
     w("Habits that ask you to check the output are coached only on tasks that clearly show the output was used "
       "unchecked. A check AIQ can't see never counts against you.\n")
     w("Habits that ask for the goal and limits up front are only coached when the analysis is at least 80% sure "

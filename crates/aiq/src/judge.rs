@@ -26,6 +26,9 @@ pub const CALL_TIMEOUT: Duration = Duration::from_secs(120);
 const LOG_MAX: u64 = 256 * 1024;
 const CLAUDE: &str = "claude-code";
 const COPILOT: &str = "copilot-cli";
+/// A tool failing task after task (`aiq_store::FAILING_TASKS`) is tried on one task at most this often, so a usage
+/// limit or an outage costs one task's try an hour, not every waiting task's tries (review T, 2026-12-02).
+const FAILING_RETRY_MS: i64 = 3_600_000;
 
 // ------------------------------------------------------------------ providers
 
@@ -1117,6 +1120,22 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
     let mut rep = Report { budget_left: set.daily_tasks.saturating_sub(used), ..Default::default() };
     let mut allowed = rep.budget_left.min(r.max.unwrap_or(u32::MAX));
     let mut down: HashSet<&str> = HashSet::new();
+    // Failed tasks in a row per tool. A tool already failing (the store says so) gets one task, at most once an
+    // hour, before it is stopped again; the rest of the queue keeps its tries for when the tool works.
+    let mut streak: HashMap<&str, usize> = HashMap::new();
+    let newest = r.store.newest_judge_call_per_provider().map_err(|e| e.to_string())?;
+    for (p, why, _) in r.store.tools_down().map_err(|e| e.to_string())? {
+        let Some(name) = [CLAUDE, COPILOT].into_iter().find(|n| *n == p) else { continue };
+        if why != "failing" {
+            continue;
+        }
+        let last = newest.iter().find(|(n, _, _)| *n == p).map_or(0, |(_, _, at)| *at);
+        if r.now.utc_ms - last < FAILING_RETRY_MS {
+            down.insert(name);
+        } else {
+            streak.insert(name, aiq_store::FAILING_TASKS - 1);
+        }
+    }
     let mut judged_now = judged.clone();
     for t in &q {
         let Some(name) = provider_for(&t.tool) else { continue };
@@ -1169,6 +1188,7 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
         let _ = bounded_append(&r.paths.data.join("judge.log"), &line, LOG_MAX);
         match j {
             Some(j) => {
+                streak.remove(name);
                 rep.judged += 1;
                 if j.row.state == "uncertain" {
                     rep.uncertain += 1;
@@ -1187,7 +1207,15 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
                             down.insert(name);
                             rep.unavailable.push((name.to_owned(), format!("not signed in: {why}")));
                         }
-                        _ => {}
+                        o => {
+                            let n = streak.entry(name).or_default();
+                            *n += 1;
+                            if *n >= aiq_store::FAILING_TASKS {
+                                down.insert(name);
+                                let why = format!("failed {n} tasks in a row ({}), stopped for this run", o.label().0);
+                                rep.unavailable.push((name.to_owned(), why));
+                            }
+                        }
                     }
                 }
             }
@@ -3083,6 +3111,67 @@ mod tests {
         .unwrap();
         assert_eq!((rep.judged, c2.calls()), (1, 2));
         assert!(e.store.current_judgments().unwrap().contains_key(&id));
+    }
+
+    fn run_at(e: &Env, claude: &dyn Provider, at: i64) -> Report {
+        run(&Run {
+            store: &e.store,
+            paths: &e.paths,
+            homes: &e.homes,
+            claude,
+            copilot: &Fake::ok(2),
+            copilot_second: None,
+            now: Now { utc_ms: at, offset_min: 0 },
+            max: None,
+            only: Some(CLAUDE),
+            task: None,
+        })
+        .unwrap()
+    }
+
+    /// Review T (2026-12-02, tip loss upstream): a tool at its usage limit, or down, was called for every waiting task,
+    /// three rounds, then AIQ gave up on all of them and Home said "Nothing to do" (measured with stand-in tools: 30
+    /// calls, 0 analyses). Now a tool that fails `FAILING_TASKS` tasks in a row is stopped for the run, the rest of
+    /// the queue keeps its tries, Home sees it as down ("failing"), and later runs try one task at most hourly.
+    #[test]
+    fn a_tool_failing_task_after_task_is_stopped_without_spending_the_queues_tries() {
+        let mut e = env();
+        for i in 0..4 {
+            let at = NOW - (90 - i * 10) * MIN;
+            prompt(&mut e.store, &format!("s{i}"), "claude-code", &format!("ss{i}"), at, "fix the cache eviction bug");
+        }
+        let limit = Fake::failing(Outcome::Error("usage limit reached".into()));
+        let rep = run_at(&e, &limit, NOW);
+        assert_eq!(rep.failed, aiq_store::FAILING_TASKS as u32, "{rep:?}");
+        let tried: BTreeSet<String> = e.store.judge_calls_since(0).unwrap().into_iter().map(|c| c.task_id).collect();
+        assert_eq!(tried.len(), aiq_store::FAILING_TASKS, "the other tasks were never called");
+        assert_eq!(rep.waiting, 6 - aiq_store::FAILING_TASKS as u32, "they wait for the tool, tries untouched");
+        assert!(
+            rep.unavailable.iter().any(|(n, why)| n == CLAUDE && why.contains("in a row")),
+            "{:?}",
+            rep.unavailable
+        );
+        let down = e.store.tools_down().unwrap();
+        assert_eq!(
+            down.iter().map(|(p, w, _)| (p.as_str(), w.as_str())).collect::<Vec<_>>(),
+            vec![(CLAUDE, "failing")]
+        );
+        // Calls are stamped with the wall clock, so later runs are timed from it.
+        let wall = now_ms();
+        // Within the hour: no call at all.
+        let again = Fake::failing(Outcome::Error("usage limit reached".into()));
+        run_at(&e, &again, wall + 30 * MIN);
+        assert_eq!(again.calls(), 0);
+        // After an hour, still failing: one task's try, then stopped again.
+        let probe = Fake::failing(Outcome::Timeout);
+        run_at(&e, &probe, wall + 61 * MIN);
+        let per_task = limit.calls() / aiq_store::FAILING_TASKS;
+        assert_eq!(probe.calls(), per_task, "one task");
+        // The tool works again: the probe succeeds and the queue is analyzed; the tool is no longer down.
+        let ok = Fake::ok(2);
+        let rep = run_at(&e, &ok, now_ms() + 2 * 61 * MIN);
+        assert!(rep.judged >= 6 - aiq_store::FAILING_TASKS as u32, "{rep:?}");
+        assert!(e.store.tools_down().unwrap().is_empty());
     }
 
     #[test]
