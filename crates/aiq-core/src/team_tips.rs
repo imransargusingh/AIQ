@@ -412,7 +412,7 @@ link = "https://example.com/guide"
         assert_eq!(source(&paths), Source::None);
     }
 
-    /// The team's repo, downloaded with git (a local repo stands in for msft.ghe.com): no clone or step by the
+    /// The team's repo, downloaded with git (a local repo stands in for the team's git host): no clone or step by the
     /// person, updates on the next search, an unreachable repo keeps the last good copy.
     #[test]
     fn downloads_the_teams_file_keeps_it_current_and_keeps_it_when_offline() {

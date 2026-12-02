@@ -1806,6 +1806,45 @@ summary: >-
   held-down ones in the 60-day window (measured with the real queue on a laptop copy: 22 tasks). Test:
   `only_judgments_held_down_by_a_split_check_are_read_again`.
 
+### DC-099 — A private name written where the public can read it
+- **Signature:** 2026-12-01, the whole-product review. The team tips repo's address is private: by option B
+  (2026-11-08) it ships inside the program and is never written in this repo. A search of the tracked files found
+  its host name twice, in a logged prompt in the audit log and in a test comment in `team_tips.rs`. Both came from
+  the change that built option B. That change's pull request description names the host and the repo too.
+- **Why it survives:** the rule was prose only (a comment, `docs/team-tips/README.md`, project memory), and nothing
+  ran it. A repo check cannot name what the repo must not hold, so no grep rule was written. The session that knew
+  the address wrote the audit entry, the comment and the description, and an audit entry stores its prompt word
+  for word (AL4: redact before logging).
+- **Sweep (measured 2026-12-02, counts only, no name printed):** tracked files: 2 lines, the host only; the owner
+  and repo names are in none. Git history over every branch, tag and pull request head (1,025 commits): one change
+  brought the host in, as a squash and its branch commit; it is still in the same two files at 45 of 74 tags, 84 of
+  241 branches and 116 of 325 pull request heads. No commit message, tag message or ref name holds a part. Issue
+  and pull request text and comments (326 and 13): one description. Release notes: none. Release zips: `aiq.exe`
+  holds the address by design (option B): present in the first release after the change and in the latest, absent
+  in the one before.
+- **Control (CI):** `.github/workflows/private-names.yml` runs `.github/scripts/private_names.py` on every pull
+  request and every push to main, with no path filter. It reads the address from the secret the release uses, so
+  the repo still holds no private name. It fails when any part (host, owner, repo, in any letter case) is in a
+  tracked file's content or path, in the pull request's title or description, in the message of a commit the pull
+  request adds, or in a pushed commit message. A name in a pull request's commit message is caught there, before a
+  merge takes it into main's history; for that the job checks out the whole history, and a run that cannot read
+  the pull request's commits fails. It prints a path and a line number, never the text it found. A run that should
+  have the address and does not fails; a pull request from a fork cannot read the secret and is not checked.
+- **Control (tests):** `.github/scripts/test_private_names.py` runs in the same workflow before the check: a name
+  planted in a logged prompt, a comment, a UTF-16 file, a path, a pull request description, a commit message of
+  the pull request and a pushed commit message each fail, and no output holds the planted name. Red before the
+  fix: on main the check found both lines.
+- **Instances:** the test comment now says "the team's git host". In the logged prompt the name is now
+  `[REDACTED:internal-host]`: an agent's edit of a past audit entry was stopped, the owner approved it on
+  2026-12-02, and a new audit entry records the edit (AL4, AL6). The description of the pull request that brought
+  the name in was edited the same day; its old text stays in that pull request's edit history until the owner
+  deletes the revision there.
+- **Not covered:** a branch that has no pull request yet (nothing runs until one opens); Actions logs; a fork. Old
+  commits, tags and release files are unchanged: rewriting history is the owner's decision.
+- **Rule:** a rule about a name that must never be written needs a check that reads the secret itself. An agent
+  that knows a private name writes "the team's git host", never the name: in code, logs, commit messages and pull
+  request text.
+
 ### DC-100 — A generated doc whose hand-written rule prose is not tied to the rules it restates
 - **Signature:** 2026-12-01 whole-product review of 0.1.73. `docs/rungs-and-habits.md` is generated, and its CI
   check (#324) went green while two of its sentences were false: #325 changed the F6 rule (a split counts as
@@ -1836,7 +1875,28 @@ summary: >-
 - **Rule:** a generated doc's hand-written prose is tied by a fingerprint to the code it restates, and a spec or
   privacy statement about behaviour is re-checked in the same PR that changes the behaviour.
 
-### DC-101 — A delete that clears one copy of data AIQ keeps in several places
+### DC-101 — A release tested only against itself, never from what people already have
+- **Signature:** 2026-12-01 whole-product review, finding U. Every release step installed the new build over itself
+  under a made-up higher number (`v99.0.0`), on a store that held a handful of test rows. No step started from the
+  release people actually run, with a store that had real rows in it. A store-format change, or a core that cannot
+  start on real data, would first be seen on people's computers, and updates install by themselves.
+- **Why it survives:** the self-update tests prove the update *machinery* (checksum, waiting, swap, put back) and pass
+  every time, so the gap looks covered. The design gate G4 ("upgrade from the previous release keeps the store")
+  stayed "Not run" in `docs/design/private-alpha.md` since the alpha started.
+- **Sweep:** release.yml steps (all over-itself or stand-in zips); `packaging/windows/tests/*` (network stand-ins);
+  `aiq-store` tests migrate stores built by this build's own earlier migrations (`Store::open_with(.., &MIGRATIONS[..n])`
+  in tests/store.rs and tests/sync.rs), never a store a released build wrote. Not covered still: going back across a store-format change (finding U, a separate fix).
+- **Control (CI gate):** the release workflow's `upgrade-from-published` job
+  (`packaging/windows/tests/upgrade-from-published.ps1`): installs the newest published release older than the build
+  with its own install.ps1, seeds the store through that release's `aiq import`, hooks and settings, updates with that
+  release's `upgrade.ps1 -Check -Apply` from a stand-in feed offering this build, then fails unless the updated core
+  runs and answers, the store's format number equals this build's migration count, no table lost rows, the seeded
+  prompt text is still there and a new prompt is stored. `draft-release` needs it, so no draft without it. It also
+  runs on any PR that touches `crates/aiq-store/**`.
+- **Rule:** a release test starts from what people have (the last published build and a store it wrote), not from
+  the build under test.
+
+### DC-102 — A delete that clears one copy of data AIQ keeps in several places
 - **Signature:** 2026-12-01 whole-product review of 0.1.73, finding D. "Delete everything" removed the store and left
   `sync/` (Imran's laptop: 2,330 change files, 47.4 MB, every synced prompt as plain JSON); the next store found
   another computer's folder there, joined sync by itself and loaded everything back. "Delete this prompt" cleared

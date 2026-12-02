@@ -61,7 +61,7 @@ Imran ruled out running a relay server. So slice 1 moves files over the Remote D
   copy.
 - **Deletes follow.** "Delete a prompt" and "forget imported history" write `sync_delete`; the other computer
   repeats them. `aiq forget --all` is this computer only (it says so).
-- **A delete stands (DC-101).** "Delete a prompt" and the same delete arriving run one function
+- **A delete stands (DC-102).** "Delete a prompt" and the same delete arriving run one function
   (`aiq_store::forget`): the `content` row, the text of imported prompts of the same session within 30 s
   (`twins::TWIN_MS`, by time, as the words are gone), and the model's sentences (`evidence`, `gap`, `blockers`) of
   every analysis that read either. `sync_delete` stays a standing fact: a row arriving later (a third computer that
@@ -70,7 +70,7 @@ Imran ruled out running a relay server. So slice 1 moves files over the Remote D
   size check never copies an uncleared file over a cleared one; it checks every file when a delete is new and only
   newer files after that. The core sweeps the standing deletes once at start, which clears what deletes made
   before this change left behind.
-- **Delete everything leaves sync (DC-101).** `forget --all` also removes `sync/` and, on a computer that synced,
+- **Delete everything leaves sync (DC-102).** `forget --all` also removes `sync/` and, on a computer that synced,
   writes `sync-left.json` (its old id) and a status that says sync is off. The new store starts with sync off,
   removes what was copied in meanwhile, and never keeps or applies files under the old id. Other computers write
   nothing into a home whose status says sync is off.

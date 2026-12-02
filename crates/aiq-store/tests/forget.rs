@@ -1,4 +1,4 @@
-//! "Delete this prompt" clears the words everywhere AIQ keeps them, and the delete stays standing (DC-101, review
+//! "Delete this prompt" clears the words everywhere AIQ keeps them, and the delete stays standing (DC-102, review
 //! finding D): the imported copy of the same session, the analysis's sentences, a synced or re-imported copy that
 //! arrives later, and the change files on disk.
 use aiq_store::forget::REMOVED;

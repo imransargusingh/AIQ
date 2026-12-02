@@ -85,7 +85,7 @@ pub fn forget_item(paths: &Paths, event_id: &str, timeout: Duration) -> Result<(
             let mut store = aiq_store::Store::open(&db).map_err(|e| ControlError::Io(e.to_string()))?;
             match store.forget_content(event_id) {
                 Ok(true) => {
-                    // And out of the change files sync keeps on disk (DC-101).
+                    // And out of the change files sync keeps on disk (DC-102).
                     crate::sync::scrub(&store, paths);
                     Ok(())
                 }

@@ -316,7 +316,7 @@ impl Store {
         }
         let tx = self.conn.transaction().map_err(err(codes::SYNC_APPLY))?;
         // Deletes the person made anywhere stay standing: a forgotten prompt's copy arriving after its delete (from a
-        // computer that had not heard of it yet, DC-101) is cleared before it is stored.
+        // computer that had not heard of it yet, DC-102) is cleared before it is stored.
         let mut forgotten =
             super::forget::Forgotten::load(&tx).map_err(|e| StoreError { code: codes::SYNC_APPLY, ..e })?;
         let mut rows = 0u64;
@@ -425,7 +425,7 @@ impl Store {
 /// Repeat a delete made on another computer. Same effect as the person's own delete here.
 fn apply_delete(tx: &rusqlite::Transaction<'_>, what: &str, key: &str) -> Result<()> {
     match what {
-        // The same forget path as the person's own delete here (DC-101).
+        // The same forget path as the person's own delete here (DC-102).
         "content" => {
             super::forget::forget_text_in(tx, key).map_err(|e| StoreError { code: codes::SYNC_APPLY, ..e })?;
         }

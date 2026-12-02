@@ -349,7 +349,7 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
     let mine = local.join(&me);
     let mut setting = store.setting(SETTING_SYNC).ok().flatten().unwrap_or_default();
     let left = read_left(paths);
-    // "Delete everything" ran on a computer that synced (DC-101): the new store starts with sync off rather than
+    // "Delete everything" ran on a computer that synced (DC-102): the new store starts with sync off rather than
     // joining by itself and loading everything back, and what another computer copied here meanwhile goes.
     if let Some(left) = &left {
         if setting.is_empty() && store.set_setting(SETTING_SYNC, "off", now_ms).is_ok() {
@@ -586,7 +586,7 @@ pub fn run(paths: Paths) {
     let mut last_setting: Option<String> = None;
     let mut last_pass: Option<std::time::Instant> = None;
     // Once per start: the standing deletes reach what an earlier AIQ, or a copy that arrived after its delete, left
-    // in the store (DC-101). Each later delete clears everything as it happens.
+    // in the store (DC-102). Each later delete clears everything as it happens.
     if !*GATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
         && paths.db().exists()
         && let Ok(mut store) = Store::open(&paths.db())
@@ -667,7 +667,7 @@ fn remove_file(p: &Path) -> std::io::Result<()> {
     }
 }
 
-/// Part of "Delete everything" (DC-101), after the store is gone: remove the sync folder, whose change files hold
+/// Part of "Delete everything" (DC-102), after the store is gone: remove the sync folder, whose change files hold
 /// every synced prompt as plain JSON, this computer's and its other computers'. A computer that synced also leaves:
 /// its old identity is noted in `LEFT_FILE`, so its files passed back here are never loaded again, and its status
 /// says sync is off, so the other computers stop writing here (they keep their own copy, as the privacy page says).
@@ -713,7 +713,7 @@ pub struct Scrubbed {
 /// Files a writer may still be finishing are checked again for this long after a check.
 const SCRUB_SLACK_MS: i64 = 10 * 60 * 1000;
 
-/// Blank what the standing deletes clear in every change file under this computer's sync folder (DC-101): this
+/// Blank what the standing deletes clear in every change file under this computer's sync folder (DC-102): this
 /// computer's own files and the copies of other computers' files it holds. Each line keeps its length in bytes
 /// (`Forgotten::redact_line`), so sync never copies an uncleared file over a cleared one. Checks every file when a
 /// delete is new, else only files written since the last check; costs nothing when the person never deleted a prompt.
