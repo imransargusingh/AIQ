@@ -125,7 +125,8 @@ pub struct TaskAnalysis {
     /// Failed tries so far, and when the newest one started.
     pub tries: u32,
     pub last_try_ms: Option<i64>,
-    /// The tool's own words on the newest failed try, from judge.log. None when not recorded.
+    /// What went wrong on the newest failed try, in AIQ's words (from judge.log's cause word, never the tool's
+    /// words, DC-110). None when not recorded.
     pub reply: Option<String>,
     /// queued: tasks waiting now that AIQ analyzes first (newer ones).
     pub ahead: u32,
@@ -137,7 +138,7 @@ pub struct TaskAnalysis {
 pub const TRIES: u32 = (crate::GIVE_UP / 2) as u32;
 
 /// The task's state from the window's tasks, the last week's calls (as the judge's queue reads them) and Home's
-/// analysis card. `reply` is the tool's words on the newest failed try.
+/// analysis card. `reply` says in AIQ's words what went wrong on the newest failed try.
 pub fn task_analysis(
     t: &TaskRow,
     tasks: &[TaskRow],
@@ -198,16 +199,33 @@ pub fn task_analysis(
     a
 }
 
-/// The tool's words on a task's newest failed try: the last element of judge.log's
-/// `failed <task> <tool> ["<outcome> <words>", ...]` line, without the outcome word. None when not logged.
+/// What went wrong on a task's newest failed try, in AIQ's words: read from the last element of judge.log's
+/// `failed <task> <tool> ["<outcome> <cause>", ...]` line. The log holds a cause word, never the tool's words
+/// (DC-110); a line from before that change is read through the same word list, so its text never shows. None
+/// when nothing is logged or the cause has no name.
 pub fn judge_log_reply(log: &str, task_id: &str) -> Option<String> {
     let prefix = format!("failed {task_id} ");
     let line = log.lines().rev().find(|l| l.starts_with(&prefix))?;
     let list = &line[line.find('[')?..];
     let items: Vec<String> = serde_json::from_str(list).ok()?;
     let last = items.last()?.trim();
-    let words = last.split_once(' ').map_or("", |(_, w)| w).trim();
-    (!words.is_empty()).then(|| words.to_owned())
+    let (outcome, words) = last.split_once(' ').unwrap_or((last, ""));
+    let why = match (outcome, aiq_contracts::judge::why_code(words)) {
+        ("timeout", _) => "It didn't answer in time.",
+        (_, "not_sealed") => "It loaded a tool or server AIQ doesn't allow, so AIQ set the answer aside.",
+        (_, "model_unavailable") => "The model AIQ asked for isn't available to this account.",
+        (_, "rate_limited") => "It asked AIQ to slow down (too many requests).",
+        (_, "quota") => "This account's allowance of requests is used up for now.",
+        (_, "signed_out") => "It isn't signed in.",
+        (_, "network") => "It couldn't reach the network.",
+        (_, "bad_option") => "It didn't accept AIQ's options. An update to AIQ or the tool may fix this.",
+        (_, "local_folder") => "AIQ couldn't prepare its work folder on this computer.",
+        (_, "no_answer") => "It finished without an answer.",
+        (_, "not_json" | "shape" | "answer_check") => "Its answer wasn't in the shape AIQ needs.",
+        (_, "other") => "It stopped with an error AIQ has no name for yet.",
+        _ => return None,
+    };
+    Some(why.to_owned())
 }
 
 /// None when the task is not in the current window (or the store can't be read).
