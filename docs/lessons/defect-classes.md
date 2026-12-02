@@ -1938,6 +1938,63 @@ summary: >-
   commit (red on the old workflows); rust.yml now runs on any workflow change.
 - **Rule:** a workflow takes an action by commit, tag as a comment; an update is a reviewed one-line change.
 
+### DC-120 — A copy check that matches words, not the moment, drops a message typed twice
+- **Signature:** review K (2026-12-01, 0.1.73). A Copilot message typed into a running turn (`steering`, read from
+  Copilot's log because no hook fires for it) was skipped when its words matched any stored prompt of the session,
+  for example "try again". Measured: 3 stored of 4 typed.
+- **Why it survives:** the check guarded a copy the hook might also send, and every test used distinct words.
+- **Sweep:** `prompt_text_seen` was the only text-equality match in the store; the import path dedupes by id. The
+  counting line after the ingest used the same text check and is now `has_event` on the message's own id.
+- **Control (build):** `Store::prompt_text_near` matches the hook's copy by text **and** time (10 s,
+  `HOOK_COPY_WINDOW_MS`, with an `assume:` on the window).
+- **Control (test):** `a_steering_message_that_repeats_an_earlier_prompt_is_still_stored` (red: 2 of 4 stored).
+- **Rule:** a copy is the same event at the same moment. Never dedupe a person's words by text alone.
+
+### DC-121 — A size cap applied before parsing turns "cut the prompt" into "lose the prompt"
+- **Signature:** review K. The hook read 256 KiB of the payload, so a paste past it left cut JSON that did not
+  parse: `AIQ-HOOK-PARSE`, nothing sent, nothing spooled (measured: a 315,967-byte payload). AIQ keeps 64 KiB of a
+  prompt, so a cut copy was the intent.
+- **Why it survives:** the cap protected the hook's time; the random-bytes test only checked exit 0 and no output,
+  and no test sent a valid payload over the cap.
+- **Sweep:** the status-line reader caps at 64 KiB, but its payload holds no prompt (a cut one shows no line; nothing
+  is stored). The core's log readers already store "not recorded: too_large" instead of guessing.
+- **Control (build):** the hook reads up to 16 MiB (`MAX_STDIN`), parses, then cuts the prompt (first to 4x the kept
+  size before secret removal, then to 64 KiB). Past 16 MiB it counts `AIQ-HOOK-TOO-LARGE`, so the residual is never
+  silent. Measured with a debug build: 315 KB 22 ms, 4 MB 36 ms, 16 MB 110 ms.
+- **Control (tests):** `e2e_a_very_large_paste_is_kept_cut_not_lost` (red: no prompt stored),
+  `a_huge_prompt_is_cut_to_the_kept_size_and_marked`; the random-bytes test now writes 17 MiB, so the drain past the
+  bound stays covered (DC-002).
+- **Rule:** bound the input you parse generously and cut the field you keep; never cut structured input to the size
+  of one of its fields.
+
+### DC-122 — A drain that removes each item as it reads drops the ones it took when a later one fails
+- **Signature:** review K. `take_frames` read and removed spool files one by one and returned an error at the first
+  file it could not read; the core logged a warning and the frames already taken were gone (measured: two prompts).
+  A scanner holding a file on Windows is the likely cause.
+- **Why it survives:** spool tests used readable files only.
+- **Sweep:** the legacy single-file `spool::take` has the same shape, but only hooks before #222 (2026-11-09) write
+  that file. The team-tips, export and judge caches remove derived files, not the only copy of a prompt.
+- **Control (build):** `take_frames` reads without removing and counts an unreadable file (`AIQ-SPOOL-UNREADABLE`);
+  `drain_spool` removes the files only after their frames are ingested. A file that cannot be removed is read again
+  next time and dropped as a copy (DC-123).
+- **Control (tests):** `one_unreadable_spool_file_loses_no_prompt` (red: 0 of 4 stored),
+  `one_unreadable_frame_file_loses_no_frame`.
+- **Rule:** remove the only copy of an item after the item is safe, and let one bad item fail alone.
+
+### DC-123 — A copy check that only looks at what was stored lets a left-out event in on its second try
+- **Signature:** review K. When the hook's send runs late, the event also waits in the spool (DC-059). The core
+  dropped a copy only if it was stored or held, so a copy of an event it had **left out** was decided again as new.
+  Measured: a scheduled Claude Code turn (the first copy took its transcript record, so past the 10 s wait the copy
+  counted as typed) and a held first prompt (the copy looked like the person's second prompt and rescued it).
+- **Why it survives:** DC-059's control covered stored and held events; left-out ones leave no row by design.
+- **Sweep:** every outcome of `ingest_inner` (stored, any skip, the per-turn rule's decision for a held prompt).
+  Held events (`rc-pending`) are not decided yet and are re-ingested by id, so they are not remembered until decided.
+  Not covered: a copy that arrives after a core restart (the memory is in process; copies arrive within seconds).
+- **Control (build):** `Service::decided`, the newest 4,096 decided event ids, checked before any rule.
+- **Control (tests):** `a_second_copy_of_a_scheduled_turn_is_not_stored`,
+  `a_second_copy_of_a_held_first_prompt_does_not_rescue_it` (both red before).
+- **Rule:** at-least-once delivery needs a memory of every decision, not only of the rows a decision wrote.
+
 ### DC-130 — A delete that clears one copy of data AIQ keeps in several places
 - **Signature:** 2026-12-01 whole-product review of 0.1.73, finding D. "Delete everything" removed the store and left
   `sync/` (Imran's laptop: 2,330 change files, 47.4 MB, every synced prompt as plain JSON); the next store found
