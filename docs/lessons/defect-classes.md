@@ -1835,3 +1835,32 @@ summary: >-
   rule message; renaming `delegated` fails with "not found"; a test-only line appended to `coach.rs` stays green.
 - **Rule:** a generated doc's hand-written prose is tied by a fingerprint to the code it restates, and a spec or
   privacy statement about behaviour is re-checked in the same PR that changes the behaviour.
+
+### DC-101 — A delete that clears one copy of data AIQ keeps in several places
+- **Signature:** 2026-12-01 whole-product review of 0.1.73, finding D. "Delete everything" removed the store and left
+  `sync/` (Imran's laptop: 2,330 change files, 47.4 MB, every synced prompt as plain JSON); the next store found
+  another computer's folder there, joined sync by itself and loaded everything back. "Delete this prompt" cleared
+  one `content` row and left the words in the imported copy of the same session (the usual case: 51 of 67 live
+  prompts had one, twins.rs), in the analysis's sentences, and in the change files on every computer. A third
+  computer that applied the delete before the prompt row kept the text for good.
+- **Why it survives:** each delete was written when its data lived in one place (#23, schema v1). Import (v4),
+  analyses (v5) and sync (v12) each added a copy and none reopened the deletes. The tests of each delete used a
+  store with no imported copy, no analysis and no sync folder, and a delete was an event applied once, not a fact.
+- **Sweep:** `forget_content` and the sync `apply_delete` now run one function (`aiq_store::forget`); `forget
+  --all` (`server::forget_files`, also the core-down path) now removes `sync/`. Checked and left: `forget_imported`
+  clears every imported table and travels already; `event` rows keep no text; `judge_call`, `kind_label`,
+  `type_guess`, `signal` and `turn_action` hold no prompt text; `aiq export` reads the store and so follows it. Not
+  swept: the core's in-memory detector on a computer that receives a delete keeps the text until the next restart
+  (the local delete rebuilds it); text a provider kept from an analysis call is outside AIQ.
+- **Control (build):** the delete is a standing fact. `sync_apply`, `put_import_session` and the change-file sweep
+  (`sync::scrub`) pass every row through `Forgotten::redact`, so a copy that arrives after its delete is cleared
+  before it is stored. The core sweeps the standing deletes once at start. "Delete everything" writes
+  `sync-left.json`; the next store starts with sync off and never keeps the old identity's files; other computers
+  write nothing into a home whose status says sync is off.
+- **Control (tests):** `crates/aiq-store/tests/forget.rs` (imported copy, analysis of either copy, re-import, two
+  and three computers with the delete first, a change file cleared at the same length that still applies, the
+  sweep); `crates/aiq-core/tests/sync.rs` `delete_everything_on_a_synced_computer_…`,
+  `delete_everything_on_a_computer_that_never_synced_…`, `deleting_a_prompt_clears_it_from_the_change_files_…`.
+  Red first, run locally: without `sync::leave` in `forget_files` both delete-everything tests fail.
+- **Rule:** a delete names every place its data is copied to (store tables, files on disk, other computers) and has
+  a test with each copy present; a feature that adds a copy reopens the deletes in the same PR.

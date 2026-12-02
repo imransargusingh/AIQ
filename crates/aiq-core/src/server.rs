@@ -323,7 +323,13 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
                 let _ = reply.send(r);
             }
             Cmd::ForgetItem { event_id, reply } => {
-                let _ = reply.send(svc.forget_item(&event_id));
+                let r = svc.forget_item(&event_id);
+                let ok = r.is_ok();
+                let _ = reply.send(r);
+                // And out of the change files sync keeps on disk (DC-101), after the reply so Home is not kept waiting.
+                if ok {
+                    crate::sync::scrub(svc.store(), paths);
+                }
             }
             Cmd::TipFeedback { card_id, tip_id, answer, surface, reply } => {
                 let _ = reply.send(svc.tip_feedback(card_id.as_deref(), tip_id.as_deref(), &answer, &surface));
@@ -524,9 +530,12 @@ fn handle(
     }
 }
 
-/// `forget --all`: delete the store and the spool. Logs hold no prompt text and are kept.
+/// `forget --all`: delete the store, the spool and the sync folder, whose change files hold every synced prompt as
+/// plain JSON (DC-101). A computer that synced also leaves sync, so the new store does not load it all back.
+/// Logs hold no prompt text and are kept.
 pub fn forget_files(paths: &Paths) -> std::io::Result<()> {
     aiq_store::delete_store_files(&paths.db())?;
+    crate::sync::leave(paths)?;
     for p in [paths.spool(), paths.spool_draining(), paths.token()] {
         match std::fs::remove_file(&p) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),

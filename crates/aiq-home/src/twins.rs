@@ -91,6 +91,13 @@ mod tests {
     }
 
     #[test]
+    fn a_deleted_prompts_imported_copy_is_found_within_the_same_window_as_here() {
+        // DC-101: the store clears a forgotten prompt's imported copy by time, within its own constant. Twins and
+        // forgetting must agree on what "the same prompt" is.
+        assert_eq!(TWIN_MS, aiq_store::forget::TWIN_MS);
+    }
+
+    #[test]
     fn twins_need_the_same_session_time_and_text() {
         let live = [
             c("vscode", "S", 1_000, Some("fix the build")),

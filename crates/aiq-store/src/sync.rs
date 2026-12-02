@@ -96,7 +96,7 @@ pub enum Applied {
     Gap { want: i64 },
 }
 
-fn sql_value(v: &Value) -> rusqlite::types::Value {
+pub(crate) fn sql_value(v: &Value) -> rusqlite::types::Value {
     use rusqlite::types::Value as V;
     match v {
         Value::Null => V::Null,
@@ -107,7 +107,7 @@ fn sql_value(v: &Value) -> rusqlite::types::Value {
     }
 }
 
-fn row_json(r: &rusqlite::Row<'_>, names: &[String]) -> rusqlite::Result<Map<String, Value>> {
+pub(crate) fn row_json(r: &rusqlite::Row<'_>, names: &[String]) -> rusqlite::Result<Map<String, Value>> {
     use rusqlite::types::ValueRef;
     let mut obj = Map::with_capacity(names.len());
     for (i, name) in names.iter().enumerate() {
@@ -315,12 +315,19 @@ impl Store {
             return Ok(Applied::Held { schema: seg.schema });
         }
         let tx = self.conn.transaction().map_err(err(codes::SYNC_APPLY))?;
+        // Deletes the person made anywhere stay standing: a forgotten prompt's copy arriving after its delete (from a
+        // computer that had not heard of it yet, DC-101) is cleared before it is stored.
+        let mut forgotten =
+            super::forget::Forgotten::load(&tx).map_err(|e| StoreError { code: codes::SYNC_APPLY, ..e })?;
         let mut rows = 0u64;
         let mut deletes = 0u64;
         for line in &seg.lines {
             if let Some(what) = line["del"].as_str() {
                 let key = line["key"].as_str().unwrap_or_default();
                 apply_delete(&tx, what, key)?;
+                if what == "content" {
+                    forgotten.note(&tx, key).map_err(|e| StoreError { code: codes::SYNC_APPLY, ..e })?;
+                }
                 tx.execute(
                     "INSERT INTO sync_delete (what, key, computer, utc_ms) VALUES (?1, ?2, ?3, ?4)",
                     params![what, key, seg.device, now_ms],
@@ -335,6 +342,19 @@ impl Store {
             };
             let Some(obj) = line["r"].as_object() else {
                 return Err(StoreError { code: codes::SYNC_APPLY, detail: format!("{t} line has no row") });
+            };
+            let cleared;
+            let obj = match forgotten.redact(t, obj) {
+                super::forget::Redact::Keep => obj,
+                super::forget::Redact::Drop => continue,
+                super::forget::Redact::Change(changes) => {
+                    let mut o = obj.clone();
+                    for (k, v) in changes {
+                        o.insert(k.to_owned(), v);
+                    }
+                    cleared = o;
+                    &cleared
+                }
             };
             let known: Vec<String> = {
                 let mut st = tx.prepare_cached(&format!("PRAGMA table_info({t})")).map_err(err(codes::SYNC_APPLY))?;
@@ -364,6 +384,14 @@ impl Store {
                 .execute(&sql, rusqlite::params_from_iter(vals))
                 .map_err(|e| StoreError { code: codes::SYNC_APPLY, detail: format!("{t}: {e}") })?;
             rows += n as u64;
+            // The prompt row of a delete that came first: its imported copies and analyses here are cleared now.
+            if *t == "event" && n > 0 {
+                let id = obj.get("event_id").and_then(Value::as_str).unwrap_or_default();
+                if forgotten.is_forgotten(id) {
+                    super::forget::forget_text_in(&tx, id).map_err(|e| StoreError { code: codes::SYNC_APPLY, ..e })?;
+                    forgotten.note(&tx, id).map_err(|e| StoreError { code: codes::SYNC_APPLY, ..e })?;
+                }
+            }
         }
         tx.execute(
             "INSERT INTO sync_applied (peer, seq, rows, utc_ms) VALUES (?1, ?2, ?3, ?4)",
@@ -397,9 +425,9 @@ impl Store {
 /// Repeat a delete made on another computer. Same effect as the person's own delete here.
 fn apply_delete(tx: &rusqlite::Transaction<'_>, what: &str, key: &str) -> Result<()> {
     match what {
+        // The same forget path as the person's own delete here (DC-101).
         "content" => {
-            tx.execute_batch("PRAGMA secure_delete = ON;").map_err(err(codes::SYNC_APPLY))?;
-            tx.execute("DELETE FROM content WHERE event_id = ?1", [key]).map_err(err(codes::SYNC_APPLY))?;
+            super::forget::forget_text_in(tx, key).map_err(|e| StoreError { code: codes::SYNC_APPLY, ..e })?;
         }
         "imported_all" => {
             super::forget_imported_in(tx).map_err(|e| StoreError { code: codes::SYNC_APPLY, ..e })?;

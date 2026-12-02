@@ -82,9 +82,13 @@ pub fn forget_item(paths: &Paths, event_id: &str, timeout: Duration) -> Result<(
             if !db.exists() {
                 return Err(ControlError::Refused("that item has no stored text to delete".into()));
             }
-            let store = aiq_store::Store::open(&db).map_err(|e| ControlError::Io(e.to_string()))?;
+            let mut store = aiq_store::Store::open(&db).map_err(|e| ControlError::Io(e.to_string()))?;
             match store.forget_content(event_id) {
-                Ok(true) => Ok(()),
+                Ok(true) => {
+                    // And out of the change files sync keeps on disk (DC-101).
+                    crate::sync::scrub(&store, paths);
+                    Ok(())
+                }
                 Ok(false) => Err(ControlError::Refused("that item has no stored text to delete".into())),
                 Err(e) => Err(ControlError::Io(e.to_string())),
             }
