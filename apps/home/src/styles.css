@@ -549,7 +549,7 @@ main:has(.secnav){scroll-padding-top:56px}
 .an-act{display:flex;gap:var(--s4);align-items:center;flex-wrap:wrap;margin:0}
 .empty.an-warn{border-style:solid;border-color:var(--warning)}
 .empty.an-bad{border-style:solid;border-color:var(--danger)}
-.an-reply{font:var(--t-mono);font-size:12px;background:var(--canvas-soft);padding:var(--s2) var(--s3);border-radius:var(--r-sm);overflow-wrap:anywhere;max-width:100%}
+.an-reply{overflow-wrap:anywhere;max-width:100%}
 .an-tries{display:flex;gap:var(--s2);align-items:center}
 .an-tries i{width:8px;height:8px;border-radius:50%;background:var(--hairline)}
 .an-tries i.warn{background:var(--warning)}

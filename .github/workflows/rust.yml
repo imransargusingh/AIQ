@@ -12,7 +12,8 @@ on:
       - "Cargo.lock"
       - "rustfmt.toml"
       - "extensions/**"
-      - ".github/workflows/rust.yml"
+      # Every workflow: crates/aiq/tests/workflows_pinned.rs checks each takes its actions by commit (DC-111).
+      - ".github/workflows/**"
   workflow_dispatch:
 
 permissions:
@@ -27,18 +28,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch; the toolchain comes from `with`
         with:
+          toolchain: stable
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked
       - name: Test (unit, store, spool replay property, end to end through the binary)
         run: cargo test --workspace --locked -- --nocapture --test-threads 4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: VS Code extension (types, unit tests, round trip with the real core)
@@ -49,7 +51,7 @@ jobs:
           npm ci
           npm test
           npm run package
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: aiq-vscode-extension
           path: extensions/vscode/aiq.vsix
@@ -59,11 +61,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch; the toolchain comes from `with`
         with:
+          toolchain: stable
           components: clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked
       - name: Test (release build, so hook timings resemble what ships)
@@ -72,7 +75,7 @@ jobs:
         run: cargo test --workspace --locked --release -- --nocapture --test-threads 4
       - name: Build aiq.exe
         run: cargo build -p aiq --release --locked
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: aiq-windows-x64
           path: target/release/aiq.exe

@@ -670,7 +670,7 @@ export interface TaskAnalysis {
   next_try_ms: number | null;
   tries: number;
   last_try_ms: number | null;
-  /** The tool's own words on the newest failed try; null when not recorded. */
+  /** What went wrong on the newest failed try, in AIQ's words; null when not recorded. */
   reply: string | null;
   /** queued: newer waiting tasks AIQ analyzes first. */
   ahead: number;
