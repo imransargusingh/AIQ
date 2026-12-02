@@ -1224,4 +1224,13 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <p>only with no copy, now reachable), <code>aiq team-tips</code> <code>source_line</code> (same). <code>git_timeout</code> now also reaches Home and reads as &quot;none&quot; there (no button applies).</p>
 <ul><li><strong>Control (test):</strong> <code>downloads_the_teams_file_keeps_it_current_and_keeps_it_when_offline</code> now ends with a</li></ul>
 <p>changed repo AIQ can&#x27;t reach: no copy, outcome <code>no_access</code>, so Settings offers Sign in.</p>
-<ul><li><strong>Rule:</strong> a state a screen offers a button for needs a test that reaches it from an empty start.</li></ul></main></body></html>
+<ul><li><strong>Rule:</strong> a state a screen offers a button for needs a test that reaches it from an empty start.</li></ul>
+<h3>DC-151 — A long first run that reports only when it ends, so the screen looks empty, not busy</h3>
+<ul><li><strong>Signature:</strong> 2026-12-02, Imran: a new Devbox (CPC-imran-J4TX3) &quot;doesn&#x27;t display much&quot; right after joining sync.</li></ul>
+<p>Measured read-only on the laptop: it joined 15:26Z with 2,362 files (46k rows) to apply. One pass applied them all and wrote <code>sync-status.json</code> only at its end, and Settings read &quot;In sync&quot; from the first file. Nothing said history was still arriving, so a sparse Home read as &quot;AIQ has little to show&quot;.</p>
+<ul><li><strong>Why it survives:</strong> every sync test used a handful of files, so a pass always finished at once.</li><li><strong>Sweep:</strong> sync first pass (fixed). Other long first runs: analysis of imported history already shows &quot;N of M</li></ul>
+<p>analyzed&quot; (first-run-analysis); history import is per session and Home shows what arrives. No other work writes its status only at the end.</p>
+<ul><li><strong>Control (tests):</strong> <code>a_computer_that_just_joined_shows_the_history_still_to_arrive_and_catches_up_pass_by_pass</code>,</li></ul>
+<p><code>a_file_that_will_not_apply_is_not_counted_as_catching_up</code>; Home e2e &quot;sync: a computer that just joined says its history is still arriving&quot;.</p>
+<ul><li><strong>Rule:</strong> work that can run longer than a refresh reports progress as it goes, and a test drives it with a budget</li></ul>
+<p>small enough to stop partway.</p></main></body></html>

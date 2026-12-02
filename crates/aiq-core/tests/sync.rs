@@ -486,3 +486,47 @@ fn deleting_a_prompt_clears_it_from_the_change_files_on_both_computers() {
     assert!(!sync_files(&lap_home).contains("merger memo"));
     assert!(!sync_files(&devbox.paths.data).contains("merger memo"));
 }
+
+#[test]
+fn a_computer_that_just_joined_shows_the_history_still_to_arrive_and_catches_up_pass_by_pass() {
+    // 2026-12-02, a new Devbox: Home looked empty while the laptop's 938 and another Devbox's 1,424 files were still to
+    // apply, and nothing said so. Each pass now applies for a while, then says how many files are done and left.
+    let mut laptop = computer();
+    let mut devbox = computer();
+    let lap_home = laptop.paths.data.clone();
+    laptop.store.set_setting(SETTING_SYNC, "on", 1).unwrap();
+    for i in 0..3 {
+        prompt(&mut laptop, &format!("lap-{i}"), "one more", 10 + i);
+        pass(&mut laptop.store, &laptop.paths, &[], 20 + i);
+    }
+    devbox.store.set_setting(SETTING_SYNC, "on", 30).unwrap();
+    let zero = std::time::Duration::ZERO;
+    let st = aiq_core::sync::pass_within(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 40, zero);
+    assert_eq!((st.peers[0].files_done, st.peers[0].files_left), (1, 2), "one file per pass at least");
+    assert!(st.catching_up());
+    assert_eq!(read_status(&devbox.paths).unwrap().peers[0].files_left, 2, "Home reads the progress");
+    let st = aiq_core::sync::pass_within(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 41, zero);
+    assert_eq!((st.peers[0].files_done, st.peers[0].files_left), (2, 1));
+    let st = pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 42);
+    assert_eq!((st.peers[0].files_done, st.peers[0].files_left), (3, 0));
+    assert!(!st.catching_up());
+    assert_eq!(events(&devbox), ["lap-0", "lap-1", "lap-2"]);
+}
+
+#[test]
+fn a_file_that_will_not_apply_is_not_counted_as_catching_up() {
+    let mut laptop = computer();
+    let mut devbox = computer();
+    let lap_home = laptop.paths.data.clone();
+    laptop.store.set_setting(SETTING_SYNC, "on", 1).unwrap();
+    prompt(&mut laptop, "lap-1", "one", 2);
+    pass(&mut laptop.store, &laptop.paths, &[], 3);
+    let lap_id = laptop.store.device_id().unwrap();
+    let file = lap_home.join("sync").join(&lap_id).join("00000001.jsonl");
+    std::fs::write(&file, std::fs::read_to_string(&file).unwrap().lines().next().unwrap()).unwrap();
+    devbox.store.set_setting(SETTING_SYNC, "on", 4).unwrap();
+    let st = pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 5);
+    assert_eq!(st.peers[0].state, "error");
+    assert_eq!(st.peers[0].files_left, 1);
+    assert!(!st.catching_up(), "an error is retried each minute, not straight away");
+}

@@ -57,6 +57,9 @@ export interface SyncPeer {
   detail: string | null;
   last_ms: number | null;
   rows: number;
+  /** Its change files applied here so far, and whole ones waiting to be applied (first sync: the whole history). */
+  files_done?: number;
+  files_left?: number;
 }
 
 /** Mirrors aiq-home `TeamTips`: one "Tool to try" per habit, from the person's team tips file. */

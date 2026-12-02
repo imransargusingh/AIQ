@@ -1993,6 +1993,47 @@ await test("analysis: a tool failing task after task says so on every page, with
   }
 });
 
+await test("analysis: a tool failing for days says how long, not a usage limit (2026-12-02, a Devbox failing 22 days)", async () => {
+  const page = await open("coaching", {
+    hash: "#home",
+    edit: (s) => {
+      s.home.analysis.state = "blocked";
+      s.home.analysis.waiting = 5;
+      s.home.analysis.blocked = { tool: "copilot-cli", why: "failing", since_ms: s.now_ms - 22 * 86400000 - 3600000 };
+    },
+  });
+  const text = await page.getByTestId("analysis-blocked").innerText();
+  assert.match(text, /5 tasks wait\. It has kept failing for 22 days\. AIQ tries one task an hour/);
+  assert.doesNotMatch(text, /usage limit/);
+  await page.context().close();
+});
+
+await test("sync: a computer that just joined says its history is still arriving, on Home and in Settings", async () => {
+  for (const theme of ["light", "dark"]) {
+    const peer = (s, id, name, done, left) => ({ id, name, version: "0.1.74", state: "ok", detail: null, last_ms: s.now_ms, rows: 10, files_done: done, files_left: left });
+    const edit = (s) => {
+      s.sync = { id: "a1", name: "NEW-DEVBOX", setting: "on", offer: null, via: "LAPTOP", pending: 0, utc_ms: s.now_ms, errors: [],
+        peers: [peer(s, "b2", "LAPTOP", 412, 526), peer(s, "c3", "DEVBOX-1", 0, 1424)] };
+    };
+    let page = await open("full", { theme, hash: "#home", edit });
+    const card = page.getByTestId("sync-catchup");
+    assert.match(await card.innerText(), /Bringing in your work from LAPTOP and DEVBOX-1[\s\S]*412 of 2,362 files[\s\S]*Nothing to do/);
+    assert.equal(await card.getByRole("progressbar").getAttribute("aria-label"), "412 of 2,362 files");
+    assert.deepEqual(await axe(page), [], theme);
+    await page.context().close();
+    page = await open("full", { theme, hash: "#settings", edit });
+    assert.match(await page.locator("main").innerText(), /Bringing in its work · 412 of 938 files/);
+    await page.context().close();
+  }
+  // Once every file is in, the card goes and the computer reads "In sync".
+  const page = await open("full", { hash: "#home", edit: (s) => {
+    s.sync = { id: "a1", name: "NEW-DEVBOX", setting: "on", offer: null, via: null, pending: 0, utc_ms: s.now_ms, errors: [],
+      peers: [{ id: "b2", name: "LAPTOP", version: "0.1.74", state: "ok", detail: null, last_ms: s.now_ms, rows: 10, files_done: 938, files_left: 0 }] };
+  } });
+  assert.equal(await page.getByTestId("sync-catchup").count(), 0);
+  await page.context().close();
+});
+
 await test("Tasks opens on kinds of task: rung today, could be, a week, the 30-day move; a row opens the kind (item 4)", async () => {
   const page = await open("progress", { hash: "#tasks" });
   assert.equal(await page.getByRole("button", { name: "Kinds", exact: true }).getAttribute("aria-pressed"), "true", "Kinds is the default");
