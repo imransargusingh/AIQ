@@ -109,7 +109,7 @@ impl Taken {
 
 /// Read every whole frame in `dir`, oldest first, without removing it. A file that cannot be read (a scanner holding
 /// it on Windows) is counted and left for the next drain; it never stops the others. The old drain removed each file
-/// as it read it and gave up at the first error, so the frames it had already taken were dropped (review K, DC-102).
+/// as it read it and gave up at the first error, so the frames it had already taken were dropped (review K, DC-122).
 /// A temporary file is a frame still being written and is left for the next drain, unless it is stale.
 pub fn take_frames(dir: &Path) -> io::Result<Taken> {
     let mut t = Taken::default();
@@ -294,7 +294,7 @@ mod tests {
         assert!(dir.join("ab.jsonl").exists());
     }
 
-    /// DC-102: one frame file that cannot be read loses nothing. The drain read and removed frames one by one and gave
+    /// DC-122: one frame file that cannot be read loses nothing. The drain read and removed frames one by one and gave
     /// up at the first error, dropping the frames it had already taken (measured: two prompts gone).
     #[test]
     fn one_unreadable_frame_file_loses_no_frame() {

@@ -1806,7 +1806,7 @@ summary: >-
   held-down ones in the 60-day window (measured with the real queue on a laptop copy: 22 tasks). Test:
   `only_judgments_held_down_by_a_split_check_are_read_again`.
 
-### DC-100 — A copy check that matches words, not the moment, drops a message typed twice
+### DC-120 — A copy check that matches words, not the moment, drops a message typed twice
 - **Signature:** review K (2026-12-01, 0.1.73). A Copilot message typed into a running turn (`steering`, read from
   Copilot's log because no hook fires for it) was skipped when its words matched any stored prompt of the session,
   for example "try again". Measured: 3 stored of 4 typed.
@@ -1818,7 +1818,7 @@ summary: >-
 - **Control (test):** `a_steering_message_that_repeats_an_earlier_prompt_is_still_stored` (red: 2 of 4 stored).
 - **Rule:** a copy is the same event at the same moment. Never dedupe a person's words by text alone.
 
-### DC-101 — A size cap applied before parsing turns "cut the prompt" into "lose the prompt"
+### DC-121 — A size cap applied before parsing turns "cut the prompt" into "lose the prompt"
 - **Signature:** review K. The hook read 256 KiB of the payload, so a paste past it left cut JSON that did not
   parse: `AIQ-HOOK-PARSE`, nothing sent, nothing spooled (measured: a 315,967-byte payload). AIQ keeps 64 KiB of a
   prompt, so a cut copy was the intent.
@@ -1835,7 +1835,7 @@ summary: >-
 - **Rule:** bound the input you parse generously and cut the field you keep; never cut structured input to the size
   of one of its fields.
 
-### DC-102 — A drain that removes each item as it reads drops the ones it took when a later one fails
+### DC-122 — A drain that removes each item as it reads drops the ones it took when a later one fails
 - **Signature:** review K. `take_frames` read and removed spool files one by one and returned an error at the first
   file it could not read; the core logged a warning and the frames already taken were gone (measured: two prompts).
   A scanner holding a file on Windows is the likely cause.
@@ -1844,12 +1844,12 @@ summary: >-
   that file. The team-tips, export and judge caches remove derived files, not the only copy of a prompt.
 - **Control (build):** `take_frames` reads without removing and counts an unreadable file (`AIQ-SPOOL-UNREADABLE`);
   `drain_spool` removes the files only after their frames are ingested. A file that cannot be removed is read again
-  next time and dropped as a copy (DC-103).
+  next time and dropped as a copy (DC-123).
 - **Control (tests):** `one_unreadable_spool_file_loses_no_prompt` (red: 0 of 4 stored),
   `one_unreadable_frame_file_loses_no_frame`.
 - **Rule:** remove the only copy of an item after the item is safe, and let one bad item fail alone.
 
-### DC-103 — A copy check that only looks at what was stored lets a left-out event in on its second try
+### DC-123 — A copy check that only looks at what was stored lets a left-out event in on its second try
 - **Signature:** review K. When the hook's send runs late, the event also waits in the spool (DC-059). The core
   dropped a copy only if it was stored or held, so a copy of an event it had **left out** was decided again as new.
   Measured: a scheduled Claude Code turn (the first copy took its transcript record, so past the 10 s wait the copy

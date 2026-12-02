@@ -361,7 +361,7 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
 
 pub fn drain_spool<C: aiq_domain::clock::Clock>(paths: &Paths, svc: &mut Service<C>, counters: &Counters) {
     // Frames an older hook appended to the single file, then the frame files (DC-048). Frame files are removed only
-    // after their frames are ingested (DC-102), so a drain that stops part way loses nothing.
+    // after their frames are ingested (DC-122), so a drain that stops part way loses nothing.
     let mut lines = Vec::new();
     match spool::take(&paths.spool(), &paths.spool_draining()) {
         Ok(l) => lines.extend(l),

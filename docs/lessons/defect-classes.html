@@ -1086,7 +1086,7 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <p>forecast the queue with the real <code>queue</code> on a store copy, not with one rule&#x27;s own predicate.</p>
 <ul><li><strong>Recurrence note (r5, 2026-12-01):</strong> the same signature had a second cause in DC-097&#x27;s own control: runs that</li></ul>
 <p>disagree on F6 still counted as &quot;couldn&#x27;t tell&quot;. After the j10 re-analysis the two Copilot runs (Sol, then Luna) split on F6 for 80 of 243 tasks, the two Claude runs for 2 of 63. Imran: &quot;assume the user checked - unless there is clear evidence to the contrary&quot;. r5 <code>checked</code> fails only on a confident no; <code>split_check_may_change</code> re-reads the held-down ones in the 60-day window (measured with the real queue on a laptop copy: 22 tasks). Test: <code>only_judgments_held_down_by_a_split_check_are_read_again</code>.</p>
-<h3>DC-100 — A copy check that matches words, not the moment, drops a message typed twice</h3>
+<h3>DC-120 — A copy check that matches words, not the moment, drops a message typed twice</h3>
 <ul><li><strong>Signature:</strong> review K (2026-12-01, 0.1.73). A Copilot message typed into a running turn (<code>steering</code>, read from</li></ul>
 <p>Copilot&#x27;s log because no hook fires for it) was skipped when its words matched any stored prompt of the session, for example &quot;try again&quot;. Measured: 3 stored of 4 typed.</p>
 <ul><li><strong>Why it survives:</strong> the check guarded a copy the hook might also send, and every test used distinct words.</li><li><strong>Sweep:</strong> <code>prompt_text_seen</code> was the only text-equality match in the store; the import path dedupes by id. The</li></ul>
@@ -1094,7 +1094,7 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <ul><li><strong>Control (build):</strong> <code>Store::prompt_text_near</code> matches the hook&#x27;s copy by text <strong>and</strong> time (10 s,</li></ul>
 <p><code>HOOK_COPY_WINDOW_MS</code>, with an <code>assume:</code> on the window).</p>
 <ul><li><strong>Control (test):</strong> <code>a_steering_message_that_repeats_an_earlier_prompt_is_still_stored</code> (red: 2 of 4 stored).</li><li><strong>Rule:</strong> a copy is the same event at the same moment. Never dedupe a person&#x27;s words by text alone.</li></ul>
-<h3>DC-101 — A size cap applied before parsing turns &quot;cut the prompt&quot; into &quot;lose the prompt&quot;</h3>
+<h3>DC-121 — A size cap applied before parsing turns &quot;cut the prompt&quot; into &quot;lose the prompt&quot;</h3>
 <ul><li><strong>Signature:</strong> review K. The hook read 256 KiB of the payload, so a paste past it left cut JSON that did not</li></ul>
 <p>parse: <code>AIQ-HOOK-PARSE</code>, nothing sent, nothing spooled (measured: a 315,967-byte payload). AIQ keeps 64 KiB of a prompt, so a cut copy was the intent.</p>
 <ul><li><strong>Why it survives:</strong> the cap protected the hook&#x27;s time; the random-bytes test only checked exit 0 and no output,</li></ul>
@@ -1107,17 +1107,17 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <p><code>a_huge_prompt_is_cut_to_the_kept_size_and_marked</code>; the random-bytes test now writes 17 MiB, so the drain past the bound stays covered (DC-002).</p>
 <ul><li><strong>Rule:</strong> bound the input you parse generously and cut the field you keep; never cut structured input to the size</li></ul>
 <p>of one of its fields.</p>
-<h3>DC-102 — A drain that removes each item as it reads drops the ones it took when a later one fails</h3>
+<h3>DC-122 — A drain that removes each item as it reads drops the ones it took when a later one fails</h3>
 <ul><li><strong>Signature:</strong> review K. <code>take_frames</code> read and removed spool files one by one and returned an error at the first</li></ul>
 <p>file it could not read; the core logged a warning and the frames already taken were gone (measured: two prompts). A scanner holding a file on Windows is the likely cause.</p>
 <ul><li><strong>Why it survives:</strong> spool tests used readable files only.</li><li><strong>Sweep:</strong> the legacy single-file <code>spool::take</code> has the same shape, but only hooks before #222 (2026-11-09) write</li></ul>
 <p>that file. The team-tips, export and judge caches remove derived files, not the only copy of a prompt.</p>
 <ul><li><strong>Control (build):</strong> <code>take_frames</code> reads without removing and counts an unreadable file (<code>AIQ-SPOOL-UNREADABLE</code>);</li></ul>
-<p><code>drain_spool</code> removes the files only after their frames are ingested. A file that cannot be removed is read again next time and dropped as a copy (DC-103).</p>
+<p><code>drain_spool</code> removes the files only after their frames are ingested. A file that cannot be removed is read again next time and dropped as a copy (DC-123).</p>
 <ul><li><strong>Control (tests):</strong> <code>one_unreadable_spool_file_loses_no_prompt</code> (red: 0 of 4 stored),</li></ul>
 <p><code>one_unreadable_frame_file_loses_no_frame</code>.</p>
 <ul><li><strong>Rule:</strong> remove the only copy of an item after the item is safe, and let one bad item fail alone.</li></ul>
-<h3>DC-103 — A copy check that only looks at what was stored lets a left-out event in on its second try</h3>
+<h3>DC-123 — A copy check that only looks at what was stored lets a left-out event in on its second try</h3>
 <ul><li><strong>Signature:</strong> review K. When the hook&#x27;s send runs late, the event also waits in the spool (DC-059). The core</li></ul>
 <p>dropped a copy only if it was stored or held, so a copy of an event it had <strong>left out</strong> was decided again as new. Measured: a scheduled Claude Code turn (the first copy took its transcript record, so past the 10 s wait the copy counted as typed) and a held first prompt (the copy looked like the person&#x27;s second prompt and rescued it).</p>
 <ul><li><strong>Why it survives:</strong> DC-059&#x27;s control covered stored and held events; left-out ones leave no row by design.</li><li><strong>Sweep:</strong> every outcome of <code>ingest_inner</code> (stored, any skip, the per-turn rule&#x27;s decision for a held prompt).</li></ul>

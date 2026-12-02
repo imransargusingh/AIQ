@@ -18,7 +18,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The whole payload is read before it is parsed: a cut JSON does not parse, and the prompt was lost whole. It was
-/// 256 KiB, and a paste past it ended as `AIQ-HOOK-PARSE` with nothing sent or kept (review K, DC-101: a
+/// 256 KiB, and a paste past it ended as `AIQ-HOOK-PARSE` with nothing sent or kept (review K, DC-121: a
 /// 315,967-byte payload). The prompt itself is cut to `MAX_PROMPT_BYTES` after parsing, as intended.
 /// simplify: one bound for the whole payload. Ceiling: a payload over 16 MiB still does not parse; it is counted as
 /// `AIQ-HOOK-TOO-LARGE`, so it is never silent. Upgrade trigger: that code on any computer.
@@ -500,7 +500,7 @@ mod tests {
         assert_eq!(errors.matches(codes::HOOK_STOP_TIMEOUT).count(), 2, "both timeouts still count");
     }
 
-    /// DC-101: a prompt far past the kept size is kept, cut on a character boundary, with its full length counted.
+    /// DC-121: a prompt far past the kept size is kept, cut on a character boundary, with its full length counted.
     #[test]
     fn a_huge_prompt_is_cut_to_the_kept_size_and_marked() {
         let text = "é".repeat(400_000); // 800 KB, two bytes a character

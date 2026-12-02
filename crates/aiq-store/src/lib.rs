@@ -1099,7 +1099,7 @@ impl Store {
 
     /// Is this exact prompt text stored for the session within `window_ms` of `ts_ms`? (A message read from Copilot's
     /// log that the hook also sent.) Matched by time, not by text alone: a person who types the same words again later in
-    /// the session ("try again") typed a new message, and the text-only match dropped it (review K, DC-100).
+    /// the session ("try again") typed a new message, and the text-only match dropped it (review K, DC-120).
     pub fn prompt_text_near(
         &self,
         surface: &str,

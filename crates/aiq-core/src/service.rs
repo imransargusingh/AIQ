@@ -63,7 +63,7 @@ pub const SETTING_AGENT_ACTIONS: &str = "agent_actions";
 const MAX_LOG_OFFSETS: usize = 4096;
 /// How close in time a steering message read from Copilot's log must be to a stored prompt with the same words to be
 /// that prompt's copy (the hook sent it too). Copilot fires no hook for a steering message (7 of 7, 2026-11-03), so a
-/// copy is the rare case; the same words typed again later are a new message (review K, DC-100).
+/// copy is the rare case; the same words typed again later are a new message (review K, DC-120).
 /// assume: when a hook does fire for a message, its timestamp is within 10 s of the log's record (the hook runs as the
 /// message is sent). Confirm: on the laptop, idle messages' log timestamps against their stored prompt times. If false:
 /// a hook copy further apart is stored twice (one extra prompt), never lost.
@@ -108,7 +108,7 @@ pub struct Service<C: Clock> {
     /// that happens. Bounded: on overflow all are dropped, and those sessions are recorded from their second prompt.
     held: std::collections::HashMap<(String, String), EventV1>,
     /// Events the core has decided (stored or left out), newest last, so a second copy of one is dropped before any
-    /// rule (DC-103). Held events (`rc-pending`) are not decided yet and are not in it.
+    /// rule (DC-123). Held events (`rc-pending`) are not decided yet and are not in it.
     decided: RecentIds,
     /// Prompts of a Claude Code session that arrived while rule RC was unsettled (its transcript head not yet
     /// written), in memory only. Recorded in order at the session's next event that is not held (its Stop at
@@ -610,7 +610,7 @@ impl<C: Clock> Service<C> {
         // waited 10 s (DC-059). Held events are taken out of `rc_held` before they are ingested again.
         // A copy of an event the core left out is not in the store, so it was decided again as new and could be stored as
         // the person's prompt: a scheduled turn whose record the first copy had taken, a held first prompt that the copy
-        // "rescued" (review K, DC-103). Every decided event is remembered, whatever the outcome.
+        // "rescued" (review K, DC-123). Every decided event is remembered, whatever the outcome.
         if self.decided.contains(&ev.event_id)
             || self.rc_held.values().flatten().any(|h| h.event_id == ev.event_id)
             || self.store.has_event(&ev.event_id)?

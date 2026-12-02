@@ -327,7 +327,7 @@ fn e2e_core_down_prompt_during_an_update_swap_starts_no_core_then_does_after() {
 fn e2e_random_bytes_never_print_always_exit_zero() {
     let e = Env::new();
     let mut x: u64 = 0x9e3779b97f4a7c15;
-    // The last size passes the hook's 16 MiB read bound, so the drain past the bound is exercised (DC-002, DC-101).
+    // The last size passes the hook's 16 MiB read bound, so the drain past the bound is exercised (DC-002, DC-121).
     for n in [0usize, 1, 7, 64, 1000, 300_000, 17 * 1024 * 1024] {
         let bytes: Vec<u8> = (0..n)
             .map(|_| {
@@ -346,7 +346,7 @@ fn e2e_random_bytes_never_print_always_exit_zero() {
     assert!(o.status.success() && o.stdout.is_empty());
 }
 
-// DC-101 (review K): a hook payload over 256 KiB lost the whole prompt. The hook read 256 KiB, the cut JSON did not
+// DC-121 (review K): a hook payload over 256 KiB lost the whole prompt. The hook read 256 KiB, the cut JSON did not
 // parse, and nothing was sent or kept (`AIQ-HOOK-PARSE`; measured with a 315,967-byte payload). The prompt is kept,
 // cut to 64 KiB as intended.
 #[test]

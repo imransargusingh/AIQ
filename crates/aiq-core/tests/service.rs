@@ -692,7 +692,7 @@ fn spool_replayed_twice_one_row_one_signal() {
     assert!(!paths.spool().exists());
 }
 
-// DC-102 (review K): the drain read and removed spool files one by one and gave up at the first file it could not
+// DC-122 (review K): the drain read and removed spool files one by one and gave up at the first file it could not
 // read, so the prompts it had already taken were dropped with a log warning only (measured: two prompts gone).
 #[test]
 fn one_unreadable_spool_file_loses_no_prompt() {
@@ -1443,7 +1443,7 @@ fn copilot_mid_turn_messages_are_read_from_the_session_log_once() {
     assert_eq!(h.prompts(), 3);
 }
 
-// DC-100 (review K): a steering message whose words repeat an earlier prompt of the session ("try again") was dropped,
+// DC-120 (review K): a steering message whose words repeat an earlier prompt of the session ("try again") was dropped,
 // because the copy check matched the text anywhere in the session. Measured: 3 stored of 4 typed. A copy is the hook's
 // own record of the same message, so it is matched by time.
 #[test]
@@ -2062,7 +2062,7 @@ fn a_prompt_delivered_twice_never_takes_the_next_prompts_transcript_record() {
     }
 }
 
-// DC-103 (review K): when the hook's send runs late, the same event also waits in the spool. A copy of an event the
+// DC-123 (review K): when the hook's send runs late, the same event also waits in the spool. A copy of an event the
 // core had left out was not in the store, so it was decided again as new and stored as the person's prompt: a scheduled
 // turn (its transcript record was taken by the first copy, so past the 10 s wait the copy counted as typed), and a held
 // first prompt (the copy looked like the person's second prompt and "rescued" it).

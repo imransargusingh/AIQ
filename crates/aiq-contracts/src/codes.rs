@@ -1,14 +1,14 @@
 //! Stable error codes (one registry). Design: "Telemetry → Stable error codes".
 pub const HOOK_PARSE: &str = "AIQ-HOOK-PARSE";
 pub const HOOK_FOREIGN_HOST: &str = "AIQ-HOOK-FOREIGN-HOST";
-/// A hook payload past the hook's 16 MiB read bound: it cannot be parsed, so its prompt is lost (DC-101). Should be 0.
+/// A hook payload past the hook's 16 MiB read bound: it cannot be parsed, so its prompt is lost (DC-121). Should be 0.
 pub const HOOK_TOO_LARGE: &str = "AIQ-HOOK-TOO-LARGE";
 pub const HOOK_SPOOLED: &str = "AIQ-HOOK-SPOOLED";
 pub const HOOK_STOP_TIMEOUT: &str = "AIQ-HOOK-STOP-TIMEOUT";
 pub const SPOOL_DROPPED: &str = "AIQ-SPOOL-DROPPED";
 pub const SPOOL_BAD_LINE: &str = "AIQ-SPOOL-BAD-LINE";
 /// A spool file the drain could not read or remove (a scanner holding it on Windows). It is left in place and read
-/// at the next drain; nothing is lost (DC-102). A count.
+/// at the next drain; nothing is lost (DC-122). A count.
 pub const SPOOL_UNREADABLE: &str = "AIQ-SPOOL-UNREADABLE";
 pub const API_AUTH: &str = "AIQ-API-AUTH";
 pub const INGEST_SHAPE: &str = "AIQ-INGEST-SHAPE";
