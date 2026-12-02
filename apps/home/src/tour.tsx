@@ -46,7 +46,7 @@ export const STEPS: TourStep[] = [
     page: "home",
     target: "section[aria-labelledby=hb]",
     title: "Automated, not counted",
-    body: () => "AIQ leaves out runs an app or script started, so your counts show your own work. Look inside shows what they started with. If a folder is yours, choose Count this folder.",
+    body: () => "AIQ leaves out runs an app or script started. Look inside shows what they started with; if a folder is yours, choose Count this folder.",
   },
   {
     page: "tasks",
