@@ -1,6 +1,6 @@
-// The bridge to the Tauri shell (apps/home/src-tauri). Eighteen commands; nothing else leaves the page.
+// The bridge to the Tauri shell (apps/home/src-tauri). The shell's commands; nothing else leaves the page.
 // Outside Tauri (the UI tests) a fixture stands in, set on window by the test before the page loads.
-import type { Diagnostics, Outcome, SavedFile, Snapshot, TaskDetail, ToolFound } from "./types";
+import type { Diagnostics, Outcome, Peek, SavedFile, Snapshot, TaskDetail, ToolFound } from "./types";
 import type { TeamAction } from "./teamSource";
 
 export type SettingKey = "daily_cap" | "copilot_tip_stays" | "copilot_tip_in_chat" | "tip_popup" | "tip_highlight" | "live_trend" | "next_rung_tips" | "judge" | "judge_daily_tasks" | "copilot_mid_turn" | "agent_actions" | "update" | "sync" | `keep_on.${string}` | `project_name.${string}`;
@@ -10,7 +10,7 @@ export type FlagReason = "evidence_wrong" | "not_useful" | "blocked" | "other";
 declare global {
   interface Window {
     __TAURI_INTERNALS__?: unknown;
-    __AIQ_FIXTURE__?: { snapshot: Snapshot; task?: TaskDetail; calls: { cmd: string; args: unknown }[]; fail?: string[]; checkFinds?: string; checkDue?: boolean };
+    __AIQ_FIXTURE__?: { snapshot: Snapshot; task?: TaskDetail; peek?: Record<string, Peek>; calls: { cmd: string; args: unknown }[]; fail?: string[]; checkFinds?: string; checkDue?: boolean };
   }
 }
 
@@ -170,6 +170,12 @@ function fixture<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
         out = { ok: true };
       }
       break;
+    case "set_aside_peek": {
+      if (f.fail?.includes(cmd)) return Promise.reject(new Error("Couldn't look inside that folder. (AIQ-STORE-OPEN: the store is locked)"));
+      const p = f.peek?.[String(args.folder)];
+      out = p ?? { folder: args.folder, total: 0, read: 0, cleared: 0, groups: [], runs: [], hours: Array(24).fill(0) };
+      break;
+    }
     case "judge_preview":
       out = { ok: true, text: "AIQ analyzes each task you finish with AI.\n\n1 task is waiting to be analyzed. Nothing was sent.\n\nThe next task would be sent to your Copilot CLI like this:\n\n<task>refactor the login handler</task>" };
       break;
@@ -242,6 +248,8 @@ export const api = {
   disconnectTool: (tool: ToolFound["tool"]) => invoke<{ ok: boolean; message?: string; changed: string[] }>("disconnect_tool", { tool }),
   /** Home's Include: AIQ watches a folder it set aside as automated again. */
   includeFolder: (folder: string) => invoke<Outcome>("include_folder", { folder }),
+  /** Home's "Look inside": a set-aside folder's runs and their first prompts, read now with secrets removed. */
+  setAsidePeek: (folder: string) => invoke<Peek>("set_aside_peek", { folder }),
   /** What judging would send for the next task (`aiq judge --dry-run`). Nothing is sent. */
   judgePreview: () => invoke<{ ok: boolean; text: string }>("judge_preview"),
   /** The diagnostics file as it would be saved, for the dialog's preview. Nothing is saved or sent. */

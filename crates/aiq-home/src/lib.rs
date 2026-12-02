@@ -1458,18 +1458,10 @@ pub fn own_tasks(store: &Store, pack: &PackV1, since_ms: i64) -> Result<Vec<Task
 fn set_aside_rows(store: &Store, set_aside: &[(String, String, i64)], tasks: &[TaskRow]) -> R<Vec<SetAside>> {
     let live = store.set_aside_session_counts().map_err(|e| e.to_string())?;
     let mut imported: std::collections::HashMap<String, (u32, Option<i64>)> = std::collections::HashMap::new();
-    if store.has_table("import_session").map_err(|e| e.to_string())? {
-        let mut st = q(store.raw().prepare(
-            "SELECT folder, COUNT(*), MAX(started_utc_ms) FROM import_session WHERE outcome = 'automated' GROUP BY folder",
-        ))?;
-        let it =
-            q(st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, u32>(1)?, r.get::<_, Option<i64>>(2)?))))?;
-        for r in it {
-            let (f, n, last) = q(r)?;
-            let e = imported.entry(folder_key(&f)).or_default();
-            e.0 += n;
-            e.1 = e.1.max(last);
-        }
+    for (_, _, f, started, _) in store.automated_imports().map_err(|e| e.to_string())? {
+        let e = imported.entry(folder_key(&f)).or_default();
+        e.0 += 1;
+        e.1 = e.1.max(started);
     }
     let mut rows: Vec<SetAside> = set_aside
         .iter()

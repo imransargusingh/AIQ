@@ -307,6 +307,32 @@ li+li>.kindrow{border-top:1px solid var(--hairline)}
 .aside:first-child{border-top:0}
 .aside-text{display:flex;flex-direction:column;gap:0;min-width:0;flex:1}
 .aside-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aside{flex-wrap:wrap}
+.aside-acts{display:flex;align-items:center;gap:var(--s4)}
+.aside-acts .btnlink{gap:var(--s2)}
+.aside .chev{display:inline-block;transition:transform var(--fast) var(--ease)}
+.aside.open .chev{transform:rotate(90deg)}
+/* Look inside (lookInside.tsx): the panel under a set-aside row. */
+.peek{flex-basis:100%;margin:var(--s2) 0 var(--s3);padding:var(--s4) var(--s5);border:1px solid var(--hairline);border-radius:var(--r-md);background:var(--surface);display:flex;flex-direction:column;gap:var(--s4)}
+.peek-label{font:600 11px/1.3 var(--f-text);letter-spacing:.04em;text-transform:uppercase;color:var(--ink-mute);margin:0 0 var(--s3)}
+.peek-fp{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s3)}
+.peek-fp li{display:grid;grid-template-columns:56px minmax(0,1fr);gap:var(--s4);align-items:baseline}
+.peek-fp li > span:last-child{display:flex;flex-direction:column;min-width:0}
+.peek-fp .n{font:600 13px/1.3 var(--f-text);text-align:right;font-variant-numeric:tabular-nums}
+.peek-text{quotes:"\201C" "\201D";font:var(--t-mono);font-size:12.5px;color:var(--ink);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.peek-hrow{display:grid;grid-template-columns:64px minmax(0,1fr);gap:var(--s3);align-items:end;margin-bottom:var(--s2)}
+.peek-hours{display:grid;grid-template-columns:repeat(24,1fr);gap:2px;height:22px;align-items:end}
+.peek-hours i{display:block;border-radius:2px 2px 0 0}
+.peek-hours.out i{background:var(--rung-2)}
+.peek-hours.in i{background:var(--rung-1)}
+[data-theme="contrast"] .peek-hours i{background:var(--ink)}
+.peek-axis{display:flex;justify-content:space-between;margin-left:72px}
+.peek-runs{list-style:none;margin:0;padding:0}
+.peek-runs li{display:grid;grid-template-columns:150px 96px 170px minmax(0,1fr);gap:var(--s3);padding:3px 0;border-top:1px solid var(--hairline);font:var(--t-caption);align-items:baseline}
+.peek-runs li:first-child{border-top:0}
+.peek-one{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.peek-foot{display:flex;justify-content:space-between;align-items:center;gap:var(--s4);flex-wrap:wrap}
+@media (max-width:760px){.peek-runs li{grid-template-columns:1fr 1fr}.peek-one{grid-column:1 / -1}}
 /* Day view (design day-view): lanes of sessions, tasks as blocks by time, rung by colour and named in text. */
 .dv{background:var(--surface);border:1px solid var(--hairline);border-radius:var(--r-md);padding:var(--s4) var(--s5);display:flex;flex-direction:column;gap:var(--s1);overflow-x:auto}
 .dv-lane{display:grid;grid-template-columns:minmax(200px,300px) minmax(440px,1fr);gap:var(--s4);align-items:center;min-height:30px}

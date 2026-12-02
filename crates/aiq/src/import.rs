@@ -102,6 +102,22 @@ fn lines(path: &Path) -> std::io::Result<impl Iterator<Item = Value>> {
     Ok(BufReader::new(f).lines().map_while(Result::ok).filter_map(|l| serde_json::from_str::<Value>(&l).ok()))
 }
 
+/// A Claude Code transcript record's typed prompt: a `user` record whose content is a string (not tool results),
+/// not a sidechain (sub-agent) and not meta. Shared with `aiq aside`, so both read the same prompts.
+pub fn claude_prompt(r: &Value) -> Option<&str> {
+    let flag = |k: &str| r.get(k).and_then(Value::as_bool) == Some(true);
+    if flag("isSidechain") || flag("isMeta") || r.get("type").and_then(Value::as_str) != Some("user") {
+        return None;
+    }
+    r["message"]["content"].as_str().filter(|t| !t.trim().is_empty())
+}
+
+/// A Copilot event's typed prompt: a main-line `user.message` delivered `idle` or `steering`. Shared with
+/// `aiq aside`.
+pub fn copilot_prompt(e: &Value) -> Option<aiq_core::copilot_log::Typed> {
+    aiq_core::copilot_log::typed_message(e).filter(|t| matches!(t.delivery.as_str(), "idle" | "steering"))
+}
+
 /// Claude Code transcript. A typed prompt is a `user` record whose content is a string (not tool results),
 /// not a sidechain (sub-agent) and not meta. A turn ends at the next prompt or the end of the file.
 pub fn read_claude(path: &Path, id: &str, mtime_ms: i64, folder_slug: &str) -> std::io::Result<Parsed> {
@@ -126,10 +142,9 @@ pub fn read_claude(path: &Path, id: &str, mtime_ms: i64, folder_slug: &str) -> s
             p.non_interactive = Some(ep == "sdk-cli");
         }
         let ts = ts_ms(&r["timestamp"]);
-        let content = &r["message"]["content"];
         match r.get("type").and_then(Value::as_str) {
             Some("user") if r.get("isMeta").and_then(Value::as_bool) != Some(true) => {
-                if let Some(text) = content.as_str().filter(|t| !t.trim().is_empty()) {
+                if let Some(text) = claude_prompt(&r) {
                     if open {
                         p.events.push(ImportedEvent {
                             kind: "stop".into(),
@@ -187,10 +202,7 @@ pub fn read_copilot(path: &Path, id: &str, mtime_ms: i64) -> std::io::Result<Par
                 }
                 p.started_ms = p.started_ms.or(ts_ms(&d["startTime"])).or(ts);
             }
-            Some("user.message")
-                if aiq_core::copilot_log::typed_message(&e)
-                    .is_some_and(|t| matches!(t.delivery.as_str(), "idle" | "steering")) =>
-            {
+            Some("user.message") if copilot_prompt(&e).is_some() => {
                 if open {
                     p.events.push(ImportedEvent {
                         kind: "stop".into(),
