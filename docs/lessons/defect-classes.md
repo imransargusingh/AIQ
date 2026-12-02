@@ -1834,8 +1834,11 @@ summary: >-
   planted in a logged prompt, a comment, a UTF-16 file, a path, a pull request description, a commit message of
   the pull request and a pushed commit message each fail, and no output holds the planted name. Red before the
   fix: on main the check found both lines.
-- **Instances:** the test comment now says "the team's git host". The logged prompt still holds the name: an
-  agent's edit of a past audit entry was stopped, and it waits for the owner's decision.
+- **Instances:** the test comment now says "the team's git host". In the logged prompt the name is now
+  `[REDACTED:internal-host]`: an agent's edit of a past audit entry was stopped, the owner approved it on
+  2026-12-02, and a new audit entry records the edit (AL4, AL6). The description of the pull request that brought
+  the name in was edited the same day; its old text stays in that pull request's edit history until the owner
+  deletes the revision there.
 - **Not covered:** a branch that has no pull request yet (nothing runs until one opens); Actions logs; a fork. Old
   commits, tags and release files are unchanged: rewriting history is the owner's decision.
 - **Rule:** a rule about a name that must never be written needs a check that reads the secret itself. An agent
