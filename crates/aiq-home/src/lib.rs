@@ -119,8 +119,7 @@ impl TeamTips {
         let state = match (tt::source(paths), outcome.as_deref()) {
             (Source::Off, _) => "off",
             (Source::Chosen(_), _) => "chosen",
-            (Source::Found(p), _) if p == paths.team_tips_download() => "download",
-            (Source::Found(_), _) => "found",
+            (Source::Found(_), _) => "download",
             (Source::None, Some("no_access")) => "sign_in",
             (Source::None, Some("git_missing")) => "no_git",
             (Source::None, _) => "none",

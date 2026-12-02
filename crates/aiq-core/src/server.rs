@@ -175,11 +175,12 @@ pub fn run_with(paths: &Paths, labeller: Option<crate::service::LabelRequester>)
         Err(e) => warn!(error.code = codes::CORE_LOGIN_START, error = %e, "could not set AIQ to start at sign-in"),
     });
 
-    // Team tips: find a team's file by itself, at start and every hour, so nobody runs a step (Imran 2026-11-08).
+    // Team tips: download the team's file at start and every hour, so nobody runs a step (Imran 2026-11-08). A file
+    // in a code folder is never used by itself (Imran 2026-12-02).
     let tips_paths = paths.clone();
     std::thread::spawn(move || {
         loop {
-            let outcome = crate::team_tips::refresh_found(&tips_paths, crate::team_tips::user_home().as_deref());
+            let outcome = crate::team_tips::refresh_found(&tips_paths);
             info!(team_tips.outcome = outcome, "team_tips.search");
             std::thread::sleep(Duration::from_secs(3600));
         }

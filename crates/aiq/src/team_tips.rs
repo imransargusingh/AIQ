@@ -48,7 +48,7 @@ fn auto(paths: &Paths) -> ExitCode {
         println!("Could not change it: {e}");
         return ExitCode::from(1);
     }
-    team_tips::refresh_found(paths, team_tips::user_home().as_deref());
+    team_tips::refresh_found(paths);
     check(paths)
 }
 
@@ -77,7 +77,7 @@ pub fn source_line(source: &team_tips::Source, outcome: Option<&str>) -> String 
                 p.display()
             )
         }
-        team_tips::Source::Found(p) => format!("Team tips found by AIQ: {}\n", p.display()),
+        team_tips::Source::Found(p) => format!("Team tips from AIQ's download of your team's repo: {}\n", p.display()),
         team_tips::Source::None if outcome == Some("no_access") => {
             "AIQ couldn't reach your team's tips repo. Sign in once with: aiq team-tips sign-in\n".into()
         }

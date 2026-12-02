@@ -20,7 +20,7 @@ describe("teamTipsText", () => {
     expect(teamTipsText({ ...t, state: "off" }).action?.does).toBe("auto");
     expect(teamTipsText({ ...t, state: "sign_in", tools: [] }).action?.does).toBe("sign_in");
     expect(teamTipsText({ ...t, state: "no_git" }).action).toBeUndefined();
-    for (const state of ["download", "found", "chosen", "off", "sign_in", "no_git", "none"] as const) {
+    for (const state of ["download", "chosen", "off", "sign_in", "no_git", "none"] as const) {
       expect(teamTipsText({ ...t, state }).line).not.toMatch(/https?:|ghe\.com|github\.com/);
     }
   });
