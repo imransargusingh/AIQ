@@ -8,6 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+pub mod forget;
 pub mod sync;
 
 pub const SCHEMA_V1: &str = include_str!("schema_v1.sql");
@@ -1719,11 +1720,19 @@ impl Store {
             ],
         )
         .map_err(err(codes::STORE_WRITE))?;
+        // A prompt the person deleted keeps its text out of a re-import too (DC-130).
+        let mut forgotten = forget::Forgotten::load(&tx)?;
         for (i, e) in s.events.iter().enumerate() {
+            let obj = serde_json::json!({"tool": s.tool, "source_session_id": s.source_session_id, "seq": i as i64,
+                                         "kind": e.kind, "ts_utc_ms": e.ts_utc_ms, "text": e.text});
+            let text = match obj.as_object().map(|o| forgotten.redact("import_event", o)) {
+                Some(forget::Redact::Change(_)) => None,
+                _ => e.text.as_deref(),
+            };
             tx.execute(
                 "INSERT INTO import_event (tool, source_session_id, seq, kind, ts_utc_ms, text, actions)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![s.tool, s.source_session_id, i as i64, e.kind, e.ts_utc_ms, e.text, e.actions],
+                params![s.tool, s.source_session_id, i as i64, e.kind, e.ts_utc_ms, text, e.actions],
             )
             .map_err(err(codes::STORE_WRITE))?;
         }
@@ -2145,23 +2154,45 @@ impl Store {
         Ok(n)
     }
 
-    /// Delete one prompt's text, the person's "delete this item" (design aiq-home-deferred-pages E1, E2).
-    /// The event row stays (append-only fact: a prompt happened). The bytes go too: `secure_delete` zeroes
-    /// the freed pages, and a TRUNCATE checkpoint empties the WAL that still held the deleted row.
-    /// Returns false when the event has no stored text (unknown id, a turn end, or already deleted).
-    pub fn forget_content(&self, event_id: &str) -> Result<bool> {
+    /// Delete one prompt's text, the person's "delete this item" (design aiq-home-deferred-pages E1, E2): its
+    /// `content` row, the text of its imported copy and the model's sentences in any analysis that read it, in one
+    /// transaction with the delete note (DC-130, `forget`). The event row stays (append-only fact: a prompt
+    /// happened). The bytes go too: `secure_delete` zeroes the freed pages, and a TRUNCATE checkpoint empties the WAL
+    /// that still held the deleted rows. Returns false when the event has no stored text (unknown id, a turn end, or
+    /// already deleted).
+    pub fn forget_content(&mut self, event_id: &str) -> Result<bool> {
         self.conn.execute_batch("PRAGMA secure_delete = ON;").map_err(err(codes::STORE_WRITE))?;
-        let n = self
-            .conn
-            .execute("DELETE FROM content WHERE event_id = ?1", [event_id])
-            .map_err(err(codes::STORE_WRITE))?;
-        if n > 0 {
-            // Deleted on the person's other computers too (sync, schema v12).
-            Self::record_delete(&self.conn, "content", event_id)?;
+        let tx = self.conn.transaction().map_err(err(codes::STORE_WRITE))?;
+        let had = forget::forget_text_in(&tx, event_id)?;
+        if had {
+            // Deleted on the person's other computers too (sync, schema v12), and kept as a standing fact so a copy
+            // arriving later is cleared before it is stored.
+            Self::record_delete(&tx, "content", event_id)?;
+        }
+        tx.commit().map_err(err(codes::STORE_WRITE))?;
+        if had {
             // A reader (AIQ home) can hold the WAL open; then the checkpoint is partial and runs again on the next delete.
             let _ = self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
         }
-        Ok(n > 0)
+        Ok(had)
+    }
+
+    /// Apply every standing delete to what is stored here (see `forget::sweep_in`); the core runs it at start.
+    /// Returns how many deletes were checked.
+    pub fn forget_sweep(&mut self) -> Result<u64> {
+        self.conn.execute_batch("PRAGMA secure_delete = ON;").map_err(err(codes::STORE_WRITE))?;
+        let tx = self.conn.transaction().map_err(err(codes::STORE_WRITE))?;
+        let n = forget::sweep_in(&tx)?;
+        tx.commit().map_err(err(codes::STORE_WRITE))?;
+        if n > 0 {
+            let _ = self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        }
+        Ok(n)
+    }
+
+    /// The standing deletes, for clearing change files on disk (aiq-core `sync::scrub`).
+    pub fn forgotten(&self) -> Result<forget::Forgotten> {
+        forget::Forgotten::load(&self.conn)
     }
 
     /// Bytes on disk for the store, including the WAL.

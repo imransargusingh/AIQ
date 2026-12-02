@@ -226,15 +226,16 @@ fn read_computer(dir: &Path) -> Option<Computer> {
     serde_json::from_slice(&std::fs::read(dir.join(SELF_FILE)).ok()?).ok()
 }
 
-/// The other computers' folders in one sync folder (not this computer's own).
-fn peer_dirs(sync: &Path, me: &str) -> Vec<(PathBuf, Computer)> {
+/// The other computers' folders in one sync folder (not this computer's own, nor one this computer left: an
+/// identity whose store was deleted with "Delete everything", `LEFT_FILE`).
+fn peer_dirs(sync: &Path, me: &str, left: &[String]) -> Vec<(PathBuf, Computer)> {
     let Ok(rd) = std::fs::read_dir(sync) else { return Vec::new() };
     let mut v: Vec<(PathBuf, Computer)> = rd
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| p.file_name().is_some_and(|n| n != me))
         .filter_map(|p| read_computer(&p).map(|c| (p, c)))
-        .filter(|(_, c)| c.id != me)
+        .filter(|(_, c)| c.id != me && !left.contains(&c.id))
         .collect();
     v.sort_by(|a, b| a.1.id.cmp(&b.1.id));
     v
@@ -347,8 +348,28 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
     let local = paths.data.join("sync");
     let mine = local.join(&me);
     let mut setting = store.setting(SETTING_SYNC).ok().flatten().unwrap_or_default();
+    let left = read_left(paths);
+    // "Delete everything" ran on a computer that synced (DC-130): the new store starts with sync off rather than
+    // joining by itself and loading everything back, and what another computer copied here meanwhile goes.
+    if let Some(left) = &left {
+        if setting.is_empty() && store.set_setting(SETTING_SYNC, "off", now_ms).is_ok() {
+            setting = "off".into();
+            if let Err(e) = remove_dir(&local) {
+                tracing::warn!(error.code = aiq_contracts::codes::SYNC_WRITE, error = %e, "sync could not remove the old sync folder");
+                st.errors.push(aiq_contracts::codes::SYNC_WRITE.into());
+            }
+        }
+        // This computer's old identity, passed back here by another computer: its files are this computer's deleted
+        // history, so they never stay.
+        for id in &left.ids {
+            let _ = remove_dir(&local.join(id));
+        }
+    }
+    let left: Vec<String> = left.map(|l| l.ids).unwrap_or_default();
     // A computer the person connected from chose "Keep in sync" and left its folder here: join it.
-    if setting.is_empty() && !peer_dirs(&local, &me).is_empty() && store.set_setting(SETTING_SYNC, "on", now_ms).is_ok()
+    if setting.is_empty()
+        && !peer_dirs(&local, &me, &left).is_empty()
+        && store.set_setting(SETTING_SYNC, "on", now_ms).is_ok()
     {
         setting = "on".into();
     }
@@ -361,7 +382,7 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
         let name = read_status_at(h)
             .map(|s| s.name)
             .filter(|n| !n.trim().is_empty())
-            .or_else(|| peer_dirs(&remote_sync[0], &me).first().map(|(_, c)| c.name.clone()))
+            .or_else(|| peer_dirs(&remote_sync[0], &me, &left).first().map(|(_, c)| c.name.clone()))
             .or_else(|| h.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()))
             .unwrap_or_default();
         st.via = Some(name.clone());
@@ -392,8 +413,9 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
                 }
             }
         }
-        st.peers = known_peers(store, &local, &remote_sync, &me);
+        st.peers = known_peers(store, &local, &remote_sync, &me, &left);
         write_status(paths, &st);
+        scrub(store, paths);
         return st;
     }
     // The first time on: queue everything recorded here (the queue is kept empty until then).
@@ -419,7 +441,10 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
     if write_self(&mine.join(SELF_FILE), &me_as(true)).is_err() {
         st.errors.push(aiq_contracts::codes::SYNC_WRITE.into());
     }
-    for r in &remote_sync {
+    // A computer whose AIQ says sync is off (turned off there, or "Delete everything" ran there) gets nothing written
+    // into its folder: what it deleted, or chose not to hold, is not put back on its disk.
+    let off: Vec<bool> = remote.iter().map(|h| read_status_at(h).is_some_and(|s| s.setting == "off")).collect();
+    for (r, _) in remote_sync.iter().zip(&off).filter(|(_, off)| !**off) {
         // This computer's entry goes first, so the other computer sees it even while a file won't copy.
         let to = r.join(&me);
         let copied = write_self(&to.join(SELF_FILE), &me_as(true)).and_then(|()| mirror(&mine, &to));
@@ -430,10 +455,10 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
     }
     // Pass on every other computer's folder both ways: theirs to the computer reached here, and what that one holds
     // to this computer's folder, where a computer reaching this one finds it. Files are passed on, never rows.
-    for (r, h) in remote_sync.iter().zip(remote) {
+    for ((r, h), off) in remote_sync.iter().zip(remote).zip(&off) {
         let owner = read_status_at(h).map(|s| s.id);
-        let out = peer_dirs(&local, &me).into_iter().filter(|(_, c)| owner.as_ref() != Some(&c.id));
-        let back = peer_dirs(r, &me).into_iter().map(|(p, c)| (p, local.join(&c.id)));
+        let out = peer_dirs(&local, &me, &left).into_iter().filter(|(_, c)| !*off && owner.as_ref() != Some(&c.id));
+        let back = peer_dirs(r, &me, &left).into_iter().map(|(p, c)| (p, local.join(&c.id)));
         for (from, to) in out.map(|(p, c)| (p, r.join(&c.id))).chain(back) {
             if let Err(e) = relay(&from, &to) {
                 tracing::warn!(error.code = aiq_contracts::codes::SYNC_WRITE, error = %e, "sync could not pass on another computer's files");
@@ -448,7 +473,7 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
     // Computers on an older store format than this one: they cannot apply this computer's newer files yet.
     let mut older: Vec<String> = Vec::new();
     for dir in remote_sync.iter().chain(std::iter::once(&local)) {
-        for (pdir, c) in peer_dirs(dir, &me) {
+        for (pdir, c) in peer_dirs(dir, &me, &left) {
             if let Some(p) = peers.iter_mut().find(|p| p.id == c.id) {
                 if p.state == "ok" {
                     apply_from(store, &pdir, p, now_ms);
@@ -481,7 +506,7 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
         }
     }
     // Computers synced before but out of reach now (the Remote Desktop session ended) stay listed.
-    for p in known_peers(store, &local, &remote_sync, &me) {
+    for p in known_peers(store, &local, &remote_sync, &me, &left) {
         if !peers.iter().any(|q| q.id == p.id) {
             peers.push(p);
         }
@@ -495,13 +520,20 @@ pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -
     st.peers = peers;
     st.pending = store.sync_pending().unwrap_or_default();
     write_status(paths, &st);
+    // A file applied or passed on here may hold a prompt deleted since it was written.
+    let s = scrub(store, paths);
+    if s.failed > 0 {
+        st.errors.push(aiq_contracts::codes::SYNC_WRITE.into());
+    }
     st
 }
 
 /// Computers this store has applied files from, named from the last status (they may be out of reach now).
-fn known_peers(store: &Store, local: &Path, remote: &[PathBuf], me: &str) -> Vec<Peer> {
-    let seen: Vec<(PathBuf, Computer)> =
-        std::iter::once(local.to_path_buf()).chain(remote.iter().cloned()).flat_map(|d| peer_dirs(&d, me)).collect();
+fn known_peers(store: &Store, local: &Path, remote: &[PathBuf], me: &str, left: &[String]) -> Vec<Peer> {
+    let seen: Vec<(PathBuf, Computer)> = std::iter::once(local.to_path_buf())
+        .chain(remote.iter().cloned())
+        .flat_map(|d| peer_dirs(&d, me, left))
+        .collect();
     let last = read_status_at(local.parent().unwrap_or(local));
     store
         .sync_peers()
@@ -553,6 +585,15 @@ pub fn stop() {
 pub fn run(paths: Paths) {
     let mut last_setting: Option<String> = None;
     let mut last_pass: Option<std::time::Instant> = None;
+    // Once per start: the standing deletes reach what an earlier AIQ, or a copy that arrived after its delete, left
+    // in the store (DC-130). Each later delete clears everything as it happens.
+    if !*GATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        && paths.db().exists()
+        && let Ok(mut store) = Store::open(&paths.db())
+        && let Err(e) = store.forget_sweep()
+    {
+        tracing::warn!(error.code = e.code, "sync could not apply the standing deletes");
+    }
     loop {
         {
             let stopped = GATE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -595,6 +636,173 @@ pub fn run(paths: Paths) {
         }
         std::thread::sleep(NOTICE);
     }
+}
+
+/// Written by "Delete everything" on a computer that synced: the identities it left (their stores are gone). Holds
+/// sync ids only, never history.
+pub const LEFT_FILE: &str = "sync-left.json";
+/// When the change files were last checked against the standing deletes (`scrub`).
+const SCRUB_FILE: &str = "sync-scrub.json";
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Left {
+    pub ids: Vec<String>,
+}
+
+fn read_left(paths: &Paths) -> Option<Left> {
+    serde_json::from_slice(&std::fs::read(paths.data.join(LEFT_FILE)).ok()?).ok()
+}
+
+fn remove_dir(p: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(p) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+fn remove_file(p: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(p) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Part of "Delete everything" (DC-130), after the store is gone: remove the sync folder, whose change files hold
+/// every synced prompt as plain JSON, this computer's and its other computers'. A computer that synced also leaves:
+/// its old identity is noted in `LEFT_FILE`, so its files passed back here are never loaded again, and its status
+/// says sync is off, so the other computers stop writing here (they keep their own copy, as the privacy page says).
+/// The next store starts with sync off; the person turns it on again in Settings.
+pub fn leave(paths: &Paths) -> std::io::Result<()> {
+    let sync = paths.data.join("sync");
+    let synced = sync.exists() || paths.data.join(LEFT_FILE).exists();
+    let old = read_status(paths);
+    remove_dir(&sync)?;
+    remove_file(&paths.data.join(SCRUB_FILE))?;
+    if !synced {
+        return remove_file(&status_file(paths));
+    }
+    let mut left = read_left(paths).unwrap_or_default();
+    if let Some(id) = old.as_ref().map(|s| s.id.clone()).filter(|id| !id.is_empty())
+        && !left.ids.contains(&id)
+    {
+        left.ids.push(id);
+    }
+    write_whole(&paths.data.join(LEFT_FILE), &serde_json::to_vec_pretty(&left).unwrap_or_default())?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let st = Status { name: computer_name(), setting: "off".into(), utc_ms: now, ..Default::default() };
+    write_whole(&status_file(paths), &serde_json::to_vec_pretty(&st).unwrap_or_default())
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct ScrubState {
+    /// `Forgotten::generation` at the last check: a change means every file is checked again.
+    generation: String,
+    /// When the last check started (wall clock, ms): files changed since are checked.
+    utc_ms: i64,
+}
+
+/// What one `scrub` did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Scrubbed {
+    pub files: u32,
+    pub lines: u32,
+    /// Files that could not be read or written back; tried again on the next check.
+    pub failed: u32,
+}
+
+/// Files a writer may still be finishing are checked again for this long after a check.
+const SCRUB_SLACK_MS: i64 = 10 * 60 * 1000;
+
+/// Blank what the standing deletes clear in every change file under this computer's sync folder (DC-130): this
+/// computer's own files and the copies of other computers' files it holds. Each line keeps its length in bytes
+/// (`Forgotten::redact_line`), so sync never copies an uncleared file over a cleared one. Checks every file when a
+/// delete is new, else only files written since the last check; costs nothing when the person never deleted a prompt.
+/// Only this computer's own folder is touched; each computer clears its own when the delete reaches it.
+pub fn scrub(store: &Store, paths: &Paths) -> Scrubbed {
+    let mut done = Scrubbed::default();
+    let local = paths.data.join("sync");
+    let state_path = paths.data.join(SCRUB_FILE);
+    if !local.exists() {
+        return done;
+    }
+    let mut forgotten = match store.forgotten() {
+        Ok(f) if !f.is_empty() => f,
+        Ok(_) => return done,
+        Err(e) => {
+            tracing::warn!(error.code = e.code, "sync could not read the standing deletes");
+            done.failed += 1;
+            return done;
+        }
+    };
+    let started = std::time::SystemTime::now();
+    let started_ms = started.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let generation = forgotten.generation();
+    let last: Option<ScrubState> = std::fs::read(&state_path).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let since = last.filter(|l| l.generation == generation).map(|l| l.utc_ms - SCRUB_SLACK_MS);
+    let Ok(dirs) = std::fs::read_dir(&local) else { return done };
+    for dir in dirs.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.is_dir()) {
+        let Ok(files) = std::fs::read_dir(&dir) else { continue };
+        let mut files: Vec<PathBuf> = files
+            .filter_map(Result::ok)
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+            .collect();
+        files.sort();
+        for f in files {
+            if let Some(since) = since {
+                let changed = std::fs::metadata(&f)
+                    .and_then(|m| m.modified())
+                    .map(|t| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64));
+                if changed.is_ok_and(|ms| ms < since) {
+                    continue;
+                }
+            }
+            let Ok(bytes) = std::fs::read(&f) else {
+                done.failed += 1;
+                continue;
+            };
+            // A file still being written is checked again once it is whole (its time moves on).
+            if !whole(&bytes) {
+                continue;
+            }
+            let Ok(text) = String::from_utf8(bytes) else { continue };
+            let mut out = String::with_capacity(text.len());
+            let mut n = 0;
+            for (i, line) in text.split_inclusive('\n').enumerate() {
+                let body = line.trim_end_matches(['\n', '\r']);
+                match (i > 0).then(|| forgotten.redact_line(body)).flatten() {
+                    Some(new) => {
+                        out.push_str(&new);
+                        out.push_str(&line[body.len()..]);
+                        n += 1;
+                    }
+                    None => out.push_str(line),
+                }
+            }
+            if n == 0 {
+                continue;
+            }
+            debug_assert_eq!(out.len(), text.len());
+            match write_whole(&f, out.as_bytes()) {
+                Ok(()) => {
+                    done.files += 1;
+                    done.lines += n;
+                }
+                Err(e) => {
+                    tracing::warn!(error.code = aiq_contracts::codes::SYNC_WRITE, error = %e, "sync could not clear a deleted prompt from a change file");
+                    done.failed += 1;
+                }
+            }
+        }
+    }
+    if done.failed == 0 {
+        let st = ScrubState { generation, utc_ms: started_ms };
+        let _ = write_whole(&state_path, &serde_json::to_vec(&st).unwrap_or_default());
+    }
+    if done.files > 0 || done.failed > 0 {
+        tracing::info!(sync.files = done.files, sync.lines = done.lines, sync.failed = done.failed, "sync.scrub");
+    }
+    done
 }
 
 #[cfg(test)]

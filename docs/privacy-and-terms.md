@@ -175,7 +175,10 @@ suggests a next step. To do that, it asks an AI model to read the task.
 - **How it moves:** as files AIQ copies through your Remote Desktop connection's own drive link into AIQ's
   folder on the other computer. No server, relay or cloud folder is involved, and no network port is opened.
 - **Deletes follow:** deleting a prompt, or your imported history, on one computer deletes it on the other
-  when they next sync. `aiq forget --all` deletes this computer's copy only.
+  when they next sync. Deleting a prompt also deletes its imported copy, what the analysis wrote about its task,
+  and its text in the sync files on each computer, and a copy that arrives later is not kept.
+  `aiq forget --all` deletes this computer's copy only, including its sync files, and turns sync off here, so
+  nothing loads back by itself. Your other computers keep their copy and stop copying files to this one.
 - **Turn it off:** **Settings > Your computers**. Each computer keeps what it already has.
 - A computer you paired keeps its copy if it is lost; the store is not encrypted yet (see above).
 
@@ -199,7 +202,7 @@ suggests a next step. To do that, it asks an AI model to read the task.
 | Share how AIQ ran, to get help | AIQ home, **Your data** > **Save a diagnostics file…**; `aiq export --diagnostics` |
 | Delete one prompt | AIQ home, **Your data** |
 | Delete only imported history | `aiq forget --imported` |
-| Delete everything | `aiq forget --all` (this computer; a synced computer keeps its copy) |
+| Delete everything | `aiq forget --all` (this computer, sync files included, and sync turns off here; a synced computer keeps its copy) |
 | Stop syncing with your other computer | AIQ home **Settings > Your computers** |
 | Stop analyzing | AIQ home **Settings > Analysis**, or `aiq config set analysis off` |
 | Analyze fewer tasks a day | `aiq config set analysis-daily-tasks <n>` |
