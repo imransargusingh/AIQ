@@ -1835,6 +1835,7 @@ summary: >-
   rule message; renaming `delegated` fails with "not found"; a test-only line appended to `coach.rs` stays green.
 - **Rule:** a generated doc's hand-written prose is tied by a fingerprint to the code it restates, and a spec or
   privacy statement about behaviour is re-checked in the same PR that changes the behaviour.
+
 ### DC-101 — A release tested only against itself, never from what people already have
 - **Signature:** 2026-12-01 whole-product review, finding U. Every release step installed the new build over itself
   under a made-up higher number (`v99.0.0`), on a store that held a handful of test rows. No step started from the
