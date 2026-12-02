@@ -1841,3 +1841,33 @@ summary: >-
 - **Rule:** a rule about a name that must never be written needs a check that reads the secret itself. An agent
   that knows a private name writes "the team's git host", never the name: in code, logs, commit messages and pull
   request text.
+
+### DC-100 — A generated doc whose hand-written rule prose is not tied to the rules it restates
+- **Signature:** 2026-12-01 whole-product review of 0.1.73. `docs/rungs-and-habits.md` is generated, and its CI
+  check (#324) went green while two of its sentences were false: #325 changed the F6 rule (a split counts as
+  checked) three hours after #324 landed and touched neither the doc nor its generator. The same review found seven
+  more plan statements that differ from the code: Delegated does not re-test Directed's needs; a check AIQ can't
+  see can count against you; "Always a next habit" fails after Don't show again, Snooze or a flag; the rung-model
+  accuracy bar is applied nowhere; the coaching spec promises encryption at rest, three platforms, an on-device
+  model and "nothing leaves the device"; the privacy page says the accuracy check runs only when you run it and the
+  update check runs once a day.
+- **Why it survives:** the generator reads the pack, the Kinds and the rung words from code, but its rung and
+  coaching sentences are hand-written strings, and `docs.yml` ran only when the pack, the Kinds, the rung words or
+  the generator changed. A rule change in `rung.rs` or `coach.rs` could not fail any check. The specs, the privacy
+  page and the threat model have no check at all; they were written before the feature and not reopened when the
+  behaviour moved (r4, r5, sync, the weekly re-check, the 15-minute Home check).
+- **Sweep:** the nine statements above (fixed in this change); `README.md` repeated "a daily update check" (fixed);
+  the threat model and privacy review listed SQLCipher, signed packs, the WASM sandbox and signed updates as
+  controls and had no rows for sync, updates, team tips or kind labels (brought up to date). Not swept here: the
+  guide, README and landing page say Directed means you "check what it gives you" while the rule assumes the check
+  (review "Plans", three meanings of Directed); four specs and five ADRs past their review date.
+- **Control (build):** the generator fingerprints the bodies of the rule functions its prose restates
+  (`RULE_SOURCES`: `checked`, `directed`, `delegated`, `place`, `rate`, `next_habit_row`, `moves_for`, `tip_pref`
+  and others, plus `FACT_THRESHOLD`) into the doc. `--check` fails with "a rung or coaching rule changed" when one
+  of them changes and the doc was not regenerated, and fails when a listed function is renamed or removed.
+  `docs.yml` now runs on `rung.rs` and `coach.rs`. It cannot read the prose: it forces a look at the sentences, not
+  a correct one.
+- **Control (tests):** red first, run locally: putting back the pre-r5 `checked` rule fails `--check` with the
+  rule message; renaming `delegated` fails with "not found"; a test-only line appended to `coach.rs` stays green.
+- **Rule:** a generated doc's hand-written prose is tied by a fingerprint to the code it restates, and a spec or
+  privacy statement about behaviour is re-checked in the same PR that changes the behaviour.
