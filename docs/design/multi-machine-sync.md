@@ -111,6 +111,12 @@ Imran ruled out running a relay server. So slice 1 moves files over the Remote D
   newer files wait there; its own still arrive; 2026-11-15), or "catches up next time you connect", and one
   **Keep in sync** switch. Off = each keeps
   what it has, and the other side shows "Sync is off on …".
+- **First sync (2026-12-02):** a computer that just joined has the others' whole history to apply (measured on Imran's
+  laptop that day: 938 laptop files and 1,424 from a Devbox, 46k rows). A pass applies files for about 5 s
+  (`APPLY_BUDGET`, at least one file per computer), writes the status, and the next pass starts at once while it
+  moved on. Each computer in the status carries `files_done` and `files_left` (from file names only, nothing read).
+  Home shows "Bringing in your work from LAPTOP and DEVBOX-1 · 412 of 2,362 files · Nothing to do" until every file
+  is in; Settings reads "Bringing in its work · 412 of 938 files" instead of "In sync".
 - Tasks from the other computer carry its name as a tag, in the Tasks list and on the task's page. Tasks (All tasks
   and Day) has a Computer filter: All computers, this one, or each other computer. It shows only once another
   computer's task is here.
@@ -119,7 +125,7 @@ Imran ruled out running a relay server. So slice 1 moves files over the Remote D
 
 A pass writes `sync-status.json` (Home reads it) and `computer.json` only when what they say changed, not to move a
 time stamp (DC-091). While sync is on or offered, it logs one `sync.pass` line: setting, computers in reach, peers,
-rows waiting to be sent, error codes (`AIQ-SYNC-WRITE`, `AIQ-SYNC-APPLY`, `AIQ-SYNC-READ`), `sync.in_place` (the
+rows waiting to be sent, `sync.files_left` (other computers' files still to apply), error codes (`AIQ-SYNC-WRITE`, `AIQ-SYNC-APPLY`, `AIQ-SYNC-READ`), `sync.in_place` (the
 names of files written in place because Windows refused the rename, as `name:count`), and the pass time. No file
 content is logged.
 
