@@ -2104,7 +2104,8 @@ summary: >-
   habit. The length test measured the old sentence, not what a person reads. Nothing tied the coached action to the
   rule that credits it.
 - **Sweep:** all 28 moves (status line, Try this, Starter); every kind, retired kinds and the job fallbacks; the
-  waiting marker; README and the landing page examples; `docs/rungs-and-habits.md`.
+  waiting marker; Home's Rung guide and each kind's next step (`aiq-home`, which read the pack text directly and first
+  showed `{run}` raw, caught by the fixture contract); README and the landing page examples; `docs/rungs-and-habits.md`.
 - **Control (build):** each move has a `status` line ("Recently, …. Try: …"); the pack has a check per kind
   (`checks."job.kind"`, else `job`) with `review` (proof for the person, F6) and `run` (a check the agent runs, F3 and
   F8); `compose_move` fills `{review}` / `{run}` in the status line, Try this and the Starter. The line ends
@@ -2112,6 +2113,7 @@ summary: >-
 - **Control (tests):** `every_status_line_names_its_step_and_fits_for_every_kind` (every move × every kind ≤ 104
   characters through the real composer and renderer, no unfilled slot), and
   `every_kind_has_a_check_and_every_run_check_is_one_the_analysis_counts` (F3/F8 moves use `{run}`, F6 moves use
-  `{review}`, every `run` names a counted check word); `PackV1::validate` requires a "Recently, " status per move.
+  `{review}`, every `run` names a counted check word), `home_shows_every_habit_with_its_check_filled_never_a_slot`
+  (run red without the Home fix); `PackV1::validate` requires a "Recently, " status per move.
 - **Rule:** a tip names the step the person takes, in words they can paste, for their kind of task, and only a step
   the analysis would credit.

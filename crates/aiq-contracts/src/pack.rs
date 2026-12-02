@@ -40,7 +40,7 @@ pub struct CheckDef {
 }
 
 /// Said when a kind has no check in the pack (a pack without `checks`, or a job no pack covers).
-pub const DEFAULT_CHECK: (&str, &str) = ("show proof it worked", "run the tests after each step");
+pub const DEFAULT_CHECK: (&str, &str) = ("show proof it worked", "run a test or check script after each step");
 
 impl PackV1 {
     /// The check for a kind: its own, else its job's, else the default.
