@@ -1,5 +1,5 @@
 //! `aiq team-tips [check] | add <folder> | off | auto | sign-in`: see and change where AIQ gets the team tips file
-//! (aiq.team-tips.v1). Nobody needs these by default: the core downloads the team's file or finds a clone by itself.
+//! (aiq.team-tips.v1). Nobody needs these by default: the core downloads the team's file by itself.
 //! Output names habits by id and counts entries; it never prints a tool's name, link or text, so running it
 //! from Claude Code or pasting it in a bug report shows nothing internal.
 use aiq_contracts::team_tips::FILE_NAME;
@@ -48,7 +48,7 @@ fn auto(paths: &Paths) -> ExitCode {
         println!("Could not change it: {e}");
         return ExitCode::from(1);
     }
-    team_tips::refresh_found(paths, team_tips::user_home().as_deref());
+    team_tips::refresh_found(paths);
     check(paths)
 }
 
@@ -77,7 +77,7 @@ pub fn source_line(source: &team_tips::Source, outcome: Option<&str>) -> String 
                 p.display()
             )
         }
-        team_tips::Source::Found(p) => format!("Team tips found by AIQ: {}\n", p.display()),
+        team_tips::Source::Found(p) => format!("Team tips from AIQ's download of your team's repo: {}\n", p.display()),
         team_tips::Source::None if outcome == Some("no_access") => {
             "AIQ couldn't reach your team's tips repo. Sign in once with: aiq team-tips sign-in\n".into()
         }

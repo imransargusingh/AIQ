@@ -122,7 +122,7 @@ async fn team_tips(action: String) -> Result<Snapshot, String> {
         let r = match action.as_str() {
             "off" => aiq_core::team_tips::set_off(&paths).map(|_| "off").map_err(|e| e.to_string()),
             "auto" => aiq_core::team_tips::set_folder(&paths, None)
-                .map(|_| tt(&paths, aiq_core::team_tips::user_home().as_deref()))
+                .map(|_| tt(&paths))
                 .map_err(|e| e.to_string()),
             "sign_in" => Ok(aiq_core::team_tips::sign_in(&paths)),
             _ => Err(format!("AIQ home can't do {action}.")),

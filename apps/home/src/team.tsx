@@ -28,8 +28,6 @@ export function teamTipsText(t: TeamTips): { line: string; action?: { label: str
   switch (t.state) {
     case "download":
       return { line: `${habits}. AIQ gets them from your team's repo every hour.`, action: { label: "Stop using", does: "off" } };
-    case "found":
-      return { line: `${habits}, from your team's folder on this computer.`, action: { label: "Stop using", does: "off" } };
     case "chosen":
       return { line: `${habits}, from the folder you chose.`, action: { label: "Stop using", does: "off" } };
     case "off":

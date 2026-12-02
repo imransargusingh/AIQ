@@ -1,8 +1,8 @@
 //! The team tips file (`aiq.team-tips.v1`, see `aiq_contracts::team_tips`): where it is and how it's read.
 //!
-//! Nobody has to set it up (Imran 2026-11-08: "I don't expect any user to have to run that step"): the core looks
-//! for a `team-tips.toml` one level inside the usual code folders at start and every hour, and records what it
-//! found in `team-tips-found.txt`. `aiq team-tips add <folder>` (or a choice in Home) writes `team-tips-folder.txt`,
+//! Nobody has to set it up (Imran 2026-11-08: "I don't expect any user to have to run that step"): the core
+//! downloads the team's repo at start and every hour, and records the download folder in `team-tips-found.txt`.
+//! A `team-tips.toml` lying in a code folder is never used by itself (Imran 2026-12-02). `aiq team-tips add <folder>` (or a choice in Home) writes `team-tips-folder.txt`,
 //! which wins; writing `off` there stops it, found or chosen. Hooks never search: they read the two small files. Every
 //! reader (the Copilot hook, the status line, `aiq show`, Home) reads `<folder>/team-tips.toml` in place, so a
 //! `git pull` of the team's repo updates it. Reading never fails a tip: any problem gives `None` plus a reason
@@ -45,7 +45,7 @@ pub enum Source {
     Off,
     /// The person chose this folder (`aiq team-tips add`).
     Chosen(PathBuf),
-    /// AIQ found this folder by itself.
+    /// AIQ's own download of the team's repo.
     Found(PathBuf),
 }
 
@@ -93,35 +93,11 @@ pub fn set_off(paths: &Paths) -> std::io::Result<()> {
     write_or_remove(&paths.team_tips_pointer(), Some(OFF))
 }
 
-/// The usual code folders under a user folder, searched one level deep. Most people clone next to their other
-/// repos; Visual Studio's default is `source\repos`.
-pub const ROOTS: &[&str] =
-    &["source/repos", "source", "repos", "src", "git", "code", "dev", "projects", "Documents/GitHub"];
-
 /// A folder holding a readable team tips file. Only a file that declares the format counts, so an unrelated
 /// `team-tips.toml` is never picked up.
 fn holds_team_tips(dir: &Path) -> bool {
     let f = dir.join(FILE_NAME);
     f.is_file() && read_file(&f).is_ok()
-}
-
-/// The first folder one level inside a usual code folder that holds a team tips file, by name order.
-pub fn discover(user_home: &Path) -> Option<PathBuf> {
-    for root in ROOTS {
-        let root = user_home.join(root);
-        let Ok(rd) = std::fs::read_dir(&root) else { continue };
-        let mut dirs: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
-        dirs.sort();
-        if let Some(d) = dirs.into_iter().find(|d| holds_team_tips(d)) {
-            return Some(d);
-        }
-    }
-    None
-}
-
-/// The person's user folder: `USERPROFILE` on Windows, `HOME` elsewhere.
-pub fn user_home() -> Option<PathBuf> {
-    ["USERPROFILE", "HOME"].iter().filter_map(std::env::var_os).find(|v| !v.is_empty()).map(PathBuf::from)
 }
 
 /// The team's repo AIQ downloads the file from. Set at build time from the release workflow's secret
@@ -199,21 +175,23 @@ pub fn download(paths: &Paths, url: &str) -> Result<&'static str, String> {
     }
 }
 
-/// The core's search (at start and every hour). Leaves a choice or "off" alone. First the team's repo (download),
-/// then a clone next to the person's other repos. A failed download keeps the last good copy, so going offline
-/// never drops the lines. Returns an outcome code for the log line (which never names a tool or the address).
-pub fn refresh_found(paths: &Paths, user_home: Option<&Path>) -> &'static str {
-    refresh_found_from(paths, user_home, repo_url().as_deref())
+/// The core's search (at start and every hour). Leaves a choice or "off" alone. Only the team's repo (download) is
+/// used: AIQ never adopts a `team-tips.toml` it finds in a code folder, because any cloned repo could hold one
+/// and its lines would show as "Tool to try" (review finding X; Imran 2026-12-02). A failed download keeps the
+/// last good copy, so going offline never drops the lines. Returns an outcome code for the log line (which never
+/// names a tool or the address).
+pub fn refresh_found(paths: &Paths) -> &'static str {
+    refresh_found_from(paths, repo_url().as_deref())
 }
 
-pub fn refresh_found_from(paths: &Paths, user_home: Option<&Path>, url: Option<&str>) -> &'static str {
-    let outcome = search(paths, user_home, url);
+pub fn refresh_found_from(paths: &Paths, url: Option<&str>) -> &'static str {
+    let outcome = search(paths, url);
     let _ = paths.ensure_dirs();
     let _ = write_or_remove(&paths.team_tips_outcome(), Some(outcome));
     outcome
 }
 
-/// The last search's outcome code (`downloaded`, `updated`, `no_access`, `found_clone`, `none`, ...), for Home.
+/// The last search's outcome code (`downloaded`, `updated`, `no_access`, `none`, ...), for Home.
 pub fn last_outcome(paths: &Paths) -> Option<String> {
     first_line(&paths.team_tips_outcome())
 }
@@ -230,10 +208,10 @@ pub fn sign_in(paths: &Paths) -> &'static str {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
-    refresh_found(paths, user_home().as_deref())
+    refresh_found(paths)
 }
 
-fn search(paths: &Paths, user_home: Option<&Path>, url: Option<&str>) -> &'static str {
+fn search(paths: &Paths, url: Option<&str>) -> &'static str {
     if first_line(&paths.team_tips_pointer()).is_some() {
         return "chosen_or_off";
     }
@@ -247,14 +225,11 @@ fn search(paths: &Paths, user_home: Option<&Path>, url: Option<&str>) -> &'stati
         };
     }
     let dl = paths.team_tips_download();
-    let found = if holds_team_tips(&dl) { Some(dl) } else { user_home.and_then(discover) };
+    let found = holds_team_tips(&dl).then_some(dl);
     let _ = paths.ensure_dirs();
+    // Overwrites a clone an older AIQ found by itself, so it stops being used at the first search.
     let _ = write_or_remove(&paths.team_tips_found(), found.as_ref().map(|p| p.display().to_string()).as_deref());
-    match (&found, outcome) {
-        (None, _) => "none",
-        (Some(p), o) if *p == paths.team_tips_download() => o,
-        (Some(_), _) => "found_clone",
-    }
+    if found.is_some() { outcome } else { "none" }
 }
 
 /// What reading the file gave. `Problem` carries a reason in AIQ's words and never the file's text.
@@ -379,37 +354,35 @@ link = "https://example.com/guide"
         assert!(matches!(read(&paths), Status::NotSet));
     }
 
+    /// Review finding X (Imran 2026-12-02): a valid `team-tips.toml` in a code folder is never adopted by itself.
+    /// Only the download, or a folder the person chose, gives "Tool to try" lines. A clone an older AIQ found is
+    /// forgotten at the first search.
     #[test]
-    fn found_by_itself_next_to_other_repos_and_the_persons_choice_or_off_wins() {
+    fn a_file_in_a_code_folder_is_never_used_by_itself_and_the_persons_choice_or_off_wins() {
         let home = tempfile::tempdir().unwrap();
         let data = tempfile::tempdir().unwrap();
         let paths = Paths::at(data.path());
         let repos = home.path().join("source/repos");
-        for d in ["AIQ", "AIQ-Data", "other"] {
+        for d in ["AIQ-Data", "other"] {
             std::fs::create_dir_all(repos.join(d)).unwrap();
         }
-        // An unrelated team-tips.toml (not the format) is never picked up.
-        std::fs::write(repos.join("AIQ/team-tips.toml"), "name = 1").unwrap();
-        assert_eq!(refresh_found_from(&paths, Some(home.path()), None), "none");
-        assert_eq!(source(&paths), Source::None);
         std::fs::write(repos.join("AIQ-Data").join(FILE_NAME), GOOD).unwrap();
-        assert_eq!(refresh_found_from(&paths, Some(home.path()), None), "found_clone");
-        assert_eq!(source(&paths), Source::Found(repos.join("AIQ-Data")));
-        assert!(load(&paths).is_some(), "no step needed");
+        assert_eq!(refresh_found_from(&paths, None), "none");
+        assert_eq!(source(&paths), Source::None);
+        assert!(load(&paths).is_none(), "a clone in a code folder is not used");
+        // An older AIQ wrote the clone as found: the next search forgets it.
+        std::fs::write(paths.team_tips_found(), repos.join("AIQ-Data").display().to_string()).unwrap();
+        assert_eq!(refresh_found_from(&paths, None), "none");
+        assert_eq!(source(&paths), Source::None);
         // Off sticks, and the hourly search leaves it alone.
         set_off(&paths).unwrap();
-        assert_eq!(refresh_found_from(&paths, Some(home.path()), None), "chosen_or_off");
+        assert_eq!(refresh_found_from(&paths, None), "chosen_or_off");
         assert_eq!(source(&paths), Source::Off);
         assert!(load(&paths).is_none());
-        // A chosen folder wins over a found one.
-        set_folder(&paths, Some(&repos.join("other"))).unwrap();
-        assert_eq!(source(&paths), Source::Chosen(repos.join("other")));
-        // Back to automatic: found again on the next search; a deleted clone is forgotten.
-        set_folder(&paths, None).unwrap();
-        assert_eq!(refresh_found_from(&paths, Some(home.path()), None), "found_clone");
-        std::fs::remove_file(repos.join("AIQ-Data").join(FILE_NAME)).unwrap();
-        assert_eq!(refresh_found_from(&paths, Some(home.path()), None), "none");
-        assert_eq!(source(&paths), Source::None);
+        // A folder the person chose is used.
+        set_folder(&paths, Some(&repos.join("AIQ-Data"))).unwrap();
+        assert_eq!(source(&paths), Source::Chosen(repos.join("AIQ-Data")));
+        assert!(load(&paths).is_some());
     }
 
     /// The team's repo, downloaded with git (a local repo stands in for the team's git host): no clone or step by the
@@ -433,18 +406,18 @@ link = "https://example.com/guide"
         g(team.path(), &["add", "."]);
         g(team.path(), &["commit", "-q", "-m", "one"]);
         let url = format!("file://{}", team.path().display());
-        assert_eq!(refresh_found_from(&paths, None, Some(&url)), "downloaded");
+        assert_eq!(refresh_found_from(&paths, Some(&url)), "downloaded");
         assert_eq!(source(&paths), Source::Found(paths.team_tips_download()));
         let id = aiq_domain::coach::tip_id("check_code");
         assert!(line_on(&paths, "copilot-cli", &id).unwrap().contains("Example Test Runner"));
         std::fs::write(team.path().join(FILE_NAME), GOOD.replace("Example Test Runner", "Example Two")).unwrap();
         g(team.path(), &["commit", "-q", "-am", "two"]);
-        assert_eq!(refresh_found_from(&paths, None, Some(&url)), "updated");
+        assert_eq!(refresh_found_from(&paths, Some(&url)), "updated");
         assert!(line_on(&paths, "copilot-cli", &id).unwrap().contains("Example Two"));
         // Offline or no access: the last good copy stays in use.
         let gone = format!("file://{}", data.path().join("nowhere").display());
         std::fs::remove_dir_all(paths.team_tips_download().join(".git")).unwrap();
-        assert_eq!(refresh_found_from(&paths, None, Some(&gone)), "no_access");
+        assert_eq!(refresh_found_from(&paths, Some(&gone)), "no_access");
         assert!(line_on(&paths, "copilot-cli", &id).is_some());
     }
 

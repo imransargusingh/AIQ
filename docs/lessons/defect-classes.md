@@ -1925,6 +1925,11 @@ summary: >-
   absent; diagnostics `a_failed_label_carries_only_its_cause_word` reads a pre-fix line.
 - **Rule:** a privacy promise ships with an outside test set built from the world's shapes, not from the code's
   list. A log never takes text from a tool or a model; it takes a code from a fixed list.
+- **Sibling (same review, 2026-12-02):** the privacy page says team tips exist "only in builds made with a team
+  tips repo", yet AIQ adopted the first valid `team-tips.toml` one level inside common code folders, with no
+  question, and showed its lines as "Tool to try". Imran chose to stop looking: only the download or a folder the
+  person picks counts, and a clone an older AIQ found is forgotten at the first search. Test:
+  `a_file_in_a_code_folder_is_never_used_by_itself_and_the_persons_choice_or_off_wins`.
 
 ### DC-111 — A release build that takes its tools by a tag that can move
 - **Signature:** 2026-12-01 review, finding X. `release.yml` took `actions/checkout`, `dtolnay/rust-toolchain`,
