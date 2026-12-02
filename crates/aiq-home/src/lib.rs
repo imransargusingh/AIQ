@@ -6,7 +6,7 @@
 //! guessed: tasks are counted, never judged here.
 use aiq_contracts::card::CardV1;
 use aiq_contracts::codes;
-use aiq_contracts::pack::PackV1;
+use aiq_contracts::pack::{PackV1, fill_check};
 pub use aiq_core::autostart::CoreState;
 use aiq_core::paths::Paths;
 use aiq_domain::automated::folder_key;
@@ -1070,14 +1070,16 @@ fn empty(paths: &Paths, pack: &PackV1, now: Now) -> Snapshot {
         guide: pack
             .moves
             .iter()
-            .map(|m| GuideMove {
+            .map(|m| (m, pack.check_for(&m.job, "")))
+            // The guide has no kind: a habit of one job reads that job's check, an all-kinds habit the default.
+            .map(|(m, check)| GuideMove {
                 move_id: m.move_id.clone(),
                 step: m.step,
                 job: m.job.clone(),
                 habit: m.habit.clone(),
                 why: m.why.clone(),
-                try_this: m.try_this.clone(),
-                starter: m.starter.clone(),
+                try_this: fill_check(&m.try_this, &check),
+                starter: fill_check(&m.starter, &check),
                 counts: m.counts.clone(),
             })
             .collect(),
@@ -2011,13 +2013,15 @@ fn coach_view(
         (w.tasks, w.finished) = (ws.tasks, ws.finished);
     }
     c.untyped = judged.iter().filter(|t| !t.uncertain() && t.task_type.is_none()).count() as u32;
-    let move_out = |id: &str| {
+    // The kind's own check fills the move's `{review}` / `{run}`, as on the tip (`compose_move`).
+    let move_out = |id: &str, job: &str, task_type: &str| {
+        let check = pack.check_for(job, task_type);
         pack.moves.iter().find(|m| m.move_id == id).map(|m| MoveOut {
             move_id: m.move_id.clone(),
             habit: m.habit.clone(),
             why: m.why.clone(),
-            try_this: m.try_this.clone(),
-            starter: m.starter.clone(),
+            try_this: fill_check(&m.try_this, &check),
+            starter: fill_check(&m.starter, &check),
         })
     };
     let kind = |r: &coach::TypeRow| {
@@ -2032,13 +2036,13 @@ fn coach_view(
             today: r.today,
             potential: r.potential,
             state: r.state.as_str(),
-            next: r.move_id.as_deref().and_then(move_out),
+            next: r.move_id.as_deref().and_then(|m| move_out(m, &r.job, &r.task_type)),
             // Flagged steps other than the one this card already shows, each with its own Undo.
             flagged: r
                 .flagged
                 .iter()
                 .filter(|m| r.state != coach::RowState::Flagged || r.move_id.as_ref() != Some(*m))
-                .filter_map(|m| move_out(m))
+                .filter_map(|m| move_out(m, &r.job, &r.task_type))
                 .collect(),
             ranked_last: r
                 .move_id

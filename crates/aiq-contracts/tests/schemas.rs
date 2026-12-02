@@ -73,6 +73,7 @@ fn card_schema_accepts_card_and_rejects_multiline_noticed() {
         evidence_ref: "aiq show c1".into(),
         pack_version: "1".into(),
         starter: None,
+        status: None,
     };
     assert!(s.is_valid(&serde_json::to_value(&c).unwrap()));
     c.starter = Some("Write tests for <function>.".into());

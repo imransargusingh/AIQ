@@ -20,6 +20,10 @@ pub struct CardV1 {
     /// (never sent). Absent on other cards.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starter: Option<String>,
+    /// Next-rung tips: the Copilot CLI status line's text, naming the exact step. Absent on other cards and on
+    /// cards made before it existed: the line then shows `noticed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
 }
 
 /// Claude Code renderer: the text that follows Claude Code's own "Stop says: " prefix.
@@ -60,21 +64,27 @@ fn badge(plain: &str) -> String {
 /// prompt text. With colour it looks like the Claude Code card: the whole line yellow, "AIQ tip:" a badge
 /// (Imran, laptop check 2026-11-01); `NO_COLOR` gives plain text. It ends in `aiq show` with no id: the
 /// 36-character id made the line 133 characters, cut off in a narrow terminal (tip examples 2026-11-08),
-/// and `aiq show` alone opens the latest tip, which is the one on this line.
+/// and `aiq show` alone opens the latest tip, which is the one on this line. It reads `!aiq show`: typed at the
+/// Copilot prompt, a line starting with `!` runs in the shell without going to the model (GitHub's Copilot CLI
+/// docs, "Global shortcuts"); bare `aiq show` was a request to the agent (Imran 2026-12-02: "not clear to users").
 pub fn render_status_line(card: &CardV1, color: bool) -> String {
     render_status_line_with_tool(card, color, None)
 }
 
-/// The status line's length cap with a team tool added (project rule: the Copilot line stays near 104).
+/// The status line's length cap (project rule: the Copilot line stays near 104). A team tool is added only
+/// within it, and every next-rung tip fits it for every kind (pack test).
 pub const STATUS_LINE_TOOL_CAP: usize = 104;
+
+/// How every tip line ends: where the full tip is, as the person types it at the Copilot prompt.
+pub const STATUS_LINE_END: &str = " · more: !aiq show";
 
 /// The status line, naming the team's tool ("· try <tool>") only when the line stays within
 /// `STATUS_LINE_TOOL_CAP`; a long tip keeps today's line, and the tool shows in the conversation card.
 pub fn render_status_line_with_tool(card: &CardV1, color: bool, tool: Option<&str>) -> String {
-    let noticed = card.noticed.trim_end_matches('.');
-    let mut plain = format!("AIQ tip: {noticed} · aiq show");
+    let text = card.status.as_deref().unwrap_or(&card.noticed).trim_end_matches('.');
+    let mut plain = format!("AIQ tip: {text}{STATUS_LINE_END}");
     if let Some(t) = tool {
-        let with = format!("AIQ tip: {noticed} · try {t} · aiq show");
+        let with = format!("AIQ tip: {text} · try {t}{STATUS_LINE_END}");
         if with.chars().count() <= STATUS_LINE_TOOL_CAP {
             plain = with;
         }
@@ -88,7 +98,7 @@ pub fn render_status_line_with_tool(card: &CardV1, color: bool, tool: Option<&st
 /// The shrunk status line once the full tip has had its time ("two prompts or 5 minutes" setting). Yellow
 /// like the tip, so it still reads as AIQ's; no badge, because the tip itself has already been seen.
 pub fn render_waiting_marker(color: bool) -> String {
-    let plain = "1 tip waiting · aiq show";
+    let plain = "1 tip waiting · more: !aiq show";
     if color { format!("{LINE_ON}{plain}{LINE_OFF}") } else { plain.to_owned() }
 }
 
@@ -154,22 +164,23 @@ mod tests {
             evidence_ref: "aiq show 01J".into(),
             pack_version: "bundled-1".into(),
             starter: None,
+            status: None,
         }
     }
 
     #[test]
     fn render_status_line_is_one_line_with_details_command() {
         let plain = render_status_line(&card(), false);
-        assert_eq!(plain, "AIQ tip: you've reworded this request 3 times without adding new details · aiq show");
+        assert_eq!(plain, "AIQ tip: you've reworded this request 3 times without adding new details · more: !aiq show");
         assert!(!plain.contains('\n') && plain.chars().count() <= 100);
         let colored = render_status_line(&card(), true);
         assert!(
             colored.starts_with("\u{1b}[22;33m\u{1b}[1;30;43mAIQ tip:\u{1b}[22;49;33m ") && !colored.contains('\n')
         );
-        assert!(colored.ends_with(" · aiq show\u{1b}[39m"), "whole line yellow, as the Claude Code card");
+        assert!(colored.ends_with(" · more: !aiq show\u{1b}[39m"), "whole line yellow, as the Claude Code card");
         assert_eq!(strip_sgr(&colored), plain, "same words as the plain line");
-        assert_eq!(render_waiting_marker(false), "1 tip waiting · aiq show");
-        assert_eq!(render_waiting_marker(true), "\u{1b}[22;33m1 tip waiting · aiq show\u{1b}[39m");
+        assert_eq!(render_waiting_marker(false), "1 tip waiting · more: !aiq show");
+        assert_eq!(render_waiting_marker(true), "\u{1b}[22;33m1 tip waiting · more: !aiq show\u{1b}[39m");
     }
 
     #[test]
@@ -259,7 +270,7 @@ mod tests {
         let short = CardV1 { noticed: "a quick check was skipped.".into(), ..c.clone() };
         assert_eq!(
             render_status_line_with_tool(&short, false, Some("Tool X")),
-            "AIQ tip: a quick check was skipped · try Tool X · aiq show"
+            "AIQ tip: a quick check was skipped · try Tool X · more: !aiq show"
         );
         let long = CardV1 { noticed: "x".repeat(90), ..c };
         assert_eq!(render_status_line_with_tool(&long, false, Some("Tool X")), render_status_line(&long, false));

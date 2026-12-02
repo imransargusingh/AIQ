@@ -231,7 +231,28 @@ def build() -> str:
     w("- **How AIQ notices it** says what the analysis counts as doing the habit.")
     w("- **Starter** is a prompt to copy and fill in. The parts in angle brackets are yours. AIQ never sends it.")
     w("- **Tip opens with** is how the tip starts when AIQ spots the gap; the tip then adds the Try this text. "
-      "`{type}` becomes the Kind of task, such as \"fixing a bug, test or build error\".\n")
+      "`{type}` becomes the Kind of task, such as \"fixing a bug, test or build error\".")
+    w("- **Copilot CLI status line** is the one line under the Copilot prompt. It ends in `· more: !aiq show`; "
+      "typed at the Copilot prompt, `!aiq show` opens the full tip.")
+    w("- `{review}` and `{run}` become the kind's check from **Checks for each kind** below, in the status line, "
+      "Try this and the Starter.\n")
+
+    w("## Checks for each kind\n")
+    w("A tip that asks for a check names the exact one for the kind of task. **Proof to ask for** (`{review}`) is "
+      "what the agent shows so you can check the result before you use it. **Check the agent runs** (`{run}`) "
+      "always names a test, build, lint, link check or check script, because only those count as the agent "
+      "checking.\n")
+    w("| Kind of task | Proof to ask for | Check the agent runs |")
+    w("|---|---|---|")
+    checks = pack.get("checks", {})
+    for j, jn in JOBS:
+        for jj, t, lbl in live:
+            if jj == j and f"{j}.{t}" in checks:
+                c = checks[f"{j}.{t}"]
+                w(f"| {lbl} | {c['review']} | {c['run']} |")
+        if j in checks:
+            w(f"| *Any other kind ({jn})* | {checks[j]['review']} | {checks[j]['run']} |")
+    w("")
 
     for j, jn in JOBS:
         w(f"## {jn}\n")
@@ -250,6 +271,7 @@ def build() -> str:
                 w(f"- **Try this:** {cap(m['try_this'])}")
                 w(f"- **How AIQ notices it:** {m['counts']}")
                 w(f"- **Tip opens with:** \"AIQ tip: {m['noticed']}\"")
+                w(f"- **Copilot CLI status line:** \"AIQ tip: {m['status']} · more: !aiq show\"")
                 w(f"- **Starter:**\n\n  ```text\n  {m['starter']}\n  ```\n")
     return "\n".join(L).rstrip("\n") + "\n"
 

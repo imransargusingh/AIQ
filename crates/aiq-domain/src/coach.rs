@@ -1729,6 +1729,7 @@ mod tests {
             job: job.into(),
             habit: format!("habit {id}"),
             noticed: "this looks like {type}. x".into(),
+            status: "Recently, x. Try: y".into(),
             why: "w".into(),
             try_this: "t".into(),
             starter: "s".into(),

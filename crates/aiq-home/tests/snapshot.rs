@@ -1077,3 +1077,18 @@ fn a_release_notice_has_no_rung_of_its_own_on_home() {
     let kinds: Vec<(&str, u32)> = c.kinds.iter().map(|k| (k.task_type.as_str(), k.tasks)).collect();
     assert_eq!(kinds, [("release", 3)], "a notice is no task of the kind");
 }
+
+/// Home shows a habit's Try this and starter with the kind's check filled in, as the tip does, never the pack's
+/// `{review}` / `{run}` slots (DC-160: the Rung guide and a kind's next step read the pack text directly).
+#[test]
+fn home_shows_every_habit_with_its_check_filled_never_a_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    let paths = Paths::at(dir.path());
+    seed::coaching(&paths);
+    let s = snap(&paths);
+    let json = serde_json::to_string(&s).unwrap();
+    assert!(!json.contains("{run}") && !json.contains("{review}"), "an unfilled check slot reached Home");
+    let split = s.guide.iter().find(|m| m.move_id == "split_and_check").unwrap();
+    assert!(split.starter.contains(aiq_contracts::pack::DEFAULT_CHECK.1), "{}", split.starter);
+    assert!(!s.coaching.kinds.is_empty());
+}

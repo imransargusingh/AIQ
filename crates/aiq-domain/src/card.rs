@@ -1,6 +1,6 @@
 //! Card composer: one Tip + one Signal → one `aiq.card.v1`. Never quotes prompt text.
 use aiq_contracts::card::{CardV1, SCHEMA};
-use aiq_contracts::pack::{MoveDef, Tip};
+use aiq_contracts::pack::{CheckDef, MoveDef, Tip, fill_check};
 
 pub fn compose(tip: &Tip, reprompt_count: u32, card_id: &str, pack_version: &str) -> CardV1 {
     CardV1 {
@@ -14,12 +14,21 @@ pub fn compose(tip: &Tip, reprompt_count: u32, card_id: &str, pack_version: &str
         evidence_ref: format!("aiq show {card_id}"),
         pack_version: pack_version.to_owned(),
         starter: None,
+        status: None,
     }
 }
 
 /// A next-rung tip (design coaching-from-rungs): the move's pack text, with `{type}` filled by the task
-/// type's label. Everything on the card is pack-written; nothing comes from a model or a prompt.
-pub fn compose_move(m: &MoveDef, job: &str, task_type: &str, card_id: &str, pack_version: &str) -> CardV1 {
+/// type's label and `{review}` / `{run}` by that kind's check (`PackV1::check_for`). Everything on the card is
+/// pack-written; nothing comes from a model or a prompt.
+pub fn compose_move(
+    m: &MoveDef,
+    check: &CheckDef,
+    job: &str,
+    task_type: &str,
+    card_id: &str,
+    pack_version: &str,
+) -> CardV1 {
     CardV1 {
         schema: SCHEMA.into(),
         card_id: card_id.to_owned(),
@@ -27,10 +36,11 @@ pub fn compose_move(m: &MoveDef, job: &str, task_type: &str, card_id: &str, pack
         tip_id: crate::coach::tip_id(&m.move_id),
         noticed: m.noticed.replace("{type}", &crate::coach::card_label(job, task_type)),
         why: m.why.clone(),
-        try_this: m.try_this.clone(),
+        try_this: fill_check(&m.try_this, check),
         evidence_ref: format!("aiq show {card_id}"),
         pack_version: pack_version.to_owned(),
-        starter: Some(m.starter.clone()),
+        starter: Some(fill_check(&m.starter, check)),
+        status: (!m.status.is_empty()).then(|| fill_check(&m.status, check)),
     }
 }
 

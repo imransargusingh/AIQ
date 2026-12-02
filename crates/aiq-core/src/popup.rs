@@ -90,6 +90,7 @@ mod tests {
             evidence_ref: "aiq show 01J".into(),
             pack_version: "p".into(),
             starter: None,
+            status: None,
         }
     }
 
