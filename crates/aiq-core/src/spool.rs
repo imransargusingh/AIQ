@@ -87,17 +87,41 @@ pub fn pending(dir: &Path) -> usize {
     frames(dir).map_or(0, |v| v.len())
 }
 
-/// Take every whole frame in `dir`: read each file, then remove it. A temporary file is a frame still being
-/// written and is left for the next drain, unless it is stale.
-pub fn take_frames(dir: &Path) -> io::Result<Vec<String>> {
-    let mut lines = Vec::new();
+/// Frames read from `dir` by `take_frames`. Their files stay until `remove` is called, after the frames are ingested.
+#[derive(Debug, Default)]
+pub struct Taken {
+    pub lines: Vec<String>,
+    files: Vec<std::path::PathBuf>,
+    /// Frame files that could not be read now. Left in place for the next drain.
+    pub unreadable: usize,
+}
+
+impl Taken {
+    /// Remove the files of the frames that were read. Returns how many could not be removed: those are read again at
+    /// the next drain, and the core drops an event it has already decided.
+    pub fn remove(&self) -> usize {
+        self.files
+            .iter()
+            .filter(|p| std::fs::remove_file(p).is_err_and(|e| e.kind() != io::ErrorKind::NotFound))
+            .count()
+    }
+}
+
+/// Read every whole frame in `dir`, oldest first, without removing it. A file that cannot be read (a scanner holding
+/// it on Windows) is counted and left for the next drain; it never stops the others. The old drain removed each file
+/// as it read it and gave up at the first error, so the frames it had already taken were dropped (review K, DC-122).
+/// A temporary file is a frame still being written and is left for the next drain, unless it is stale.
+pub fn take_frames(dir: &Path) -> io::Result<Taken> {
+    let mut t = Taken::default();
     for (p, _) in frames(dir)? {
         match std::fs::read_to_string(&p) {
-            Ok(s) => lines.extend(s.lines().map(str::to_owned)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
-            Err(e) => return Err(e),
+            Ok(s) => {
+                t.lines.extend(s.lines().map(str::to_owned));
+                t.files.push(p);
+            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => t.unreadable += 1,
         }
-        std::fs::remove_file(&p)?;
     }
     if let Ok(rd) = std::fs::read_dir(dir) {
         for e in rd.flatten() {
@@ -108,7 +132,7 @@ pub fn take_frames(dir: &Path) -> io::Result<Vec<String>> {
             }
         }
     }
-    Ok(lines)
+    Ok(t)
 }
 
 fn create_dir_user_only(dir: &Path) -> io::Result<()> {
@@ -242,11 +266,14 @@ mod tests {
         // Frame files: a drain while one is being written sees only its temporary file and leaves it.
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join(".e1.1.tmp"), "half").unwrap();
-        assert!(take_frames(&dir).unwrap().is_empty());
+        assert!(take_frames(&dir).unwrap().lines.is_empty());
         assert!(dir.join(".e1.1.tmp").exists(), "a frame being written is left alone");
         assert_eq!(append_frame(&dir, "e2", "frame two", MAX_SPOOL_BYTES).unwrap(), 0);
         assert_eq!(pending(&dir), 1);
-        assert_eq!(take_frames(&dir).unwrap(), vec!["frame two"]);
+        let got = take_frames(&dir).unwrap();
+        assert_eq!(got.lines, vec!["frame two"]);
+        assert_eq!(pending(&dir), 1, "kept until its frames are ingested");
+        assert_eq!(got.remove(), 0);
         assert_eq!(pending(&dir), 0);
     }
 
@@ -258,13 +285,32 @@ mod tests {
             let n = append_frame(&dir, &format!("e{i:02}"), &format!("line{i:02}-xxxxxxxxx"), 100).unwrap();
             assert_eq!(n, usize::from(i >= 5), "{i}");
         }
-        let got = take_frames(&dir).unwrap();
+        let got = take_frames(&dir).unwrap().lines;
         assert_eq!(got.first().map(String::as_str), Some("line05-xxxxxxxxx"));
         assert_eq!(got.last().map(String::as_str), Some("line09-xxxxxxxxx"));
         assert_eq!(append_frame(&dir, "big", &"z".repeat(200), 100).unwrap(), 1);
         assert!(append_frame(&dir, "../..", "x", 100).is_err());
         assert_eq!(append_frame(&dir, "a/../b", "x", 100).unwrap(), 0, "only the safe characters are kept");
         assert!(dir.join("ab.jsonl").exists());
+    }
+
+    /// DC-122: one frame file that cannot be read loses nothing. The drain read and removed frames one by one and gave
+    /// up at the first error, dropping the frames it had already taken (measured: two prompts gone).
+    #[test]
+    fn one_unreadable_frame_file_loses_no_frame() {
+        let d = TempDir::new().unwrap();
+        let dir = d.path().join("spool.d");
+        for i in 1..=3 {
+            append_frame(&dir, &format!("e{i}"), &format!("frame {i}"), MAX_SPOOL_BYTES).unwrap();
+        }
+        // A file that cannot be read as a frame: here a folder with a frame's name (a held file on Windows).
+        std::fs::create_dir(dir.join("e2b.jsonl")).unwrap();
+        let got = take_frames(&dir).unwrap();
+        assert_eq!(got.lines, vec!["frame 1", "frame 2", "frame 3"], "the frames around it are all taken");
+        assert_eq!(got.unreadable, 1);
+        assert_eq!(pending(&dir), 4, "nothing is removed before its frames are ingested");
+        assert_eq!(got.remove(), 0);
+        assert_eq!(pending(&dir), 1, "the unreadable file stays for the next drain");
     }
 
     #[test]

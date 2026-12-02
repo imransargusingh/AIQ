@@ -366,13 +366,23 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
 }
 
 pub fn drain_spool<C: aiq_domain::clock::Clock>(paths: &Paths, svc: &mut Service<C>, counters: &Counters) {
-    // Frames an older hook appended to the single file, then the frame files (DC-048).
+    // Frames an older hook appended to the single file, then the frame files (DC-048). Frame files are removed only
+    // after their frames are ingested (DC-122), so a drain that stops part way loses nothing.
     let mut lines = Vec::new();
-    for got in [spool::take(&paths.spool(), &paths.spool_draining()), spool::take_frames(&paths.spool_dir())] {
-        match got {
-            Ok(l) => lines.extend(l),
-            Err(e) => warn!(error = %e, "spool drain failed"),
+    match spool::take(&paths.spool(), &paths.spool_draining()) {
+        Ok(l) => lines.extend(l),
+        Err(e) => warn!(error = %e, "spool drain failed"),
+    }
+    let taken = match spool::take_frames(&paths.spool_dir()) {
+        Ok(t) => t,
+        Err(e) => {
+            warn!(error = %e, "spool drain failed");
+            spool::Taken::default()
         }
+    };
+    lines.extend(taken.lines.iter().cloned());
+    for _ in 0..taken.unreadable {
+        counters.inc(codes::SPOOL_UNREADABLE);
     }
     if lines.is_empty() {
         return;
@@ -381,9 +391,12 @@ pub fn drain_spool<C: aiq_domain::clock::Clock>(paths: &Paths, svc: &mut Service
     for _ in 0..bad {
         counters.inc(codes::SPOOL_BAD_LINE);
     }
-    info!(lines = frames.len(), bad, "spool drained");
+    info!(lines = frames.len(), bad, unreadable = taken.unreadable, "spool drained");
     for f in frames {
         svc.ingest(&f.event, f.trace_id.as_deref());
+    }
+    for _ in 0..taken.remove() {
+        counters.inc(codes::SPOOL_UNREADABLE);
     }
 }
 

@@ -1098,15 +1098,23 @@ impl Store {
             .map_err(err(codes::STORE_OPEN))
     }
 
-    /// Is this exact prompt text already stored for the session? (A message read from Copilot's log that the
-    /// hook also sent.)
-    pub fn prompt_text_seen(&self, surface: &str, session: &str, text: &str) -> Result<bool> {
+    /// Is this exact prompt text stored for the session within `window_ms` of `ts_ms`? (A message read from Copilot's
+    /// log that the hook also sent.) Matched by time, not by text alone: a person who types the same words again later in
+    /// the session ("try again") typed a new message, and the text-only match dropped it (review K, DC-120).
+    pub fn prompt_text_near(
+        &self,
+        surface: &str,
+        session: &str,
+        text: &str,
+        ts_ms: i64,
+        window_ms: i64,
+    ) -> Result<bool> {
         self.conn
             .query_row(
                 "SELECT EXISTS (SELECT 1 FROM event e JOIN content c ON c.event_id = e.event_id
                                 WHERE e.surface = ?1 AND e.surface_session_id = ?2 AND e.kind = 'prompt'
-                                AND c.text = ?3)",
-                params![surface, session, text],
+                                AND c.text = ?3 AND ABS(e.ts_utc_ms - ?4) <= ?5)",
+                params![surface, session, text, ts_ms, window_ms],
                 |r| r.get(0),
             )
             .map_err(err(codes::STORE_OPEN))
