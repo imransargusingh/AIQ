@@ -1,8 +1,8 @@
 //! The team tips file (`aiq.team-tips.v1`, see `aiq_contracts::team_tips`): where it is and how it's read.
 //!
-//! Nobody has to set it up (Imran 2026-11-08: "I don't expect any user to have to run that step"): the core looks
-//! for a `team-tips.toml` one level inside the usual code folders at start and every hour, and records what it
-//! found in `team-tips-found.txt`. `aiq team-tips add <folder>` (or a choice in Home) writes `team-tips-folder.txt`,
+//! Nobody has to set it up (Imran 2026-11-08: "I don't expect any user to have to run that step"): the core
+//! downloads the team's repo at start and every hour, and records the download folder in `team-tips-found.txt`.
+//! A `team-tips.toml` lying in a code folder is never used by itself (Imran 2026-12-02). `aiq team-tips add <folder>` (or a choice in Home) writes `team-tips-folder.txt`,
 //! which wins; writing `off` there stops it, found or chosen. Hooks never search: they read the two small files. Every
 //! reader (the Copilot hook, the status line, `aiq show`, Home) reads `<folder>/team-tips.toml` in place, so a
 //! `git pull` of the team's repo updates it. Reading never fails a tip: any problem gives `None` plus a reason

@@ -176,7 +176,8 @@ export function Data(ctx: Ctx) {
               {toolName(one.tool)} · {when(one.ts_ms, snap.now_ms, snap.offset_min)}
             </p>
             <p>
-              AIQ deletes this prompt's text from this computer. It keeps only that a prompt was sent, when, and from which tool and folder, so
+              AIQ deletes this prompt's text from this computer, with its imported copy and what the analysis wrote about its task. Your
+              other computers delete it when they next sync. AIQ keeps only that a prompt was sent, when, and from which tool and folder, so
               your task counts stay right. This can't be undone.
             </p>
             {oneErr && (
@@ -202,6 +203,9 @@ export function Data(ctx: Ctx) {
               This deletes {plural(d.events, "event")}
               {d.imported_sessions > 0 && <>, {plural(d.imported_sessions, "imported session")}</>}, {plural(snap.tips.length, "tip")} and the prompts behind them. It can't be undone. Your tools and your work aren't affected.
             </p>
+            {snap.sync?.setting === "on" && (
+              <p>Sync turns off on this computer. Your other computers keep their own copy. You can turn sync on again in Settings.</p>
+            )}
             <div className="field">
               <label htmlFor="forget">Type forget to confirm</label>
               <input

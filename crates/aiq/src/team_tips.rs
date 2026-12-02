@@ -1,5 +1,5 @@
 //! `aiq team-tips [check] | add <folder> | off | auto | sign-in`: see and change where AIQ gets the team tips file
-//! (aiq.team-tips.v1). Nobody needs these by default: the core downloads the team's file or finds a clone by itself.
+//! (aiq.team-tips.v1). Nobody needs these by default: the core downloads the team's file by itself.
 //! Output names habits by id and counts entries; it never prints a tool's name, link or text, so running it
 //! from Claude Code or pasting it in a bug report shows nothing internal.
 use aiq_contracts::team_tips::FILE_NAME;

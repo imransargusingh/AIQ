@@ -354,6 +354,8 @@ pub struct KindRow {
     pub state: &'static str,
     /// The move coached (state coach) or flagged (state flagged).
     pub next: Option<MoveOut>,
+    /// Steps flagged "This doesn't fit" for this kind that `next` skipped, so each can be undone.
+    pub flagged: Vec<MoveOut>,
     /// Two "Not helpful" answers in 30 days: ranked last.
     pub ranked_last: bool,
     /// The newest task of this kind, and the judge's own words about it (plain text, TR-5).
@@ -1981,7 +1983,8 @@ fn coach_view(
     use aiq_domain::coach;
     let p = &pack.coach;
     let habits = coach::habits(judged, &pack.moves, now.utc_ms, now.offset_min, p);
-    let rows = coach::type_rows(judged, &pack.moves, flags, &coach::adopted(&habits), now.utc_ms, p);
+    let skip = coach::skipped(&habits, feedback, &pack.moves, now.utc_ms, p);
+    let rows = coach::type_rows(judged, &pack.moves, flags, &skip, now.utc_ms, p);
     let sp = coach::split(judged, &rows, now.utc_ms - WINDOW_DAYS * DAY_MS, now.utc_ms + 1);
     c.split = SplitOut {
         tasks: sp.tasks,
@@ -2020,6 +2023,13 @@ fn coach_view(
             potential: r.potential,
             state: r.state.as_str(),
             next: r.move_id.as_deref().and_then(move_out),
+            // Flagged steps other than the one this card already shows, each with its own Undo.
+            flagged: r
+                .flagged
+                .iter()
+                .filter(|m| r.state != coach::RowState::Flagged || r.move_id.as_ref() != Some(*m))
+                .filter_map(|m| move_out(m))
+                .collect(),
             ranked_last: r
                 .move_id
                 .as_deref()

@@ -57,7 +57,7 @@ RULE_SOURCES = {
         "const FACT_THRESHOLD", "const F6_HEDGED_THRESHOLD",
     ],
     "crates/aiq-domain/src/coach.rs": [
-        "fn tip_pref", "fn flagged_now", "fn type_rows", "fn job_rows", "fn rate", "fn next_habit_row",
+        "fn tip_pref", "fn flagged_now", "fn type_rows", "fn job_rows", "fn rate", "fn next_habits", "fn skipped", "fn observe_floored",
         "fn moves_for", "fn no_rung", "fn observe_seen", "fn replay", "fn habits", "fn typical_rung",
     ],
 }
@@ -195,11 +195,7 @@ def build() -> str:
       f"haven't adopted. It needs at least {coach['recurring_min']} tasks where AIQ could see the habit, and you "
       "must be doing it on half of them or fewer. Uncertain tasks count here, because a habit AIQ saw is still seen "
       "even when it couldn't place the rung.")
-    w("6. **Your answers win, and they can quiet a Kind.** A habit you said doesn't fit a Kind of task is not "
-      "coached for it. If that habit is the one today's rung would coach, the Kind shows it as not fitting and AIQ "
-      "does not move on to another habit for that Kind. A habit whose tip you turned off (*Don't show again*) or "
-      f"snoozed stays the Kind's habit, so that Kind gets no tip until you turn it back on or the {coach['snooze_days']}-day "
-      "snooze ends.\n")
+    w("6. **Your answers win, and coaching goes on.** A habit you said doesn't fit a Kind of task is not coached for it, and a tip you turned off or snoozed is not shown. AIQ coaches the Kind's next habit instead, so one answer never stops a Kind's tips.\n")
     w("Habits that ask you to check the output are coached only on tasks where every analysis run answers that the "
       "output was not checked, each at least 60% sure. The same answer drops the task to Assisted. A run can give "
       "that answer because it saw no check, so a check you did outside the transcript can still count against "

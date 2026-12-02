@@ -1,10 +1,15 @@
 //! Stable error codes (one registry). Design: "Telemetry → Stable error codes".
 pub const HOOK_PARSE: &str = "AIQ-HOOK-PARSE";
 pub const HOOK_FOREIGN_HOST: &str = "AIQ-HOOK-FOREIGN-HOST";
+/// A hook payload past the hook's 16 MiB read bound: it cannot be parsed, so its prompt is lost (DC-121). Should be 0.
+pub const HOOK_TOO_LARGE: &str = "AIQ-HOOK-TOO-LARGE";
 pub const HOOK_SPOOLED: &str = "AIQ-HOOK-SPOOLED";
 pub const HOOK_STOP_TIMEOUT: &str = "AIQ-HOOK-STOP-TIMEOUT";
 pub const SPOOL_DROPPED: &str = "AIQ-SPOOL-DROPPED";
 pub const SPOOL_BAD_LINE: &str = "AIQ-SPOOL-BAD-LINE";
+/// A spool file the drain could not read or remove (a scanner holding it on Windows). It is left in place and read
+/// at the next drain; nothing is lost (DC-122). A count.
+pub const SPOOL_UNREADABLE: &str = "AIQ-SPOOL-UNREADABLE";
 pub const API_AUTH: &str = "AIQ-API-AUTH";
 pub const INGEST_SHAPE: &str = "AIQ-INGEST-SHAPE";
 pub const INGEST_BACKPRESSURE: &str = "AIQ-INGEST-BACKPRESSURE";
@@ -28,6 +33,9 @@ pub const DELIVERY_CONFLICT: &str = "AIQ-DELIVERY-CONFLICT";
 pub const CARD_UNCONFIRMED: &str = "AIQ-CARD-UNCONFIRMED";
 /// A "tip printed" note for a tip that is neither handed over nor ready in that session. Ignored; a count.
 pub const CARD_SHOWN_UNKNOWN: &str = "AIQ-CARD-SHOWN-UNKNOWN";
+/// A tip held at its task's first prompt for the budget, decided again at a later turn end of the same task (review
+/// T, 2026-12-02). A count.
+pub const CARD_REDECIDED: &str = "AIQ-CARD-REDECIDED";
 /// The hook printed a tip but could not tell the core (its 20 ms send missed). The tip may show once more.
 pub const HOOK_SHOWN_UNSENT: &str = "AIQ-HOOK-SHOWN-UNSENT";
 pub const STORE_OPEN: &str = "AIQ-STORE-OPEN";
@@ -75,10 +83,12 @@ pub const ALL: &[&str] = &[
     COACH_LABEL_REQUESTED,
     HOOK_PARSE,
     HOOK_FOREIGN_HOST,
+    HOOK_TOO_LARGE,
     HOOK_SPOOLED,
     HOOK_STOP_TIMEOUT,
     SPOOL_DROPPED,
     SPOOL_BAD_LINE,
+    SPOOL_UNREADABLE,
     API_AUTH,
     INGEST_SHAPE,
     INGEST_BACKPRESSURE,
@@ -90,6 +100,7 @@ pub const ALL: &[&str] = &[
     DELIVERY_CONFLICT,
     CARD_UNCONFIRMED,
     CARD_SHOWN_UNKNOWN,
+    CARD_REDECIDED,
     HOOK_SHOWN_UNSENT,
     STORE_OPEN,
     STORE_MIGRATION,

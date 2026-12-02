@@ -1743,7 +1743,8 @@ await test("delete one prompt: names it, focus on Cancel, deleted text everywher
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Cancel");
   const dlg = await page.locator("dialog[open]").innerText();
   assert.ok(dlg.includes("draft the release notes"), dlg);
-  assert.ok(dlg.includes("It keeps only that a prompt was sent"));
+  assert.ok(dlg.includes("AIQ keeps only that a prompt was sent"));
+  assert.ok(dlg.includes("with its imported copy and what the analysis wrote about its task"), "names every copy it deletes");
   assert.deepEqual(await axe(page), []);
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("dialog[open]").count(), 0);
@@ -1923,6 +1924,45 @@ await test("kind of task: the pack's step, copy starter, analyze words as text, 
   assert.match(await none.locator("main").innerText(), /Kind of task not found[\s\S]*Back to Tasks/);
   await none.context().close();
   await page.context().close();
+});
+
+await test("kind of task: a step flagged for this kind is skipped, the next one shows, and the flagged one keeps its Undo (review T)", async () => {
+  const skipped = { move_id: "split_and_check", habit: "Give each separate part to a sub-agent, with a check between parts", why: "w", try_this: "t", starter: "s" };
+  const page = await open("coaching", {
+    hash: "#kind/code_change/tests",
+    edit: (s) => (s.coaching.kinds.find((k) => k.job === "code_change" && k.task_type === "tests").flagged = [skipped]),
+  });
+  const t = await page.locator("main").innerText();
+  assert.match(t, /Next step: Keep an instructions file in the repo and point to it/, "the kind still has a step");
+  assert.match(t, /You said “Give each separate part to a sub-agent, with a check between parts” doesn't fit Writing tests, so AIQ suggests the next step instead\./);
+  assert.deepEqual(await axe(page), []);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForFunction(() => document.querySelector("[role=status]")?.textContent?.startsWith("The step for Writing tests is back."));
+  const calls = await page.evaluate(() => window.__AIQ_FIXTURE__.calls.filter((c) => c.cmd === "guidance_flag").map((c) => c.args));
+  assert.deepEqual(calls, [{ job: "code_change", taskType: "tests", moveId: "split_and_check", action: "undo", reason: null }]);
+  assert.doesNotMatch(await page.locator("main").innerText(), /doesn't fit Writing tests/);
+  await page.context().close();
+});
+
+await test("analysis: a tool failing task after task says so on every page, with nothing to press (review T)", async () => {
+  for (const theme of ["light", "dark"]) {
+    const page = await open("coaching", {
+      theme,
+      hash: "#home",
+      edit: (s) => {
+        s.home.analysis.state = "blocked";
+        s.home.analysis.waiting = 12;
+        s.home.analysis.blocked = { tool: "copilot-cli", why: "failing", since_ms: s.now_ms - 2 * 3600000 };
+      },
+    });
+    const b = page.getByTestId("analysis-blocked");
+    const text = await b.innerText();
+    assert.match(text, /Copilot CLI keeps failing, so AIQ paused analysis\./);
+    assert.match(text, /12 tasks wait\. This often means a usage limit\. AIQ tries one task an hour and catches up by itself, and the waiting tasks keep their tries\./);
+    assert.equal(await b.getByRole("button").count(), 0, "nothing for the person to do");
+    assert.deepEqual(await axe(page), [], theme);
+    await page.context().close();
+  }
 });
 
 await test("Tasks opens on kinds of task: rung today, could be, a week, the 30-day move; a row opens the kind (item 4)", async () => {

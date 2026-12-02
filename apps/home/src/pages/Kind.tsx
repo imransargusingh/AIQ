@@ -47,9 +47,9 @@ export function Kind(ctx: Ctx & { kindId: string }) {
     );
   }
 
-  const flag = async (action: "flag" | "undo") => {
-    if (!k.next) return;
-    const r = await api.guidanceFlag(k.job, k.task_type, k.next.move_id, action, action === "flag" ? reason : null);
+  const flag = async (action: "flag" | "undo", moveId = k.next?.move_id) => {
+    if (!moveId) return;
+    const r = await api.guidanceFlag(k.job, k.task_type, moveId, action, action === "flag" ? reason : null);
     if (r.ok) {
       setMsg(null);
       setAsking(false);
@@ -141,6 +141,12 @@ export function Kind(ctx: Ctx & { kindId: string }) {
             </fieldset>
           )}
           {k.ranked_last && <p className="meta">You marked this step not helpful twice lately, so Home lists it last.</p>}
+          {(k.flagged ?? []).map((f) => (
+            <p className="meta" key={f.move_id}>
+              You said “{f.habit}” doesn't fit {k.label}, so AIQ suggests the next step instead.{" "}
+              <button className="btnlink" onClick={() => flag("undo", f.move_id)}>Undo</button>
+            </p>
+          ))}
         </section>
       ) : k.state === "flagged" && k.next ? (
         <section className="card" aria-labelledby="ks">

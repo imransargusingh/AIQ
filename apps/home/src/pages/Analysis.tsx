@@ -16,6 +16,8 @@ function by(ms: number, snap: Snapshot): string {
   return n <= 0 ? "today" : n === 1 ? "tomorrow" : day(ms, snap.offset_min);
 }
 
+const BLOCKED_WHY = { missing: "not found", not_signed_in: "not signed in", failing: "keeps failing" } as const;
+
 /** One line on where analysis stands, for the rung header and the status line. Null when there's nothing to say. */
 export function analysisLine(a: Analysis): string | null {
   const total = a.analyzed + a.waiting;
@@ -25,7 +27,7 @@ export function analysisLine(a: Analysis): string | null {
     case "today_done":
       return `${a.analyzed} of ${total} tasks analyzed · more tomorrow`;
     case "blocked":
-      return a.blocked ? `Analysis can't run: ${TOOL[a.blocked.tool]} ${a.blocked.why === "missing" ? "not found" : "not signed in"}` : null;
+      return a.blocked ? `Analysis can't run: ${TOOL[a.blocked.tool]} ${BLOCKED_WHY[a.blocked.why]}` : null;
     case "paused":
       return a.waiting > 0 ? `Analysis waits while AIQ is paused (${plural(a.waiting, "task")})` : null;
     default:
