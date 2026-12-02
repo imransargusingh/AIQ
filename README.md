@@ -182,7 +182,7 @@ aiq import --dry-run        # count your past Claude Code / Copilot CLI sessions
 aiq export [<folder>]       # copy everything AIQ stored to plain JSON files
 aiq export --diagnostics    # one file on how AIQ ran these 14 days, to share if you choose (--prompts adds them)
 aiq forget --imported       # delete only what aiq import added
-aiq forget --all            # delete everything AIQ stored on this computer (synced computers keep their copy)
+aiq forget --all            # delete everything AIQ stored on this computer and turn sync off here (synced computers keep their copy)
 aiq install | aiq uninstall --all
 aiq help                    # every command
 ```

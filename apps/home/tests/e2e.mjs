@@ -1743,7 +1743,8 @@ await test("delete one prompt: names it, focus on Cancel, deleted text everywher
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Cancel");
   const dlg = await page.locator("dialog[open]").innerText();
   assert.ok(dlg.includes("draft the release notes"), dlg);
-  assert.ok(dlg.includes("It keeps only that a prompt was sent"));
+  assert.ok(dlg.includes("AIQ keeps only that a prompt was sent"));
+  assert.ok(dlg.includes("with its imported copy and what the analysis wrote about its task"), "names every copy it deletes");
   assert.deepEqual(await axe(page), []);
   await page.keyboard.press("Escape");
   assert.equal(await page.locator("dialog[open]").count(), 0);
