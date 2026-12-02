@@ -139,14 +139,13 @@ fn tasks_carry_kind_analysis_numbers_tip_path_and_folder_letters() {
 }
 
 #[test]
-fn a_failed_label_carries_the_tools_words_scrubbed() {
+fn a_failed_label_carries_only_its_cause_word() {
+    // DC-110: a line written before the change holds the tool's words (which can quote the task); the file
+    // carries only the cause word.
     let (_d, p) = seeded();
     let (_, v) = make(&p, false);
     let log: Vec<&str> = v["logs"]["label.log"].as_array().unwrap().iter().filter_map(|x| x.as_str()).collect();
-    assert_eq!(
-        log[1], r"why t1 error: cannot read %USERPROFILE%\.copilot\config.json for <email> via <url>",
-        "{log:?}"
-    );
+    assert_eq!(log[1], "why t1 other", "{log:?}");
     let warn: Vec<&str> = v["logs"]["aiq.log"].as_array().unwrap().iter().filter_map(|x| x.as_str()).collect();
     assert_eq!(warn.len(), 1, "only warnings and errors: {warn:?}");
     assert!(warn[0].contains(r"%USERPROFILE%\\.aiq") && warn[0].contains("<computer>"), "{warn:?}");
