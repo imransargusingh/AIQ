@@ -12,9 +12,11 @@ links:
   - { to: design-claude-code-skeleton, rel: documents }
 review-by: 2027-01-29
 summary: >-
-  System-level STRIDE pass over AIQ's five trust boundaries. The main assets are the person's
+  System-level STRIDE pass over AIQ's eight trust boundaries. The main assets are the person's
   prompts, code and coaching history; the main threats are other local software reading them, a
-  malicious pack, and a lost device.
+  lost device, a bad or hijacked release reaching every install, and sync folders that copy or
+  bring back history the person meant to delete. Brought up to date 2026-12-02 for sync, automatic
+  updates, team tips and quick kind labels.
 ---
 
 # Threat Model
@@ -22,6 +24,12 @@ summary: >-
 *System-level pass written during `/define-architecture` (no component designs exist yet). Once
 designs exist, section 2 is regenerated with
 `python3 docs/ai-forward-pack/scripts/docs-graph.py rollup --heading "Adversarial analysis (STRIDE-lite)" --type design`.*
+
+**Status 2026-12-02 (checked against 0.1.73, `2f08ded`).** Boundaries B6 to B8 and rows TR-14 to TR-16 were added
+for what shipped after the first pass: sync between computers, automatic updates, team tips and quick kind labels.
+Rows that rest on the 2026-12-01 whole-product review name its follow-up number. "Open" means no control is built
+and no one has accepted the risk yet. Section 4 now separates the controls that are built from those that are only
+designed.
 
 **Assets:** prompts and agent transcripts (may contain code, secrets, customer data); code excerpts;
 derived signals and coaching history (reveal how someone works); feedback; the store key; pack
@@ -36,8 +44,11 @@ or manager (social, not technical: AIQ must give them nothing to ask for).
 | B1 | Local API (socket / named pipe) | Any local process, hook scripts, extensions | AIQ core | core-api (to design) |
 | B2 | Pack loading and execution | Pack content (first- or third-party) | Core and store | pack-manager (to design) |
 | B3 | Core → backend (pack/update pull) | Network, CDN | Core | pack-manager (to design) |
-| B4 | Store at rest | Disk, backups, lost device | Decrypted store in the core | store (to design) |
-| B5 | Core → person's AI provider (rung judge, ADR-0007) | Provider and its account admin | Core | rung-judge client (to design) |
+| B4 | Store at rest (plain SQLite, user-only; encryption deferred) | Disk, backups, lost device | The core | store |
+| B5 | Core → person's AI provider (analysis and quick kind label, ADR-0007) | Provider and its account admin | Core | rung-judge, kind-label |
+| B6 | Sync folder (`<aiq home>/sync/<computer id>/`, reached over the Remote Desktop drive link) | Any computer or process that can write the folder | This computer's store | multi-machine-sync |
+| B7 | Update download and swap (GitHub release → `%USERPROFILE%\.aiq\bin`) | GitHub, the release pipeline, the network | Installed binaries and `upgrade.ps1` | auto-update |
+| B8 | Team tips file (`team-tips.toml`, git with the person's own sign-in) | The team repo, any folder under the person's code folders | Tip text shown to the person | team tips (private-alpha) |
 
 ## 2. Threat register (system level, STRIDE)
 | ID | Boundary | STRIDE | Threat | Mitigation | Disposition |
@@ -72,11 +83,28 @@ or manager (social, not technical: AIQ must give them nothing to ask for).
 | TR-8 | B5 | DoS (cost) | Judging burns the person's quota | Person-set daily judge budget; lazy/batched re-judging; queue when spent | Mitigate |
 | TR-9 | B5 | Repudiation | No record of what was sent where | Per-call send log with version stamps, viewable locally | Mitigate |
 | TR-11 | B5 | Info disclosure | Each `copilot -p` judge call saves a session folder with task content, outside AIQ's store and `aiq forget` | Delete AIQ's own judge sessions by recorded id after reading the answer; `aiq forget` removes leftovers ([review](rung-judge-review.md) S1) | Mitigate (Imran, 2026-11-02: delete by default) |
-| TR-12 | B1/B4/B5 | Info disclosure | Secrets pasted into prompts are stored, spooled and re-sent to the judge | Redact well-known secret shapes at ingest; canary golden set ([review](rung-judge-review.md) S2). Built: `aiq_domain::secrets::redact` in the hook (before send or spool), again in the core's ingest, and in `aiq import` (prompts and commands); count in `aiq status` | Mitigated |
+| TR-12 | B1/B4/B5/B6 | Info disclosure | Secrets pasted into prompts are stored, spooled, synced and re-sent to the judge | Redact well-known secret shapes at ingest; canary golden set ([review](rung-judge-review.md) S2). Built: `aiq_domain::secrets::redact` in the hook (before send or spool), again in the core's ingest, and in `aiq import` (prompts and commands); count in `aiq status`. **2026-12-01 review:** of 31 realistic secret shapes, 17 are kept in full (for example a SAS `sig=` value, a Basic auth header, a `--password` value, a cookie). Planned: add them and keep the 31 as a test (follow-up 13) | Partly mitigated |
 | TR-13 | B5 | Info disclosure | `copilot -p` carries the judge prompt on the command line, readable by other local users on Linux/macOS | Stdin or file input if Copilot supports it; else Windows-only, capped, fail closed ([review](rung-judge-review.md) S6) | Mitigate (to build) |
 | T-B1-5 | B1 | Spoofing | On Windows another OS user creates the pipe name first; hooks send prompts and the token to it | Hook client checks the pipe server's user SID before writing ([review](rung-judge-review.md) S7). Built: `ipc::connect` refuses a pipe whose server is not this user, and the hook spools | Mitigated |
 | T-SOC-1 | — | Info disclosure (social) | A manager asks the person to "show their AIQ" | No views built for others; share types are fixed and previewed; nothing to export wholesale | Mitigate (design) |
 | T-REPO-1 | — | Info disclosure | AIQ hooks in a repo config are seen or run by teammates | Install at user level only (ADR-0005) | Mitigate |
+| TR-14 | B5 | Info disclosure | A quick kind label sends a new task's first prompt before the task is analyzed | Same tool that saw the task, same sealed call as the analysis; secrets removed (TR-12), cut to 4,000 characters, one call (two if the first answer is unsure), small model; `aiq config set kind-label off`; disclosed on the privacy page | Mitigate |
+| TR-15 | B5 | Info disclosure | A failed analysis or label call writes up to 300 characters of the tool's output or the model's answer to `judge.log` or `label.log`, and the diagnostics file carries those logs (scrubbed); the README says logs never hold prompt text | Logs are user-only and bounded. Planned: write only the error code (review follow-up 13) | Open |
+| TR-16 | B5 | DoS (cost) | The weekly re-check of kinds whose tips a check paused runs by itself (about 10 tasks a kind, about one call each) | Only while next-step tips are on automatic; "Keep showing" stops it for that kind; a re-check that read nothing waits a day; disclosed on the privacy page since 2026-12-02. Not checked: whether it counts toward the daily analysis limit | Mitigate |
+| T-B6-1 | B6 | Info disclosure | Change files hold every synced prompt as plain JSON and are never pruned (laptop: 47.4 MB after 20 days, 2026-12-01); a lost or shared computer exposes them | User-only folder. Encryption at rest deferred (accepted-risk row below) | Accept (store row) + Open: pruning |
+| T-B6-2 | B6 | Info disclosure | "Delete everything" removes the store but leaves `sync/`; the next start makes a new store, turns sync on by itself and loads every prompt back. "Delete this prompt" leaves its text in change files and in the imported copy of the same session; a delete that arrives before its row leaves the text for good | None yet. Planned: one "forget this text" path, `sync/` removed with the store, a delete kept as a standing fact (review follow-up 2) | Open |
+| T-B6-3 | B6 | Spoofing / Info disclosure | With sync on, a computer writes its history into every AIQ home it can reach over the drive link, and an AIQ there with no sync setting joins by itself; nothing ties the homes to one person | None yet. Planned: ask once before joining another computer's sync (review follow-up 12) | Open |
+| T-B6-4 | B6 | Tampering | A process or a compromised computer that can write a peer's change-file folder injects rows (prompts, analyses, tip answers, flags) | Rows parse into typed tables with `INSERT OR IGNORE`; rows that arrived are never sent on; a file from a newer store format is held; nothing is run from a file. No check of who wrote a file | Pending Imran |
+| T-B6-5 | B6 | Tampering (integrity) | A store copied to a second computer keeps the first's identity, so one overwrites the other's change files; a change file cut again after a failed mark drops rows silently (2 of 22,044 laptop passes since 2026-11-12) | None yet. Planned: new identity on a machine mismatch, range fixed before the file is written (review follow-up 12) | Open |
+| T-B7-1 | B7 | Tampering | A download altered in transit or in the cache | HTTPS; SHA-256 against the same release's SHA256SUMS at download and again before the swap; a failed swap puts back what it moved (auto-update U7) | Mitigate |
+| T-B7-2 | B7 | Tampering / Elevation | A bad or hijacked release (repo account, release workflow, a moved action tag) reaches every auto-updating install within about a day | Imran publishes each draft by hand. The checksum comes from the same release, so it does not guard against a bad build; binaries are unsigned (owner rule: no signing); `release.yml` takes its actions by tag, not by commit. Planned: actions by commit (review follow-up 13) | Open |
+| T-B7-3 | B7 | Elevation | The core runs an `upgrade.ps1` that is not AIQ's | The core starts only the script in `.aiq\bin` carrying `AIQ-AUTO-UPDATE: 1`, and only for a copy installed by install.ps1; the hand-off runs the staged release's script only after its zip's checksum matches (U5q). Same-user write access to `bin` is T-B1-4 | Mitigate |
+| T-B7-4 | B7 | Info disclosure | Update checks tell GitHub an AIQ copy exists at this address, every 15 minutes while AIQ home is open | One HEAD of the public releases page, no identifiers or cookies; `update off` stops all checks; disclosed on the privacy page | Mitigate |
+| T-B7-5 | B7 | DoS | A release whose core cannot start is not rolled back, and the update check that would fix it runs inside that core; "Go back" across a store-format change leaves an old core that refuses the newer store | Go back is manual; a release left by Go back is never reinstalled by itself. Planned: wait for the core after an install and put the previous version back, refuse Go back across a format change, a release test from the last published release (review follow-ups 3 and 9) | Open |
+| T-B8-1 | B8 | Spoofing / Tampering | AIQ adopts the first parsable `team-tips.toml` one level inside common code folders with no question, so anyone who can place a folder there sets the "Tool to try" line | Tip text shows as plain text, is never stored, logged, exported or sent; never on Claude Code; Settings > Team tips shows the source and **Stop using**. Planned: ask before adopting a found folder (review follow-up 13) | Open |
+| T-B8-2 | B8 | Info disclosure | The private team-repo address appears in public source or logs | The address comes only from the release secret, never from source. The 2026-12-01 review found an internal host name in two tracked files (an append-only audit-log line and a test comment) | Pending Imran (review follow-up 1) |
+| T-B8-3 | B8 | Info disclosure | AIQ handles the team repo's credentials | Plain `git` through Git Credential Manager's stored sign-in; AIQ never reads it and never opens a sign-in window by itself; no sign-in means no download | Mitigate |
+| T-TT-1 | — | Info disclosure | A task's page lists the tips shown for it and why one was held | No new data or egress: read from tables the store already had; team tip text read from the file when the page opens, never stored (task-tips design) | Mitigate |
 
 ### 2a. Component threat register (generated)
 *Generated with `docs-graph.py rollup` from component designs; do not edit by hand.*
@@ -129,10 +157,20 @@ or manager (social, not technical: AIQ must give them nothing to ask for).
 | Rung-judge review T2: Claude subscription (`claude -p`) as judge default for other users | Imran, 2026-11-02 | AIQ runs the person's unmodified Claude Code on their own sign-in and never handles a token; applies to Claude Code tasks only, and target users are mostly on Copilot | Anthropic may read background judge calls as a developer routing requests through plan credentials and act on the user's account ([review](rung-judge-review.md) T2) | Anthropic's legal page or Consumer Terms change |
 
 ## 4. Cross-cutting controls
-OS user isolation and keychain; SQLCipher; Ed25519 pack signing with pinned keys; WASM sandbox;
-signed app updates; user-level-only hook install.
+**Built (0.1.73):** OS user isolation (a user-only `%USERPROFILE%\.aiq`; the hook checks the pipe server's user
+SID); the per-boot token; secret redaction at ingest (partial, TR-12); sealed analysis calls (no tools, no plugins,
+no project instructions, an empty folder); SHA-256 checksums on updates; user-level-only hook install; logs with
+ids, counts and codes (except TR-15).
+
+**Designed, not built:** SQLCipher store encryption with a keychain key (deferred, accepted-risk row above); Ed25519
+pack signing with pinned keys and the WASM pack sandbox (packs ship inside the binary today, so B2 has no
+third-party input yet); signed app updates (owner rule: no code signing). Rows T-B2-x, T-B4-1, T-B4-2 and T-B3-2
+describe these designed controls.
 
 ## 5. Gaps and flagged unknowns
+- Sync (B6), updates (B7) and team tips (B8) have no STRIDE section in their own designs; their rows live in
+  section 2 above until those designs get one.
+- Open rows on 2026-12-02: TR-15, T-B6-2, T-B6-3, T-B6-5, T-B7-2, T-B7-5, T-B8-1; pending Imran: T-B6-4, T-B8-2.
 - Independent judge review (2026-11-01): [rung-judge-review.md](rung-judge-review.md) — terms findings T1–T5, security S1–S13.
 - The judge path (B5) gets its full threat review in the rung-model thread (docs/specs/rung-model.md); rows TR-1 to TR-9 come from that review; the T-B5 rows are the system-level cross-check.
 - No component designs yet; every boundary needs its own STRIDE-lite in `/design-slice`.

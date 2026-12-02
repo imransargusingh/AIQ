@@ -15,14 +15,14 @@ links:
 review-by: 2027-02-01
 summary: >-
   The plain-language page for alpha users: what AIQ keeps, where, what leaves the computer (analysis calls
-  through the person's own Copilot or Claude Code, and a daily update check to GitHub), who can see it,
+  through the person's own Copilot or Claude Code, and update checks to GitHub), who can see it,
   every control, and the terms of the private alpha. Each claim was checked against the code on main;
   what is not built yet is marked "Planned".
 ---
 
 # AIQ privacy and terms
 
-**Private alpha, version 0.1.0. Last changed 2026-11-12.**
+**Private alpha, version 0.1.0. Last changed 2026-12-02.**
 
 AIQ is a coach for how you work with AI agents such as GitHub Copilot and Claude Code. It runs on your
 own Windows computer. This page says, in plain words, what it keeps, what it sends, and what you can
@@ -37,8 +37,8 @@ do about it. Anything marked **Planned** is not in this version.
   1. While analysis is on (installing AIQ turns it on; one switch turns it off), AIQ asks **your own**
      Copilot or Claude Code to analyze your finished tasks.
      That uses your plan, and your employer's rules for that account apply.
-  2. Once a day AIQ asks GitHub whether a newer AIQ is out. It sends nothing about you, and you can
-     turn it off.
+  2. AIQ asks GitHub whether a newer AIQ is out: once a day, and every 15 minutes while AIQ home is
+     open. It sends nothing about you, and you can turn it off.
 - **You are in control.** Pause, export, delete or uninstall at any time. Uninstalling keeps your data
   until you delete it.
 
@@ -75,8 +75,8 @@ When you use a connected tool, AIQ stores:
 - If AIQ's background process is not running, up to 1 MB of recent prompts wait in a plain file in the
   same folder until it starts again.
 - AIQ's log files never contain prompt text.
-- **There is no backup and no copy anywhere else.** If you lose the computer or reinstall Windows,
-  your AIQ history is gone. Your tools and your work are not affected.
+- **There is no backup and no copy anywhere else**, unless you turn on sync with your other computer
+  (below). Without it, if you lose the computer or reinstall Windows, your AIQ history is gone. Your tools and your work are not affected.
 - AIQ keeps your data until you delete it.
 
 ## What leaves your computer
@@ -116,14 +116,18 @@ suggests a next step. To do that, it asks an AI model to read the task.
   per new task (at most two if the first answer isn't sure), with no daily limit. On
   Copilot each label is one premium request. Turn labels off and keep analysis on:
   `aiq config set kind-label off`.
-- **Accuracy check, only when you run it.** `aiq analyze --check` asks a second model, through the same
-  sign-in, to re-read a sample of tasks so AIQ can measure how often the two agree. It also uses your
-  plan; `--dry-run` shows the cost first.
+- **Accuracy check, when you run it and once a week by itself.** `aiq analyze --check` asks a second
+  model, through the same sign-in, to re-read a sample of tasks so AIQ can measure how often the two agree.
+  It also uses your plan; `--dry-run` shows the cost first. When a check has paused next-step tips for a
+  kind of task, AIQ re-checks that kind by itself once a week (about 10 tasks, about one call each) while
+  next-step tips are on automatic, so the pause can lift. Choosing **Keep showing** for that kind stops its
+  weekly re-check.
 
-### 2. The daily update check
+### 2. The update check
 
-- Once a day AIQ asks GitHub's public release page whether a newer version of AIQ is published. It
-  sends no data about you. GitHub sees your network address and that a copy of AIQ checked, as with
+- Once a day AIQ asks GitHub's public release page whether a newer version of AIQ is published. While
+  AIQ home is open it asks every 15 minutes (and when it opens, if the last check is 10 minutes old);
+  after a check that failed, about once an hour. Each check sends no data about you. GitHub sees your network address and that a copy of AIQ checked, as with
   any web request.
 - A download is installed only if its SHA-256 checksum matches the list published with the same
   release. It is installed when AIQ is idle and AIQ home is closed, and the previous version is kept.
@@ -148,10 +152,10 @@ suggests a next step. To do that, it asks an AI model to read the task.
 - Settings, under **Team tips**, shows where the lines come from and has **Stop using**. In a terminal:
   `aiq team-tips` and `aiq team-tips off`.
 
-### 3. Nothing else
+### 4. Nothing else
 
 - **No telemetry.** AIQ sends no usage statistics, crash reports or analytics to anyone.
-- AIQ home makes no network calls.
+- AIQ home makes no network calls of its own; while it is open it starts the update check above.
 - Three files are made only when you ask, and stay on your computer until you choose to send them:
   `aiq export` (all your data, prompts included), `aiq status --report` (a help file with counts,
   timings and error codes; no prompt text, and folders shown as `folder-1`, `folder-2`), and the
@@ -202,7 +206,7 @@ suggests a next step. To do that, it asks an AI model to read the task.
 | Stop quick kind labels | `aiq config set kind-label off` (analysis off stops them too) |
 | Fewer tips | `aiq config set daily-cap <n>` (default 5 a day), or turn one tip off |
 | Be asked before updates | `aiq config set update ask` |
-| Stop the daily update check | Settings, **Don't check for updates**, or `aiq config set update off` |
+| Stop update checks | Settings, **Don't check for updates**, or `aiq config set update off` |
 | Remove AIQ from your tools | `aiq uninstall --all`. Your data stays; run `aiq forget --all` to delete it too |
 
 When AIQ connects to a tool, it adds its own hook file or hook entries, backs up any settings file it
@@ -234,4 +238,6 @@ the Start menu shortcut it added.
 `docs/design/auto-update.md` (updates), `docs/design/private-alpha.md` (install, export, uninstall,
 help report), `docs/notes/note-20261031-encryption-deferred.md` (no encryption),
 `docs/security/privacy-review.md`, and the code on main (`crates/aiq/src/judge.rs`, `main.rs`,
-`crates/aiq-domain/src/secrets.rs`, `packaging/windows/`). Checked 2026-11-02 against main `6f89c0f`.
+`crates/aiq-domain/src/secrets.rs`, `packaging/windows/`). Checked 2026-11-02 against main `6f89c0f`. The update
+cadence (`crates/aiq-core/src/update.rs`) and the weekly accuracy re-check (`crates/aiq/src/judge.rs`
+`weekly_recheck`, `crates/aiq-domain/src/check.rs`) re-checked 2026-12-02 against `2f08ded`.
