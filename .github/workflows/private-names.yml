@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # The whole history: the check reads the message of every commit a pull request adds, so that a name in
           # one is caught before a merge takes it into main's history. A shallow checkout makes the check fail.
