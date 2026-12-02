@@ -27,6 +27,8 @@ export function teamTipsText(t: TeamTips): { line: string; action?: { label: str
   const habits = `${n} ${n === 1 ? "habit has" : "habits have"} a Tool to try line`;
   switch (t.state) {
     case "download":
+      if (t.source === "repo")
+        return { line: `${habits}. AIQ gets them from the repo you chose every hour.`, action: { label: "Stop using", does: "off" } };
       return { line: `${habits}. AIQ gets them from your team's repo every hour.`, action: { label: "Stop using", does: "off" } };
     case "chosen":
       return { line: `${habits}, from the folder you chose.`, action: { label: "Stop using", does: "off" } };

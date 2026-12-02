@@ -26,7 +26,7 @@ export interface Snapshot {
   guide: GuideMove[];
   /** Where new tasks' tips went, today and over 7 days, and recent days with no tip (design tip-funnel). */
   tip_funnel: TipFunnels;
-  /** The team tips file (aiq.team-tips.v1), read in place; absent when no folder is set. */
+  /** The team tips file (aiq.team-tips.v1), read in place, and where it comes from. */
   team_tips?: TeamTips;
   /** Sync between the person's computers (aiq-core `sync::Status`); absent until the core first looked. */
   sync?: Sync;
@@ -69,6 +69,12 @@ export interface TeamTips {
   /** Why the file can't be used, in AIQ's words. Tips show as usual. */
   problem: string | null;
   tools: TeamTool[];
+  /** The source picked in Settings: the repo built into AIQ, a repo the person chose, a folder, or none. */
+  source: "built_in" | "repo" | "folder" | "none";
+  /** The repo address the person chose (never the built-in one). */
+  chosen_repo: string | null;
+  /** The folder the person chose. */
+  folder: string | null;
 }
 
 export interface TeamTool {

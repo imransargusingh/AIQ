@@ -1526,5 +1526,15 @@
         }
       }
     ]
+  },
+  "team_tips": {
+    "set": false,
+    "state": "none",
+    "repo": false,
+    "source": "none",
+    "chosen_repo": null,
+    "folder": null,
+    "problem": null,
+    "tools": []
   }
 }

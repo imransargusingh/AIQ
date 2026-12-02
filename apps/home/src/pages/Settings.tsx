@@ -10,6 +10,7 @@ import { AccuracyPaused, Banners, Title, stuck, type Ctx } from "../ui";
 import { ver } from "../updateNow";
 import { THEMES } from "../theme";
 import { teamTipsText } from "../team";
+import { TeamSource, type TeamAction } from "../teamSource";
 import { TIP_RULES, TipsCap } from "../tipsCap";
 import { YourComputers } from "../computers";
 
@@ -313,39 +314,47 @@ export function Settings(ctx: Ctx & { singleKeys: boolean; setSingleKeys: (on: b
         </details>
       </section>
 
-      {snap.team_tips && (snap.team_tips.state !== "none" || snap.team_tips.repo) && (
-        <section className="card" aria-labelledby="st9">
-          <h2 id="st9" tabIndex={-1}>Team tips</h2>
-          {(() => {
-            const tt = teamTipsText(snap.team_tips);
-            return (
+      {snap.team_tips && (
+      <section className="card" aria-labelledby="st9">
+        <h2 id="st9" tabIndex={-1}>Team tips</h2>
+        {(() => {
+          const t = snap.team_tips!;
+          const tt = teamTipsText(t);
+          const said: Record<TeamAction, string> = {
+            off: "Team tips are off.",
+            auto: "Team tips are on.",
+            sign_in: "Signed in? AIQ checked your team's tips.",
+            use_built_in: "AIQ now gets team tips from your team's repo.",
+            use_repo: "AIQ checked the repo you chose.",
+            choose_folder: "AIQ checked the folder.",
+          };
+          const run = (a: TeamAction, value?: string) => {
+            setTeamBusy(true);
+            api.teamTips(a, value).then(
+              () => {
+                announce(said[a]);
+                refresh();
+              },
+              (e) => announce(typeof e === "string" ? e : "AIQ couldn't change team tips."),
+            ).finally(() => setTeamBusy(false));
+          };
+          return (
+            <>
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <span>{tt.line}</span>
                 {tt.action && (
-                  <button
-                    className="btn"
-                    disabled={teamBusy}
-                    onClick={() => {
-                      const a = tt.action!;
-                      setTeamBusy(true);
-                      api.teamTips(a.does).then(
-                        () => {
-                          announce(a.does === "off" ? "Team tips are off." : a.does === "auto" ? "Team tips are on." : "Signed in? AIQ checked your team's tips.");
-                          refresh();
-                        },
-                        () => announce("AIQ couldn't change team tips."),
-                      ).finally(() => setTeamBusy(false));
-                    }}
-                  >
+                  <button className="btn" disabled={teamBusy} onClick={() => run(tt.action!.does)}>
                     {tt.action.label}
                   </button>
                 )}
               </div>
-            );
-          })()}
-          {snap.team_tips.problem && <span className="meta">AIQ can't use your team's file: {snap.team_tips.problem}. Tips show as usual.</span>}
-          <span className="meta">Shown on Copilot CLI, VS Code and here. Never on Claude Code.</span>
-        </section>
+              <TeamSource t={t} busy={teamBusy} run={run} />
+            </>
+          );
+        })()}
+        {snap.team_tips.problem && <span className="meta">AIQ can't use your team's file: {snap.team_tips.problem}. Tips show as usual.</span>}
+        <span className="meta">Shown on Copilot CLI, VS Code and here. Never on Claude Code.</span>
+      </section>
       )}
 
       <section className="card" aria-labelledby="st7">

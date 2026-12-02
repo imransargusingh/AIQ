@@ -2061,3 +2061,18 @@ summary: >-
   new core test was run red against the code without its fix.
 - **Rule:** a person's answer, a hold or a failure applies to the thing it was about, never to everything after it.
   When a rule drops or holds, a test must show what the next task gets.
+
+### DC-150 — A status that collapses every failure into "nothing there", so the fix button never appears
+- **Signature:** 2026-12-02, found while building Settings > Team tips > Another repo. Settings has a **Sign in**
+  state (`sign_in`, from outcome `no_access`) and a **Git** state (`no_git`, from `git_missing`), but the core's
+  search returned `"none"` whenever no copy existed, whatever the download said. So a person who had never
+  downloaded the team's file (the only person who needs Sign in) always saw "No team tool suggestions", and the
+  Sign in button could not appear. Measured by reading `search` at main 2f08ded (`(None, _) => "none"` came first).
+- **Why it survives:** the download test always had a good copy before it went offline, so every `no_access` it
+  checked came with a copy. No test started from nothing and failed.
+- **Sweep:** `search` (fixed); `last_outcome` readers: Home `TeamTips::read` (maps `no_access` and `git_missing`
+  only with no copy, now reachable), `aiq team-tips` `source_line` (same). `git_timeout` now also reaches Home and
+  reads as "none" there (no button applies).
+- **Control (test):** `downloads_the_teams_file_keeps_it_current_and_keeps_it_when_offline` now ends with a
+  changed repo AIQ can't reach: no copy, outcome `no_access`, so Settings offers Sign in.
+- **Rule:** a state a screen offers a button for needs a test that reaches it from an empty start.

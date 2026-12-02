@@ -64,7 +64,7 @@ pub fn scrub_from_env() -> Scrub {
     } else {
         (var("HOME"), var("USER"), var("HOSTNAME"))
     };
-    Scrub { home, user, computer, never: never_forms(aiq_core::team_tips::repo_url().as_deref()) }
+    Scrub { home, user, computer, never: never_forms(aiq_core::team_tips::built_in_repo().as_deref()) }
 }
 
 /// An address, its host, and its path with and without `.git`: none may appear in the file.

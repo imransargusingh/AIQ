@@ -85,8 +85,7 @@ pub struct Snapshot {
     /// core's own reader (`aiq_core::funnel`), so Home and `aiq status` give the same numbers.
     pub tip_funnel: aiq_contracts::frames::TipFunnels,
     /// The team tips file (aiq.team-tips.v1): one "Tool to try" per habit the pack has. Read in place on each
-    /// snapshot, never stored. Left out of the JSON when no file is set.
-    #[serde(skip_serializing_if = "TeamTips::is_unset")]
+    /// snapshot, never stored. Always sent, so Settings can offer a source even when none is set.
     pub team_tips: TeamTips,
     /// Sync between the person's computers (design multi-machine-sync): the core's last pass, with the setting read
     /// fresh from the store so a choice shows at once. None until the core first looked (or a store from before v12).
@@ -98,21 +97,24 @@ pub struct Snapshot {
 pub struct TeamTips {
     /// True when a file is in use (downloaded, found or chosen).
     pub set: bool,
-    /// Where it comes from, for Settings: `download` (the team's repo), `found` (a clone next to other repos),
-    /// `chosen`, `off`, `sign_in` (the team's repo needs a sign-in once), `no_git`, or `none`. Never the address.
+    /// Where it comes from, for Settings: `download` (the team's repo), `chosen` (a folder), `off`, `sign_in` (the
+    /// team's repo needs a sign-in once), `no_git`, or `none`. Never the address.
     pub state: String,
     /// True when this AIQ was built with a team repo to download from.
     pub repo: bool,
+    /// The source picked in Settings > Team tips: `built_in` (the repo built into AIQ), `repo` (one the person
+    /// chose), `folder`, or `none`.
+    pub source: String,
+    /// The repo address the person chose (their own words; the built-in address is never sent).
+    pub chosen_repo: Option<String>,
+    /// The folder the person chose.
+    pub folder: Option<String>,
     /// Why the file can't be used, in AIQ's words (never the file's text). Tips show as usual.
     pub problem: Option<String>,
     pub tools: Vec<aiq_contracts::team_tips::TeamTool>,
 }
 
 impl TeamTips {
-    fn is_unset(&self) -> bool {
-        self.state == "none" && !self.repo
-    }
-
     pub fn read(paths: &Paths, pack: &PackV1) -> Self {
         use aiq_core::team_tips::{self as tt, Source};
         let outcome = tt::last_outcome(paths);
@@ -124,7 +126,15 @@ impl TeamTips {
             (Source::None, Some("git_missing")) => "no_git",
             (Source::None, _) => "none",
         };
-        let base = Self { state: state.into(), repo: tt::repo_url().is_some(), ..Self::default() };
+        let chosen_repo = tt::chosen_repo(paths);
+        let repo = tt::built_in_repo().is_some();
+        let (source, folder) = match tt::source(paths) {
+            Source::Chosen(p) => ("folder", Some(p.display().to_string())),
+            _ if chosen_repo.is_some() => ("repo", None),
+            _ if repo => ("built_in", None),
+            _ => ("none", None),
+        };
+        let base = Self { state: state.into(), repo, source: source.into(), chosen_repo, folder, ..Self::default() };
         match tt::read(paths) {
             tt::Status::NotSet => base,
             tt::Status::Problem(e) => Self { set: true, problem: Some(e), ..base },
@@ -2394,13 +2404,17 @@ mod team_tips_tests {
     use super::*;
 
     #[test]
-    fn team_tips_show_only_known_habits_and_stay_out_of_the_json_when_unset() {
+    fn team_tips_show_only_known_habits_and_say_where_they_come_from() {
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths::at(dir.path());
         let pack = aiq_domain::PackSource::load(&aiq_core::pack::BundledPack).unwrap();
         let now = Now { utc_ms: 1_800_000_000_000, offset_min: 0 };
         let json = serde_json::to_value(snapshot(&paths, &pack, now)).unwrap();
-        assert!(json.get("team_tips").is_none(), "no file set: no field");
+        // Always sent, so Settings can offer a repo or folder even when none is set (Imran 2026-12-02).
+        assert_eq!(
+            json["team_tips"]["source"],
+            if aiq_core::team_tips::built_in_repo().is_some() { "built_in" } else { "none" }
+        );
         let team = dir.path().join("team");
         std::fs::create_dir_all(&team).unwrap();
         std::fs::write(
@@ -2412,6 +2426,7 @@ mod team_tips_tests {
         aiq_core::team_tips::set_folder(&paths, Some(&team)).unwrap();
         let t = snapshot(&paths, &pack, now).team_tips;
         assert!(t.set && t.problem.is_none());
+        assert_eq!((t.source.as_str(), t.folder.as_deref()), ("folder", Some(team.display().to_string().as_str())));
         assert_eq!(t.tools.iter().map(|x| x.move_id.as_str()).collect::<Vec<_>>(), ["check_code"]);
         std::fs::write(team.join("team-tips.toml"), "schema = 1").unwrap();
         let t = snapshot(&paths, &pack, now).team_tips;
@@ -2424,5 +2439,11 @@ mod team_tips_tests {
         aiq_core::team_tips::set_folder(&paths, None).unwrap();
         std::fs::write(paths.team_tips_outcome(), "no_access\n").unwrap();
         assert_eq!(snapshot(&paths, &pack, now).team_tips.state, "sign_in");
+        // A repo the person chose is named back to them; the built-in one never is.
+        aiq_core::team_tips::set_repo(&paths, Some("https://example.com/team/tips.git")).unwrap();
+        let t = snapshot(&paths, &pack, now).team_tips;
+        assert_eq!((t.source.as_str(), t.chosen_repo.as_deref()), ("repo", Some("https://example.com/team/tips.git")));
+        aiq_core::team_tips::set_repo(&paths, None).unwrap();
+        assert_eq!(snapshot(&paths, &pack, now).team_tips.chosen_repo, None);
     }
 }

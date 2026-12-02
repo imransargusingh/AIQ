@@ -131,7 +131,9 @@ tips. Tips start with a yellow **AIQ tip:** label.
 
 **Team tips (optional).** A team can keep a `team-tips.toml` file that names a tool to try for a habit. When
 a habit tip shows, a **Tool to try** line rides with it on Copilot CLI, VS Code and Home (not Claude Code).
-Add it with `aiq team-tips add <folder>`; `aiq team-tips check` lists which habits it covers.
+Choose where it comes from in Settings > Team tips: the repo built into AIQ, another repo (an `https://` address),
+or a folder on this computer. In a terminal: `aiq team-tips repo <address>`, `aiq team-tips add <folder>`, and
+`aiq team-tips check`, which lists the habits it covers.
 
 ## Install (Windows)
 

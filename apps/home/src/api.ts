@@ -1,6 +1,7 @@
 // The bridge to the Tauri shell (apps/home/src-tauri). Eighteen commands; nothing else leaves the page.
 // Outside Tauri (the UI tests) a fixture stands in, set on window by the test before the page loads.
 import type { Diagnostics, Outcome, SavedFile, Snapshot, TaskDetail, ToolFound } from "./types";
+import type { TeamAction } from "./teamSource";
 
 export type SettingKey = "daily_cap" | "copilot_tip_stays" | "copilot_tip_in_chat" | "tip_popup" | "tip_highlight" | "live_trend" | "next_rung_tips" | "judge" | "judge_daily_tasks" | "copilot_mid_turn" | "agent_actions" | "update" | "sync" | `keep_on.${string}` | `project_name.${string}`;
 /** The reasons the core accepts (crates/aiq-core/src/coaching.rs FLAG_REASONS). */
@@ -37,7 +38,13 @@ function fixture<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
       out = s;
       break;
     case "team_tips":
-      if (s.team_tips) s.team_tips.state = args.action === "off" ? "off" : "download";
+      if (s.team_tips) {
+        const t = s.team_tips;
+        if (args.action === "use_repo") [t.source, t.chosen_repo, t.folder] = ["repo", String(args.value), null];
+        if (args.action === "use_built_in") [t.source, t.chosen_repo, t.folder] = ["built_in", null, null];
+        if (args.action === "choose_folder") [t.source, t.folder] = ["folder", "C:\\Users\\you\\team-tips"];
+        t.state = args.action === "off" ? "off" : args.action === "choose_folder" ? "chosen" : "download";
+      }
       out = s;
       break;
     case "set_setting":
@@ -214,7 +221,7 @@ function fixture<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
 export const api = {
   snapshot: () => invoke<Snapshot>("snapshot"),
   pause: (on: boolean) => invoke<Snapshot>("pause", { on }),
-  teamTips: (action: "off" | "auto" | "sign_in") => invoke<Snapshot>("team_tips", { action }),
+  teamTips: (action: TeamAction, value?: string) => invoke<Snapshot>("team_tips", { action, value: value ?? null }),
   setSetting: (key: SettingKey, value: string) => invoke<Outcome>("set_setting", { key, value }),
   forgetAll: (confirm: string) => invoke<Outcome>("forget_all", { confirm }),
   task: (taskId: string) => invoke<TaskDetail | null>("task", { taskId }),
