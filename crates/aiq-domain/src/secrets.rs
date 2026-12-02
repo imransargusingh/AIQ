@@ -203,8 +203,12 @@ fn bare_token_at(rest: &[u8]) -> Option<usize> {
     if run == 84 && ends(84) && rest[..84].iter().all(u8::is_ascii_alphanumeric) && &rest[76..80] == b"AZDO" {
         return Some(84);
     }
+    // The `8Q~` test first: it is cheap, and it keeps a run of `a.~` fast (hook budget).
+    if rest.get(3..6) != Some(b"8Q~".as_slice()) {
+        return None;
+    }
     let run = rest.iter().take(41).take_while(|c| tok(**c) || **c == b'.' || **c == b'~').count();
-    (run == 40 && ends(40) && &rest[3..6] == b"8Q~").then_some(40)
+    (run == 40 && ends(40)).then_some(40)
 }
 
 /// Whether standard base64 `s` decodes to bytes that hold a `:` (a `user:password` pair).
@@ -251,6 +255,11 @@ fn cookie_at(b: &[u8], i: usize) -> Option<(usize, usize)> {
     j += 1;
     while b.get(j) == Some(&b' ') {
         j += 1;
+    }
+    // A cookie's first name sits right after the colon: no `=` in the first 64 bytes is not a cookie. Checking
+    // that first keeps a run of "cookie:" with no match linear (hook budget; CI measured 598 ms without it).
+    if !b[j..].iter().take(64).take_while(|c| !matches!(c, b'\n' | b'\r')).any(|c| *c == b'=') {
+        return None;
     }
     let end = j + b[j..].iter().take(MAX_SCAN).take_while(|c| !matches!(c, b'\n' | b'\r' | b'"' | b'\'')).count();
     let end = j + b[j..end].iter().rposition(|c| !c.is_ascii_whitespace()).map_or(0, |p| p + 1);
