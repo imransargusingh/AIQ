@@ -62,8 +62,15 @@ function Wait-Until([scriptblock]$ok, [int]$seconds) {
     while ((Get-Date) -lt $deadline) { if (& $ok) { return $true }; Start-Sleep -Milliseconds 500 }
     return [bool](& $ok)
 }
-function Hook([string]$event, [hashtable]$payload) {
-    ($payload | ConvertTo-Json -Compress) | & $exe hook claude-code $event | Out-Null
+# The payload goes in as a file's bytes (UTF-8, no BOM), as Claude Code sends it: Windows PowerShell's pipe into a
+# native program reached the hook as unparseable input on the runner (AIQ-HOOK-PARSE, PR #327's first run).
+function Hook([string]$hookEvent, [hashtable]$payload) {
+    $in = Join-Path $work ('hook-' + [Guid]::NewGuid().ToString('N') + '.json')
+    [IO.File]::WriteAllText($in, ($payload | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+    Start-Process -FilePath $exe -ArgumentList 'hook', 'claude-code', $hookEvent -RedirectStandardInput $in -NoNewWindow -Wait `
+        -RedirectStandardOutput (Join-Path $work 'hook-out.txt')
+    $last = (Get-Content (Join-Path $aiq 'hook-timings.log') -Tail 1)
+    if ($last -notmatch "^$hookEvent \d+ " -or $last -match "^$hookEvent \d+ (parse|internal|panic|automated|unknown-host)") { Fail "the $hookEvent hook did not take the event: $last" }
 }
 function Write-Lines([string]$path, [object[]]$rows) {
     New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
