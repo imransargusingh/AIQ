@@ -1895,7 +1895,7 @@ summary: >-
   runs on any PR that touches `crates/aiq-store/**`.
 - **Rule:** a release test starts from what people have (the last published build and a store it wrote), not from
   the build under test.
-### DC-102 — One answer, hold or outage that silences every later tip of its kind
+### DC-140 — One answer, hold or outage that silences every later tip of its kind
 - **Signature:** 2026-12-01 whole-product review (section T, probes on 0.1.73). After "Don't show again" on one tip,
   0 tips on 4 later tasks whose analyses supported three other habits (snooze: the same for 7 days). A flag on one
   kind silenced every kind of its job coached through the job's row. A tip held at the first prompt for the quiet
