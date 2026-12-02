@@ -660,3 +660,10 @@ button.tf-more:hover{filter:brightness(1.15)}
 .pcs li:first-child{border-top:0}
 .sync-ok{color:var(--success)}
 .sync-wait{color:var(--warning)}
+
+/* Rung guide: a habit the team tips file has a tool for */
+.gd-team{display:inline-block;align-self:flex-start;padding:0 6px;border-radius:999px;font:var(--t-caption);font-weight:600;color:var(--primary);border:1px solid var(--primary)}
+.gd-pill.on .gd-team{color:var(--on-primary);border-color:var(--on-primary)}
+p .gd-team{margin-right:4px}
+.gd-teambox{display:flex;flex-direction:column;gap:2px}
+.gd-teamname{font-size:20px;line-height:1.3}

@@ -21,6 +21,20 @@ export function TeamToolLine({ t }: { t: TeamTool | undefined }) {
   );
 }
 
+/** Rung guide panel: the team's tool for the picked habit, named large enough to find. */
+export function TeamToolBox({ t }: { t: TeamTool | undefined }) {
+  if (!t) return null;
+  return (
+    <div className="team-tool gd-teambox" data-testid="team-tool">
+      <span className="gd-team">Team</span>
+      <span className="meta">Your team uses</span>
+      <b className="gd-teamname">{t.tool}</b>
+      <span>{t.how}</span>
+      {t.link && <span className="meta">Guide: {t.link}</span>}
+    </div>
+  );
+}
+
 /** Settings > Team tips: where the lines come from, in words, and the one action that fits. Never the repo address. */
 export function teamTipsText(t: TeamTips): { line: string; action?: { label: string; does: "off" | "auto" | "sign_in" } } {
   const n = t.tools.length;
