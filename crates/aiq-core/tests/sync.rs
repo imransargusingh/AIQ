@@ -358,3 +358,131 @@ fn a_computer_on_an_older_store_format_shows_behind_until_it_updates() {
     pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 50);
     assert_eq!(pass(&mut laptop.store, &laptop.paths, &[], 60).peers[0].state, "ok");
 }
+
+/// Every change file under a computer's sync folder, as one string.
+fn sync_files(home: &std::path::Path) -> String {
+    let mut all = String::new();
+    let Ok(dirs) = std::fs::read_dir(home.join("sync")) else { return all };
+    for d in dirs.map(Result::unwrap) {
+        for f in std::fs::read_dir(d.path()).into_iter().flatten().map(Result::unwrap) {
+            if f.path().extension().is_some_and(|x| x == "jsonl") {
+                all.push_str(&std::fs::read_to_string(f.path()).unwrap());
+            }
+        }
+    }
+    all
+}
+
+fn content_rows(c: &Computer) -> i64 {
+    c.store.raw().query_row("SELECT count(*) FROM content", [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn delete_everything_on_a_synced_computer_removes_the_sync_folder_and_history_does_not_come_back() {
+    // Review finding D: the store went, the sync folder stayed with every prompt as plain JSON, and the next store
+    // found it, joined sync by itself and loaded everything back.
+    let mut laptop = computer();
+    let mut devbox = computer();
+    let lap_home = laptop.paths.data.clone();
+    prompt(&mut laptop, "lap-1", "draft the merger memo", 10);
+    prompt(&mut devbox, "dev-1", "fix the failing export test", 20);
+    devbox.store.set_setting(SETTING_SYNC, "on", 30).unwrap();
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 40);
+    pass(&mut laptop.store, &laptop.paths, &[], 50);
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 60);
+    assert_eq!(events(&laptop), ["dev-1", "lap-1"]);
+    assert!(sync_files(&lap_home).contains("merger memo"));
+
+    // "Delete everything" on the laptop (the core is stopped first; here the store is closed).
+    let Computer { _dir, paths, store } = laptop;
+    drop(store);
+    aiq_core::server::forget_files(&paths).unwrap();
+    assert!(!paths.db().exists());
+    assert!(!lap_home.join("sync").exists(), "the sync folder goes with the store");
+    assert_eq!(read_status(&paths).unwrap().setting, "off", "the other computers can see this one left");
+
+    // The Devbox keeps syncing: it writes nothing into a computer whose AIQ says sync is off.
+    prompt(&mut devbox, "dev-2", "and the docs", 70);
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 80);
+    assert!(sync_files(&lap_home).is_empty(), "nothing is put back on the laptop's disk");
+
+    // The core starts again with a new store: sync is off, nothing loads back.
+    let mut laptop = Computer { _dir, store: Store::open(&paths.db()).unwrap(), paths };
+    let st = pass(&mut laptop.store, &laptop.paths, &[], 90);
+    assert_eq!(st.setting, "off");
+    assert!(events(&laptop).is_empty(), "no history comes back by itself");
+
+    // An older Devbox that still wrote (or a file written before the first pass) is removed at that first pass, and
+    // this computer's old identity, passed back by another computer later, is never loaded or kept.
+    let old_id = devbox.store.sync_peers().unwrap()[0].0.clone();
+    let back = lap_home.join("sync").join(&old_id);
+    std::fs::create_dir_all(&back).unwrap();
+    for f in std::fs::read_dir(devbox.paths.data.join("sync").join(&old_id)).unwrap().map(Result::unwrap) {
+        std::fs::copy(f.path(), back.join(f.file_name())).unwrap();
+    }
+    laptop.store.set_setting(SETTING_SYNC, "on", 100).unwrap();
+    pass(&mut laptop.store, &laptop.paths, &[], 110);
+    assert!(!back.exists(), "this computer's deleted history is not kept on its disk");
+    assert!(!events(&laptop).contains(&"lap-1".to_owned()), "nor loaded again");
+}
+
+#[test]
+fn delete_everything_on_a_computer_that_never_synced_leaves_no_sync_files() {
+    let mut c = computer();
+    prompt(&mut c, "e1", "one", 1);
+    pass(&mut c.store, &c.paths, &[], 2);
+    let Computer { _dir, paths, store } = c;
+    drop(store);
+    aiq_core::server::forget_files(&paths).unwrap();
+    assert!(!paths.data.join(aiq_core::sync::LEFT_FILE).exists());
+    assert!(read_status(&paths).is_none());
+    // The next store decides as before: another computer's folder appearing still joins it.
+    let mut c = Computer { _dir, store: Store::open(&paths.db()).unwrap(), paths };
+    assert_eq!(pass(&mut c.store, &c.paths, &[], 3).setting, "unset");
+}
+
+#[test]
+fn deleting_a_prompt_clears_it_from_the_change_files_on_both_computers() {
+    // Review finding D: "Delete this prompt" left the text in the change files on every synced computer.
+    let mut laptop = computer();
+    let mut devbox = computer();
+    let lap_home = laptop.paths.data.clone();
+    prompt(&mut laptop, "lap-1", "draft the merger memo", 10);
+    prompt(&mut laptop, "lap-2", "keep this one", 11);
+    devbox.store.set_setting(SETTING_SYNC, "on", 30).unwrap();
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 40);
+    pass(&mut laptop.store, &laptop.paths, &[], 50);
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 60);
+    assert!(sync_files(&lap_home).contains("merger memo"));
+    assert!(sync_files(&devbox.paths.data).contains("merger memo"), "the devbox holds a copy of the laptop's file");
+    let sizes = |home: &std::path::Path| {
+        let mut v: Vec<u64> = Vec::new();
+        for d in std::fs::read_dir(home.join("sync")).unwrap().map(Result::unwrap) {
+            for f in std::fs::read_dir(d.path()).unwrap().map(Result::unwrap) {
+                v.push(f.metadata().unwrap().len());
+            }
+        }
+        v.sort();
+        v
+    };
+    let before = sizes(&lap_home);
+
+    // Delete it on the laptop, as AIQ home does with the core down.
+    drop(laptop.store);
+    aiq_core::control::forget_item(&laptop.paths, "lap-1", std::time::Duration::from_millis(50)).unwrap();
+    laptop.store = Store::open(&laptop.paths.db()).unwrap();
+    assert!(!sync_files(&lap_home).contains("merger memo"), "cleared from the laptop's own files at once");
+    assert!(sync_files(&lap_home).contains("keep this one"));
+    assert_eq!(sizes(&lap_home), before, "every file keeps its size");
+
+    // The delete reaches the devbox on the next passes, and its copies are cleared there too.
+    pass(&mut laptop.store, &laptop.paths, &[], 70);
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 80);
+    assert_eq!(content_rows(&devbox), 1);
+    assert!(!sync_files(&devbox.paths.data).contains("merger memo"));
+    // A later pass copies nothing back over the cleared files.
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 90);
+    pass(&mut laptop.store, &laptop.paths, &[], 100);
+    assert!(!sync_files(&lap_home).contains("merger memo"));
+    assert!(!sync_files(&devbox.paths.data).contains("merger memo"));
+}

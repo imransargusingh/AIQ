@@ -924,6 +924,11 @@ pub fn forget_all(yes: bool) -> ExitCode {
                 println!("Also deleted {n} Copilot session(s) AIQ's analysis had left.");
             }
             println!("Deleted. AIQ starts fresh with your next Claude Code prompt.");
+            if paths.data.join(aiq_core::sync::LEFT_FILE).exists() {
+                println!(
+                    "Sync is off on this computer. Your other computers keep their copy. Turn it on again in AIQ home, Settings."
+                );
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {
