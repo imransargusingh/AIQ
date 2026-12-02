@@ -200,8 +200,8 @@ function AnalysisState({ a, tool, taskId, ctx, reload }: { a: TaskAnalysis; tool
   );
   const reply = a.reply && (
     <>
-      <span className="mute">{via} answered{a.state === "gave_up" ? " on the last try" : ""}:</span>
-      <code className="an-reply">{a.reply}</code>
+      <span className="mute">What happened{a.state === "gave_up" ? " on the last try" : ""}:</span>
+      <span className="an-reply">{a.reply}</span>
     </>
   );
   const tries = (

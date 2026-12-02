@@ -1895,6 +1895,48 @@ summary: >-
   runs on any PR that touches `crates/aiq-store/**`.
 - **Rule:** a release test starts from what people have (the last published build and a store it wrote), not from
   the build under test.
+
+### DC-110 — A privacy promise held by a short list nobody measured against real shapes
+- **Signature:** 2026-12-01 whole-product review of 0.1.73, finding X. The landing page says prompts are kept "with
+  secrets removed". Of 31 realistic secret shapes run through the shipped `secrets::redact`, 17 were kept in full
+  and then stored, synced and sent in analysis calls: an Azure SAS `sig=`, an HTTP Basic header, an Azure DevOps PAT
+  (52 and 84 characters), an API Management subscription key, a `--password` flag, a PGP private key block, a
+  `Cookie:` header, Stripe and Hugging Face keys, a SendGrid key, Slack and Discord webhooks, an Azure Functions
+  `code=`, a Google OAuth `ya29.` token, a .netrc `password`, an Entra client secret. The README also says "Logs
+  never contain prompt text", while a failed analysis or label call wrote up to 300 characters of the tool's
+  output or the model's answer to judge.log / label.log, the diagnostics file carried them, and Home showed them.
+- **Why it survives:** the canary set was written with the list (15 shapes the scanner already knew), so it could
+  only prove the list against itself. Nothing measured the promise from the outside. The log line was added for a
+  real diagnostic need (DC-055) and "the tool's words" read as the tool's, not as the task's: a model answer that
+  fails the schema, or an error that echoes its input, quotes the prompt.
+- **Sweep:** every place that writes text from outside AIQ to a file: judge.log `failed` lines and label.log `why`
+  lines (fixed); copilot-check lines hold `--version` output only (no task text, kept); upgrade logs hold installer
+  output (no task text). Every reader of those lines: Home's Task page (`judge_log_reply`), the diagnostics file
+  (`tail`, `label_why`), both now map old lines through the same word list, so text written before the fix never
+  leaves the computer.
+- **Control (build):** `redact` knows the 17 shapes (webhooks, Basic, SendGrid, bare DevOps/Entra tokens, cookies,
+  flag and .netrc values, PGP blocks, `sig`/`code` with a 20-character floor). `aiq_contracts::judge::why_code`
+  turns a failure detail into one word from `WHY_CODES`; the logs and the diagnostics file carry only that word;
+  Home says it in plain words ("It asked AIQ to slow down").
+- **Control (tests):** `crates/aiq-domain/tests/secret_shapes.rs` (the 31 shapes, each in its usual setting; red
+  before: 17 of 31 kept). False-hit and linear-time guards in `secrets.rs` (`code=200`, `cookie: it expires`,
+  `--password flag`, `Basic usage`, a git sha). `why_code_names_the_cause_and_never_returns_the_text`;
+  judge.rs `failures_wait_out…` and label.rs `a_failed_call_writes_only_a_cause_word…` assert the task's words are
+  absent; diagnostics `a_failed_label_carries_only_its_cause_word` reads a pre-fix line.
+- **Rule:** a privacy promise ships with an outside test set built from the world's shapes, not from the code's
+  list. A log never takes text from a tool or a model; it takes a code from a fixed list.
+
+### DC-111 — A release build that takes its tools by a tag that can move
+- **Signature:** 2026-12-01 review, finding X. `release.yml` took `actions/checkout`, `dtolnay/rust-toolchain`,
+  `Swatinem/rust-cache`, `actions/setup-node` and the artifact actions by tag or branch, while installs default to
+  automatic updates. The checksum is made in the same run, so it cannot catch a bad build. A risk, not a defect.
+- **Why it survives:** tags read as versions, and nothing in CI looks at `uses:` lines.
+- **Sweep:** every workflow (`uses:` lines: 30 at first, 33 after #327 and #333 landed; the test caught the 2 new loose ones), all now pinned to the commit
+  their tag named on 2026-12-02 (`git ls-remote`), with the tag kept as a comment. `dtolnay/rust-toolchain` reads
+  its toolchain from the ref, so each use now says `toolchain: stable`.
+- **Control (test):** `crates/aiq/tests/workflows_pinned.rs` fails on any `uses:` that is not a 40-character
+  commit (red on the old workflows); rust.yml now runs on any workflow change.
+- **Rule:** a workflow takes an action by commit, tag as a comment; an update is a reviewed one-line change.
 ### DC-140 — One answer, hold or outage that silences every later tip of its kind
 - **Signature:** 2026-12-01 whole-product review (section T, probes on 0.1.73). After "Don't show again" on one tip,
   0 tips on 4 later tasks whose analyses supported three other habits (snooze: the same for 7 days). A flag on one

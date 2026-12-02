@@ -2301,10 +2301,10 @@ mod analysis_tests {
 
     fn page(t: &TaskRow, tasks: &[TaskRow], calls: &[aiq_store::CallOutcome], now: i64) -> TaskAnalysis {
         let home = state(tasks, calls, &[], 1);
-        task_analysis(t, tasks, calls, &home, now, GAP, Some("the tool's words".into()))
+        task_analysis(t, tasks, calls, &home, now, GAP, Some("why it failed".into()))
     }
 
-    /// DC-055: a task whose first try failed waits 1 hour, not 6, and the page says so with the tool's words.
+    /// DC-055: a task whose first try failed waits 1 hour, not 6, and the page says when and why.
     #[test]
     fn a_failed_first_try_waits_one_hour_and_the_page_says_when_and_why() {
         let t = task("a", "copilot-cli", NOW - 2 * 3_600_000, false);
@@ -2313,7 +2313,7 @@ mod analysis_tests {
         let a = page(&t, &tasks, &calls, NOW);
         assert_eq!((a.state, a.tries), ("retrying", 1));
         assert_eq!(a.next_try_ms, Some(NOW - 30 * 60_000 + 2 + 3_600_000), "1 hour after the try, not 6");
-        assert_eq!(a.reply.as_deref(), Some("the tool's words"));
+        assert_eq!(a.reply.as_deref(), Some("why it failed"));
         let later = page(&t, &tasks, &calls, NOW + 31 * 60_000);
         assert_eq!((later.state, later.next_try_ms), ("queued", None), "due again: back in the queue");
         let second = calls_of("a", "error", &[NOW - 3 * 3_600_000, NOW - 60_000]);
@@ -2365,11 +2365,18 @@ mod analysis_tests {
     #[test]
     fn the_tools_words_come_from_the_newest_failed_line_of_judge_log() {
         let log = "failed t1 copilot-cli [\"error old words\"]\nanalyzed t2 copilot-cli rung=2\n\
-                   failed t1 copilot-cli [\"error GitHub Copilot CLI was not found.\", \"timeout \"]\n\
-                   failed t1 copilot-cli [\"timeout \", \"error newest words\"]\n";
-        assert_eq!(judge_log_reply(log, "t1").as_deref(), Some("newest words"));
+                   failed t1 copilot-cli [\"error network\", \"timeout none\"]\n\
+                   failed t1 copilot-cli [\"timeout none\", \"error rate_limited\"]\n";
+        assert_eq!(judge_log_reply(log, "t1").as_deref(), Some("It asked AIQ to slow down (too many requests)."));
         assert_eq!(judge_log_reply(log, "t2"), None);
-        assert_eq!(judge_log_reply("failed t3 copilot-cli [\"timeout \"]", "t3"), None, "no words: not recorded");
+        assert_eq!(
+            judge_log_reply("failed t3 copilot-cli [\"timeout none\"]", "t3").as_deref(),
+            Some("It didn't answer in time.")
+        );
+        assert_eq!(judge_log_reply("failed t4 copilot-cli [\"missing none\"]", "t4"), None, "no cause: nothing shown");
+        // DC-110: a line written before the change holds the tool's words; they never reach the page.
+        let old = "failed t5 claude-code [\"error exit 1: rewrite the payroll export\"]";
+        assert_eq!(judge_log_reply(old, "t5").as_deref(), Some("It stopped with an error AIQ has no name for yet."));
     }
 
     #[test]

@@ -178,6 +178,80 @@ pub fn response_schema() -> serde_json::Value {
     })
 }
 
+/// Why a model call failed, as one word from a fixed list. Logs (judge.log, label.log) and the diagnostics file
+/// carry only this word, never the tool's output or the model's answer: both can quote the task's words, and
+/// the README promises "Logs never contain prompt text" (review finding X, DC-110).
+pub const WHY_CODES: &[&str] = &[
+    "none",
+    "not_sealed",
+    "model_unavailable",
+    "rate_limited",
+    "quota",
+    "signed_out",
+    "network",
+    "bad_option",
+    "local_folder",
+    "no_answer",
+    "not_json",
+    "shape",
+    "answer_check",
+    "other",
+];
+
+/// The [`WHY_CODES`] word for a failed call's detail. A word from the list maps to itself, so old and new log
+/// lines read the same way.
+pub fn why_code(detail: &str) -> &'static str {
+    let d = detail.trim();
+    if let Some(c) = WHY_CODES.iter().find(|c| **c == d) {
+        return c;
+    }
+    let t = d.to_ascii_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
+    if t.is_empty() {
+        "none"
+    } else if has(&["not sealed"]) {
+        "not_sealed"
+    } else if t.starts_with("scratch folder:") || t.starts_with("work folder:") {
+        "local_folder"
+    } else if t.starts_with("no answer in") || t.starts_with("no structured_output") {
+        "no_answer"
+    } else if t.starts_with("answer is not one json object") {
+        "not_json"
+    } else if t.starts_with("shape:") {
+        "shape"
+    } else if ["job:", "task_type:", "evidence:"].iter().any(|p| t.starts_with(p))
+        || has(&["out of 0..1", "out of 1..5"])
+    {
+        "answer_check"
+    } else if has(&["--model flag is not available"])
+        || (t.contains("model") && has(&["not available", "not supported", "unknown model", "model not found"]))
+    {
+        "model_unavailable"
+    } else if has(&["rate limit", "ratelimit", "too many requests", " 429"]) {
+        "rate_limited"
+    } else if has(&["quota", "premium request", "usage limit", "limit reached", "billing"]) {
+        "quota"
+    } else if has(&["not logged in", "/login", "to authenticate", "authentication", "invalid api key", "unauthorized"])
+    {
+        "signed_out"
+    } else if has(&[
+        "network",
+        "econnreset",
+        "enotfound",
+        "etimedout",
+        "econnrefused",
+        "connection",
+        "proxy",
+        "certificate",
+    ]) {
+        "network"
+    } else if has(&["unknown option", "unexpected argument", "unrecognized"]) {
+        "bad_option"
+    } else {
+        "other"
+    }
+}
+
 /// Cap a model-written string to `max` bytes on a char boundary, with newlines and control characters
 /// flattened to spaces (plain text only, TR-5).
 pub fn plain(s: &str, max: usize) -> String {
@@ -320,6 +394,31 @@ impl ActionSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn why_code_names_the_cause_and_never_returns_the_text() {
+        for (detail, code) in [
+            ("", "none"),
+            ("not sealed: an MCP server was loaded (fix the login page for acme)", "not_sealed"),
+            ("Error: Model \"sonnet\" from --model flag is not available.", "model_unavailable"),
+            ("exit 1: 429 Too Many Requests", "rate_limited"),
+            ("You have used all premium requests this month", "quota"),
+            ("Not logged in · Please run /login", "signed_out"),
+            ("request failed: ECONNRESET", "network"),
+            ("error: unknown option '--x'", "bad_option"),
+            ("scratch folder: access denied", "local_folder"),
+            ("no answer in Copilot's output (12 bytes): refactor the billing page", "no_answer"),
+            ("answer is not one JSON object: I renamed the payroll table", "not_json"),
+            ("shape: invalid type: string \"move the invoice code\", expected f64", "shape"),
+            ("evidence: empty", "answer_check"),
+            ("exit 1: rewrite the onboarding flow for Dana", "other"),
+        ] {
+            assert_eq!(why_code(detail), code, "{detail}");
+        }
+        for c in WHY_CODES {
+            assert_eq!(why_code(c), *c, "a code maps to itself");
+        }
+    }
 
     pub fn good() -> serde_json::Value {
         let f = serde_json::json!({"value": true, "confidence": 0.9});
