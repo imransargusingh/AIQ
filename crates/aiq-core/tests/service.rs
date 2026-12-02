@@ -692,6 +692,38 @@ fn spool_replayed_twice_one_row_one_signal() {
     assert!(!paths.spool().exists());
 }
 
+// DC-102 (review K): the drain read and removed spool files one by one and gave up at the first file it could not
+// read, so the prompts it had already taken were dropped with a log warning only (measured: two prompts gone).
+#[test]
+fn one_unreadable_spool_file_loses_no_prompt() {
+    let lines = clean_lines(&[0, 1, 2, 3]);
+    let d = TempDir::new().unwrap();
+    let paths = aiq_core::paths::Paths::at(d.path());
+    let counters = Counters::default();
+    let mut svc = Service::new(
+        Store::open(&paths.db()).unwrap(),
+        BundledPack.load().unwrap(),
+        SharedClock::new(T0 + 10 * MIN),
+        Arc::new(Counters::default()),
+    )
+    .unwrap();
+    for (i, l) in lines.iter().enumerate() {
+        aiq_core::spool::append_frame(&paths.spool_dir(), &format!("f{i}"), l, aiq_core::spool::MAX_SPOOL_BYTES)
+            .unwrap();
+    }
+    // Sorted between the second and third frame: a file that cannot be read now (a folder stands in for a file a
+    // scanner holds on Windows).
+    let held = paths.spool_dir().join("f1x.jsonl");
+    std::fs::create_dir(&held).unwrap();
+    aiq_core::server::drain_spool(&paths, &mut svc, &counters);
+    assert_eq!(svc.status().events_by_kind, vec![("prompt".to_string(), 4)], "every readable prompt is stored");
+    assert_eq!(counters.get(codes::SPOOL_UNREADABLE), 1);
+    assert_eq!(aiq_core::spool::pending(&paths.spool_dir()), 1, "only the unreadable file waits");
+    std::fs::remove_dir(&held).unwrap();
+    aiq_core::server::drain_spool(&paths, &mut svc, &counters);
+    assert_eq!(aiq_core::spool::pending(&paths.spool_dir()), 0);
+}
+
 // ---- Phase 2: Copilot CLI status line, lifetime setting, budget across surfaces ----
 
 fn full(t: Option<TipLineOut>) -> aiq_contracts::card::CardV1 {
@@ -1411,6 +1443,48 @@ fn copilot_mid_turn_messages_are_read_from_the_session_log_once() {
     assert_eq!(h.prompts(), 3);
 }
 
+// DC-100 (review K): a steering message whose words repeat an earlier prompt of the session ("try again") was dropped,
+// because the copy check matched the text anywhere in the session. Measured: 3 stored of 4 typed. A copy is the hook's
+// own record of the same message, so it is matched by time.
+#[test]
+fn a_steering_message_that_repeats_an_earlier_prompt_is_still_stored() {
+    let mut h = H::new();
+    let home = TempDir::new().unwrap();
+    h.svc().set_copilot_home(home.path().to_owned());
+    let log = home.path().join("session-state").join("sess-r").join("events.jsonl");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    let line = |delivery: &str, text: &str, ms: i64| {
+        serde_json::json!({"type":"user.message","timestamp":format_rfc3339_ms(ms),
+            "data":{"content":text,"delivery":delivery}})
+        .to_string()
+            + "\n"
+    };
+    // Typed: two idle prompts by the hook, then the same words again as steering messages in a later turn.
+    h.cp_send("sess-r", "fix the flaky login test");
+    let first = h.clock.now().utc_ms;
+    h.cp_send("sess-r", "try again");
+    let again = h.clock.now().utc_ms;
+    let mut body = line("idle", "fix the flaky login test", first) + &line("idle", "try again", again);
+    std::fs::write(&log, &body).unwrap();
+    h.cp_stop("sess-r");
+    assert_eq!(h.prompts(), 2);
+    h.clock.advance(MIN);
+    let later = h.clock.now().utc_ms;
+    body += &line("steering", "try again", later);
+    body += &line("steering", "fix the flaky login test", later + 20_000);
+    std::fs::write(&log, &body).unwrap();
+    h.clock.advance(30_000);
+    h.cp_stop("sess-r");
+    assert_eq!(h.prompts(), 4, "4 typed, 4 stored: repeated words later in the session are a new message");
+    // A steering message the hook also sent (same words, 2 s apart) is still stored once.
+    h.cp_send("sess-r", "and update the docs");
+    let sent = h.clock.now().utc_ms;
+    body += &line("steering", "and update the docs", sent + 2_000);
+    std::fs::write(&log, &body).unwrap();
+    h.cp_stop("sess-r");
+    assert_eq!(h.prompts(), 5, "the hook's copy within the window is not stored twice");
+}
+
 #[test]
 fn copilot_mid_turn_missing_log_counts_and_records_the_stop() {
     let mut h = H::new();
@@ -1986,6 +2060,54 @@ fn a_prompt_delivered_twice_never_takes_the_next_prompts_transcript_record() {
         h.svc().ingest(&third, None);
         assert_eq!(h.prompts(), 3, "every prompt stored at once (next written first: {next_written_first})");
     }
+}
+
+// DC-103 (review K): when the hook's send runs late, the same event also waits in the spool. A copy of an event the
+// core had left out was not in the store, so it was decided again as new and stored as the person's prompt: a scheduled
+// turn (its transcript record was taken by the first copy, so past the 10 s wait the copy counted as typed), and a held
+// first prompt (the copy looked like the person's second prompt and "rescued" it).
+#[test]
+fn a_second_copy_of_a_scheduled_turn_is_not_stored() {
+    let d = tempfile::tempdir().unwrap();
+    let mut h = H::new();
+    let t = d.path().join("sched.jsonl");
+    let mut e = h.prompt("sched", "run the nightly report");
+    e.transcript = Some(t.to_string_lossy().into_owned());
+    let rec = format!(
+        "{{\"type\":\"user\",\"turnOrigin\":\"scheduled\",\"entrypoint\":\"cli\",\"timestamp\":\"{}\"}}\n",
+        e.ts
+    );
+    std::fs::write(&t, rec).unwrap();
+    h.svc().ingest(&e, None);
+    assert_eq!(h.prompts(), 0, "a scheduled turn is left out");
+    h.clock.advance(15_000); // the spooled copy is drained later, past the record wait
+    h.svc().ingest(&e, None);
+    assert_eq!(h.prompts(), 0, "its copy is left out too");
+}
+
+#[test]
+fn a_second_copy_of_a_held_first_prompt_does_not_rescue_it() {
+    // A held first prompt in a set-aside folder: its copy is not the person's second prompt.
+    let mut h = H::new();
+    h.svc().store().insert_folder_rule("/ep", "set_aside", "template", "live", T0).unwrap();
+    let mut first = h.prompt("app", "collect profile 4");
+    first.surface = "copilot-cli".into();
+    first.cwd = Some("/ep".into());
+    first.body = EventBody::Prompt(PromptPayload {
+        text: Some("collect profile 4".into()),
+        chars: 17,
+        prompt_id: None,
+        truncated: false,
+    });
+    h.svc().ingest(&first, None);
+    h.clock.advance(5_000);
+    h.svc().ingest(&first, None);
+    h.cp_stop("app");
+    assert_eq!(h.prompts(), 0, "a one-prompt app session stays aside, copy or not");
+    // A real second prompt still rescues a person's session there.
+    h.cp_in("/ep", "person", BASE, MIN);
+    h.cp_in("/ep", "person", R1, MIN);
+    assert_eq!(h.prompts(), 2);
 }
 
 // Devbox 2026-11-12: 104 of 138 tasks were sub-agent briefs a `/fleet` parent session wrote (each names the parent's

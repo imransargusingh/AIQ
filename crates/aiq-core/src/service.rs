@@ -61,6 +61,13 @@ pub const SETTING_COPILOT_MID_TURN: &str = "copilot_mid_turn";
 /// did as counts (`agent_actions`, schema v9 `turn_action`). Imran 2026-11-03 "Let's do it", after the downsides.
 pub const SETTING_AGENT_ACTIONS: &str = "agent_actions";
 const MAX_LOG_OFFSETS: usize = 4096;
+/// How close in time a steering message read from Copilot's log must be to a stored prompt with the same words to be
+/// that prompt's copy (the hook sent it too). Copilot fires no hook for a steering message (7 of 7, 2026-11-03), so a
+/// copy is the rare case; the same words typed again later are a new message (review K, DC-100).
+/// assume: when a hook does fire for a message, its timestamp is within 10 s of the log's record (the hook runs as the
+/// message is sent). Confirm: on the laptop, idle messages' log timestamps against their stored prompt times. If false:
+/// a hook copy further apart is stored twice (one extra prompt), never lost.
+const HOOK_COPY_WINDOW_MS: i64 = 10_000;
 /// Copilot CLI's surface name (the hook client uses the same constant).
 pub const COPILOT_CLI: &str = "copilot-cli";
 pub const VSCODE: &str = "vscode";
@@ -100,6 +107,9 @@ pub struct Service<C: Clock> {
     /// a set-aside folder is recorded whole when its second prompt arrives (H ≥ 2). Never written to disk unless
     /// that happens. Bounded: on overflow all are dropped, and those sessions are recorded from their second prompt.
     held: std::collections::HashMap<(String, String), EventV1>,
+    /// Events the core has decided (stored or left out), newest last, so a second copy of one is dropped before any
+    /// rule (DC-103). Held events (`rc-pending`) are not decided yet and are not in it.
+    decided: RecentIds,
     /// Prompts of a Claude Code session that arrived while rule RC was unsettled (its transcript head not yet
     /// written), in memory only. Recorded in order at the session's next event that is not held (its Stop at
     /// the latest) unless the head then shows a Projects session; then dropped, so a Remote Control session never
@@ -202,6 +212,33 @@ struct Kind<'a> {
 }
 
 /// What the automated rule says about one live event.
+/// How many decided event ids the core remembers. A copy of an event arrives within seconds of the first (the hook's
+/// late send and its spooled frame, drained at the core's next command or timer), so the newest few thousand cover it.
+const MAX_RECENT_IDS: usize = 4096;
+
+/// A bounded set of recent event ids: the oldest is forgotten first.
+#[derive(Default)]
+struct RecentIds {
+    order: std::collections::VecDeque<String>,
+    set: std::collections::HashSet<String>,
+}
+
+impl RecentIds {
+    fn contains(&self, id: &str) -> bool {
+        self.set.contains(id)
+    }
+    fn insert(&mut self, id: &str) {
+        if self.set.insert(id.to_owned()) {
+            self.order.push_back(id.to_owned());
+            if self.order.len() > MAX_RECENT_IDS
+                && let Some(old) = self.order.pop_front()
+            {
+                self.set.remove(&old);
+            }
+        }
+    }
+}
+
 enum Gate {
     Record,
     /// Record nothing (an app or script's session, or a first prompt held back), and the rule that said so.
@@ -403,6 +440,7 @@ impl<C: Clock> Service<C> {
             classifier: Box::new(AlwaysUnclassified),
             counters,
             guard: Guard::new(),
+            decided: RecentIds::default(),
             held: Default::default(),
             rc_held: Default::default(),
             projects_folders: Default::default(),
@@ -570,10 +608,20 @@ impl<C: Clock> Service<C> {
         // send ran out spools the frame, and its send can still land, so the same event arrives twice. The copy must
         // not reach the rules: matched against the transcript, it took the next prompt's record, and that prompt
         // waited 10 s (DC-059). Held events are taken out of `rc_held` before they are ingested again.
-        if self.rc_held.values().flatten().any(|h| h.event_id == ev.event_id) || self.store.has_event(&ev.event_id)? {
+        // A copy of an event the core left out is not in the store, so it was decided again as new and could be stored as
+        // the person's prompt: a scheduled turn whose record the first copy had taken, a held first prompt that the copy
+        // "rescued" (review K, DC-103). Every decided event is remembered, whatever the outcome.
+        if self.decided.contains(&ev.event_id)
+            || self.rc_held.values().flatten().any(|h| h.event_id == ev.event_id)
+            || self.store.has_event(&ev.event_id)?
+        {
             return Ok(());
         }
-        match self.automated(ev)? {
+        let gate = self.automated(ev)?;
+        if !matches!(gate, Gate::Skip("rc-pending")) {
+            self.decided.insert(&ev.event_id);
+        }
+        match gate {
             Gate::Skip(reason) => {
                 if reason != "rc-pending" {
                     self.counters.inc(codes::INGEST_AUTOMATED); // a held event is not set aside yet
@@ -803,12 +851,14 @@ impl<C: Clock> Service<C> {
         for t in found {
             let clean = aiq_domain::secrets::redact(&t.text).0;
             let text = cap(&clean, aiq_contracts::event::MAX_PROMPT_BYTES);
-            if self.store.prompt_text_seen(&ev.surface, &ev.surface_session_id, &text).unwrap_or(false) {
-                continue;
+            let ts = t.ts_ms.or_else(|| parse_rfc3339_ms(&ev.ts)).unwrap_or_else(|| self.clock.now().utc_ms);
+            let near = self.store.prompt_text_near(&ev.surface, &ev.surface_session_id, &text, ts, HOOK_COPY_WINDOW_MS);
+            if near.unwrap_or(false) {
+                continue; // the hook sent this one too
             }
             let mut p = ev.clone();
             p.event_id = crate::copilot_log::event_id(&ev.surface, &ev.surface_session_id, t);
-            p.ts = t.ts_ms.map(format_rfc3339_ms).unwrap_or_else(|| ev.ts.clone());
+            p.ts = format_rfc3339_ms(ts);
             p.body = EventBody::Prompt(aiq_contracts::event::PromptPayload {
                 chars: t.text.chars().count() as u64,
                 truncated: clean.len() > text.len(),
@@ -820,7 +870,7 @@ impl<C: Clock> Service<C> {
                 continue;
             }
             // Not stored when the session or folder is set aside (that drop logs its own line).
-            if self.store.prompt_text_seen(&ev.surface, &ev.surface_session_id, &text).unwrap_or(false) {
+            if self.store.has_event(&p.event_id).unwrap_or(false) {
                 stored += 1;
                 self.counters.inc(codes::INGEST_MID_TURN);
             }
@@ -1411,6 +1461,7 @@ impl<C: Clock> Service<C> {
                     // out like any other, so the card's time and today's count move (laptop 2026-11-11 22:22Z: the
                     // brief that started a Remote Control session was dropped here and the card kept yesterday's time).
                     self.rc_own.insert(key.clone(), false);
+                    self.decided.insert(&e.event_id);
                     let reason = if marker { "projects" } else { "not-typed" };
                     info!(
                         aiq.reason = reason,

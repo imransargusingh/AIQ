@@ -1044,4 +1044,84 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <ul><li><strong>Control (tests):</strong> <code>a_task_another_computer_analyzed_last_is_left_to_it</code> (red with the guard off: &quot;the Devbox</li></ul>
 <p>redoes it&quot;).</p>
 <ul><li><strong>Rule:</strong> when two copies can share one id, &quot;who owns it&quot; must be decided from data both sides end up holding,</li></ul>
-<p>never from where each side first saw it.</p></main></body></html>
+<p>never from where each side first saw it.</p>
+<h3>DC-096 — A coach that falls silent once the current rung&#x27;s habits are done</h3>
+<ul><li><strong>Signature:</strong> 2026-12-01, Imran&#x27;s laptop store (read-only replay of <code>coaching::Cache</code>). No next-step tip was decided</li></ul>
+<p>after 23 Nov. Since 21 Nov, 15 code and doc tasks had a known kind but every row was &quot;not sure&quot;: every step-1 and step-2 code habit was Adopted (written brief 15 of 16, test output 9 of 12, whole task handed over 13 of 19), so <code>rate</code> found no move at today&#x27;s rung and stopped. The rung stayed at Assisted mostly because the check fact was unknown (99 of 138 rung-1 code tasks), which no habit can move. Another 16 tasks were progress checks, which get no rung by design, counted as lost question tips.</p>
+<ul><li><strong>Why it survives:</strong> the row rule looked only at moves of today&#x27;s rung, and only through <code>moves_for</code>, which needs</li></ul>
+<p>a confident &quot;no&quot; at the next rung&#x27;s gate. A person who has done everything at that rung, or whose gate AIQ can&#x27;t read, got nothing. The goal (help people climb) was not encoded as a rule, only implied by the move table.</p>
+<ul><li><strong>Sweep:</strong> kind rows and job rows (both through <code>rate</code>); a row whose tasks are all Uncertain (no rung at all) took</li></ul>
+<p>the same early return. The live tip, Home&#x27;s &quot;could reach&quot; and the reach split all read these rows. The funnel and dry-day note read <code>tip_path</code> steps, where progress checks fell into <code>label_not_coached</code>.</p>
+<ul><li><strong>Control (build):</strong> <code>coach::next_habit_row</code>: when no move clears the majority, coach the habit these tasks show</li></ul>
+<p>least, from the lowest step at or above today with one not adopted, not flagged, and missing on most of at least <code>recurring_min</code> tasks where AIQ could see it (Uncertain tasks included, through <code>observe_seen</code>). A sure <code>ask_research</code>/<code>progress</code> label records <code>Step::ProgressCheck</code>, which leaves the funnel&#x27;s tasks, lost list and dry days.</p>
+<ul><li><strong>Control (tests):</strong> <code>with_every_habit_at_the_rung_adopted_the_next_rungs_habit_is_coached</code>,</li></ul>
+<p><code>tasks_uncertain_because_the_check_is_unknown_still_get_the_next_habit</code> (both red before: &quot;not_sure&quot;), <code>progress_checks_need_no_tip_and_never_make_a_day_dry</code>, <code>a_sure_progress_check_label_needs_no_tip_and_leaves_the_counts</code>.</p>
+<ul><li><strong>Rule:</strong> a coach must always have a next step while the person has a habit left to learn. &quot;Nothing at this rung&quot;</li></ul>
+<p>means look one rung up, never silence.</p>
+<h3>DC-097 — A rung gate that needs evidence the logs can&#x27;t show</h3>
+<ul><li><strong>Signature:</strong> 2026-12-01, Imran&#x27;s laptop store (read-only probe, 30 days). 99 of 137 sure rung-1 code tasks were</li></ul>
+<p>held at Assisted only because AIQ couldn&#x27;t tell whether the output was checked. Of 122 such tasks, 93 had no prompt after the agent&#x27;s first reply: the check happens in the editor or the terminal, off the transcript. The analysis prompt said the same (&quot;not 2 if output is used unchecked&quot;), so the model&#x27;s own rung was also 1 on most. Imran: &quot;I think we should assume that the user does this.&quot;</p>
+<ul><li><strong>Why it survives:</strong> an unknown fact and a confident &quot;no&quot; both failed the gate, and r3 only stopped the same</li></ul>
+<p>unknown from lowering twice. The rule asked for proof of a habit AIQ has no way to see on most surfaces.</p>
+<ul><li><strong>Sweep:</strong> the F6 need in <code>directed</code>, <code>delegated</code> and <code>missing</code> (rungs 2 and 3; 4 reads 3); the Directed line of</li></ul>
+<p><code>SYSTEM</code>, which the check reader shares through <code>check_system</code>. F4, F13 and F1 are read from the prompt or the logs, so they can be seen; F9 is always unknown and gates Factory only (parked, see aiq-rung-habits-proposal).</p>
+<ul><li><strong>Control (build):</strong> r4 <code>rung::checked</code>: an F6 with no dispute counts unless it is a confident no. j10 tells the</li></ul>
+<p>model to assume the check. <code>check_assumed_may_change</code> plus judge.rs <code>check_assumed</code> analyze again, once, the tasks from the last 60 days whose F6 was not told; older ones keep their analysis (r3 and j9 are kept).</p>
+<ul><li><strong>Control (tests):</strong> <code>a_check_aiq_could_not_see_is_assumed_and_a_confident_no_still_counts</code>,</li></ul>
+<p><code>the_prompt_assumes_the_check_at_directed</code>, <code>only_untold_checks_from_before_j10_are_read_again</code>, the queue window in <code>an_earlier_versions_analysis_stays_only_with_a_kind_on_todays_list</code>, and the re-recorded golden replay.</p>
+<ul><li><strong>Rule:</strong> a gate may only ask for a fact AIQ can observe. When the evidence lives off the transcript, assume the</li></ul>
+<p>common case and fail only on a confident sign of the opposite.</p>
+<h3>DC-098 — A version bump re-runs a &quot;read again once&quot; rule meant for an older change</h3>
+<ul><li><strong>Signature:</strong> 2026-12-01, 0.1.72 on Imran&#x27;s laptop. The re-analysis for j10 (assume the check, DC-097) was forecast at</li></ul>
+<p>about 106 tasks and queued about 186. Measured on a store copy with the real queue: of the 89 tasks redone in the first hours, 64 were j9 analyses with no job or the kind <code>other</code>, and 60 more waited, from any age. j10 changed only the Directed line; those tasks had already been read against today&#x27;s kinds list.</p>
+<ul><li><strong>Why it survives:</strong> <code>kind_outdated</code> keyed the Kinds re-cut rule (11-14: a task with no job, <code>other</code> or no kind is</li></ul>
+<p>read again once) on &quot;any version that is not today&#x27;s&quot;. Each bump of <code>JUDGE_VERSION</code> turned the last version into a kept one and re-armed the rule. The test encoded it: it took the newest kept version as an example of &quot;outdated&quot;. The forecast read the F6 rule alone, so it could not see the second rule.</p>
+<ul><li><strong>Sweep:</strong> <code>kind_outdated</code> (no job, <code>other</code>, no kind; a retired kind and <code>KINDS_REWORDED</code> were already keyed to</li></ul>
+<p>versions that existed when the list changed). Latent sibling: <code>brief_may_change</code> in judge.rs is keyed on &quot;fact set is not today&#x27;s&quot;, so a future fs6 would read fs5 analyses again for a brief fs5 already read; key it to fs5 when fs6 is cut. Rubric changes are keyed on r1 and on the placement text, not on the version.</p>
+<ul><li><strong>Control (build):</strong> <code>rung::KINDS_LIST_VERSION</code> (j9): an unnamed kind is read again only when its analysis is</li></ul>
+<p>older than the list. Bump it only with a list or job-line change.</p>
+<ul><li><strong>Control (tests):</strong> <code>unnamed_kinds_are_read_again_only_from_before_todays_list</code> (red before: j9 <code>other</code> was</li></ul>
+<p>outdated under j10); judge.rs version test now uses j8 as its kept-but-older example.</p>
+<ul><li><strong>Rule:</strong> a &quot;read again once&quot; rule names the version of the change that motivated it. Before any version bump,</li></ul>
+<p>forecast the queue with the real <code>queue</code> on a store copy, not with one rule&#x27;s own predicate.</p>
+<ul><li><strong>Recurrence note (r5, 2026-12-01):</strong> the same signature had a second cause in DC-097&#x27;s own control: runs that</li></ul>
+<p>disagree on F6 still counted as &quot;couldn&#x27;t tell&quot;. After the j10 re-analysis the two Copilot runs (Sol, then Luna) split on F6 for 80 of 243 tasks, the two Claude runs for 2 of 63. Imran: &quot;assume the user checked - unless there is clear evidence to the contrary&quot;. r5 <code>checked</code> fails only on a confident no; <code>split_check_may_change</code> re-reads the held-down ones in the 60-day window (measured with the real queue on a laptop copy: 22 tasks). Test: <code>only_judgments_held_down_by_a_split_check_are_read_again</code>.</p>
+<h3>DC-100 — A copy check that matches words, not the moment, drops a message typed twice</h3>
+<ul><li><strong>Signature:</strong> review K (2026-12-01, 0.1.73). A Copilot message typed into a running turn (<code>steering</code>, read from</li></ul>
+<p>Copilot&#x27;s log because no hook fires for it) was skipped when its words matched any stored prompt of the session, for example &quot;try again&quot;. Measured: 3 stored of 4 typed.</p>
+<ul><li><strong>Why it survives:</strong> the check guarded a copy the hook might also send, and every test used distinct words.</li><li><strong>Sweep:</strong> <code>prompt_text_seen</code> was the only text-equality match in the store; the import path dedupes by id. The</li></ul>
+<p>counting line after the ingest used the same text check and is now <code>has_event</code> on the message&#x27;s own id.</p>
+<ul><li><strong>Control (build):</strong> <code>Store::prompt_text_near</code> matches the hook&#x27;s copy by text <strong>and</strong> time (10 s,</li></ul>
+<p><code>HOOK_COPY_WINDOW_MS</code>, with an <code>assume:</code> on the window).</p>
+<ul><li><strong>Control (test):</strong> <code>a_steering_message_that_repeats_an_earlier_prompt_is_still_stored</code> (red: 2 of 4 stored).</li><li><strong>Rule:</strong> a copy is the same event at the same moment. Never dedupe a person&#x27;s words by text alone.</li></ul>
+<h3>DC-101 — A size cap applied before parsing turns &quot;cut the prompt&quot; into &quot;lose the prompt&quot;</h3>
+<ul><li><strong>Signature:</strong> review K. The hook read 256 KiB of the payload, so a paste past it left cut JSON that did not</li></ul>
+<p>parse: <code>AIQ-HOOK-PARSE</code>, nothing sent, nothing spooled (measured: a 315,967-byte payload). AIQ keeps 64 KiB of a prompt, so a cut copy was the intent.</p>
+<ul><li><strong>Why it survives:</strong> the cap protected the hook&#x27;s time; the random-bytes test only checked exit 0 and no output,</li></ul>
+<p>and no test sent a valid payload over the cap.</p>
+<ul><li><strong>Sweep:</strong> the status-line reader caps at 64 KiB, but its payload holds no prompt (a cut one shows no line; nothing</li></ul>
+<p>is stored). The core&#x27;s log readers already store &quot;not recorded: too_large&quot; instead of guessing.</p>
+<ul><li><strong>Control (build):</strong> the hook reads up to 16 MiB (<code>MAX_STDIN</code>), parses, then cuts the prompt (first to 4x the kept</li></ul>
+<p>size before secret removal, then to 64 KiB). Past 16 MiB it counts <code>AIQ-HOOK-TOO-LARGE</code>, so the residual is never silent. Measured with a debug build: 315 KB 22 ms, 4 MB 36 ms, 16 MB 110 ms.</p>
+<ul><li><strong>Control (tests):</strong> <code>e2e_a_very_large_paste_is_kept_cut_not_lost</code> (red: no prompt stored),</li></ul>
+<p><code>a_huge_prompt_is_cut_to_the_kept_size_and_marked</code>; the random-bytes test now writes 17 MiB, so the drain past the bound stays covered (DC-002).</p>
+<ul><li><strong>Rule:</strong> bound the input you parse generously and cut the field you keep; never cut structured input to the size</li></ul>
+<p>of one of its fields.</p>
+<h3>DC-102 — A drain that removes each item as it reads drops the ones it took when a later one fails</h3>
+<ul><li><strong>Signature:</strong> review K. <code>take_frames</code> read and removed spool files one by one and returned an error at the first</li></ul>
+<p>file it could not read; the core logged a warning and the frames already taken were gone (measured: two prompts). A scanner holding a file on Windows is the likely cause.</p>
+<ul><li><strong>Why it survives:</strong> spool tests used readable files only.</li><li><strong>Sweep:</strong> the legacy single-file <code>spool::take</code> has the same shape, but only hooks before #222 (2026-11-09) write</li></ul>
+<p>that file. The team-tips, export and judge caches remove derived files, not the only copy of a prompt.</p>
+<ul><li><strong>Control (build):</strong> <code>take_frames</code> reads without removing and counts an unreadable file (<code>AIQ-SPOOL-UNREADABLE</code>);</li></ul>
+<p><code>drain_spool</code> removes the files only after their frames are ingested. A file that cannot be removed is read again next time and dropped as a copy (DC-103).</p>
+<ul><li><strong>Control (tests):</strong> <code>one_unreadable_spool_file_loses_no_prompt</code> (red: 0 of 4 stored),</li></ul>
+<p><code>one_unreadable_frame_file_loses_no_frame</code>.</p>
+<ul><li><strong>Rule:</strong> remove the only copy of an item after the item is safe, and let one bad item fail alone.</li></ul>
+<h3>DC-103 — A copy check that only looks at what was stored lets a left-out event in on its second try</h3>
+<ul><li><strong>Signature:</strong> review K. When the hook&#x27;s send runs late, the event also waits in the spool (DC-059). The core</li></ul>
+<p>dropped a copy only if it was stored or held, so a copy of an event it had <strong>left out</strong> was decided again as new. Measured: a scheduled Claude Code turn (the first copy took its transcript record, so past the 10 s wait the copy counted as typed) and a held first prompt (the copy looked like the person&#x27;s second prompt and rescued it).</p>
+<ul><li><strong>Why it survives:</strong> DC-059&#x27;s control covered stored and held events; left-out ones leave no row by design.</li><li><strong>Sweep:</strong> every outcome of <code>ingest_inner</code> (stored, any skip, the per-turn rule&#x27;s decision for a held prompt).</li></ul>
+<p>Held events (<code>rc-pending</code>) are not decided yet and are re-ingested by id, so they are not remembered until decided. Not covered: a copy that arrives after a core restart (the memory is in process; copies arrive within seconds).</p>
+<ul><li><strong>Control (build):</strong> <code>Service::decided</code>, the newest 4,096 decided event ids, checked before any rule.</li><li><strong>Control (tests):</strong> <code>a_second_copy_of_a_scheduled_turn_is_not_stored</code>,</li></ul>
+<p><code>a_second_copy_of_a_held_first_prompt_does_not_rescue_it</code> (both red before).</p>
+<ul><li><strong>Rule:</strong> at-least-once delivery needs a memory of every decision, not only of the rows a decision wrote.</li></ul></main></body></html>

@@ -327,7 +327,8 @@ fn e2e_core_down_prompt_during_an_update_swap_starts_no_core_then_does_after() {
 fn e2e_random_bytes_never_print_always_exit_zero() {
     let e = Env::new();
     let mut x: u64 = 0x9e3779b97f4a7c15;
-    for n in [0usize, 1, 7, 64, 1000, 300_000] {
+    // The last size passes the hook's 16 MiB read bound, so the drain past the bound is exercised (DC-002, DC-101).
+    for n in [0usize, 1, 7, 64, 1000, 300_000, 17 * 1024 * 1024] {
         let bytes: Vec<u8> = (0..n)
             .map(|_| {
                 x ^= x << 13;
@@ -343,6 +344,21 @@ fn e2e_random_bytes_never_print_always_exit_zero() {
     }
     let o = e.run(&["hook", "claude-code", "Stop"], br#"[1,2,3]"#);
     assert!(o.status.success() && o.stdout.is_empty());
+}
+
+// DC-101 (review K): a hook payload over 256 KiB lost the whole prompt. The hook read 256 KiB, the cut JSON did not
+// parse, and nothing was sent or kept (`AIQ-HOOK-PARSE`; measured with a 315,967-byte payload). The prompt is kept,
+// cut to 64 KiB as intended.
+#[test]
+fn e2e_a_very_large_paste_is_kept_cut_not_lost() {
+    let mut e = Env::new();
+    e.start_core();
+    let paste = "error: connection refused at db.rs:42\n".repeat(8_200); // about 315 KB of pasted log
+    let o = e.prompt("s", &format!("why does this fail?\n{paste}"), "p0");
+    assert!(o.status.success() && o.stdout.is_empty() && o.stderr.is_empty());
+    e.wait_prompts(1);
+    let errs = std::fs::read_to_string(e.home().join("hook-errors.log")).unwrap_or_default();
+    assert!(!errs.contains("AIQ-HOOK-PARSE") && !errs.contains("AIQ-HOOK-TOO-LARGE"), "{errs}");
 }
 
 #[test]

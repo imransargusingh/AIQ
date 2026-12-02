@@ -17,7 +17,12 @@ use std::io::{Read, Write};
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const MAX_STDIN: u64 = 256 * 1024;
+/// The whole payload is read before it is parsed: a cut JSON does not parse, and the prompt was lost whole. It was
+/// 256 KiB, and a paste past it ended as `AIQ-HOOK-PARSE` with nothing sent or kept (review K, DC-101: a
+/// 315,967-byte payload). The prompt itself is cut to `MAX_PROMPT_BYTES` after parsing, as intended.
+/// simplify: one bound for the whole payload. Ceiling: a payload over 16 MiB still does not parse; it is counted as
+/// `AIQ-HOOK-TOO-LARGE`, so it is never silent. Upgrade trigger: that code on any computer.
+pub const MAX_STDIN: u64 = 16 * 1024 * 1024;
 /// Set by AIQ on processes it starts itself (the Phase 5 judge's `copilot -p` / `claude -p`), whose hooks
 /// would otherwise feed AIQ its own calls (surface spike: `copilot -p` fires the person's hooks).
 pub const INTERNAL_ENV: &str = "AIQ_INTERNAL";
@@ -188,6 +193,10 @@ fn inner_outcome(paths: &Paths, host: &str, event: &str, start: Instant, marks: 
     }
     let v: Value = match serde_json::from_slice(&buf) {
         Ok(v @ Value::Object(_)) => v,
+        _ if buf.len() as u64 >= MAX_STDIN => {
+            count(paths, codes::HOOK_TOO_LARGE);
+            return "too-large";
+        }
         _ => {
             count(paths, codes::HOOK_PARSE);
             return "parse";
@@ -400,8 +409,11 @@ pub fn to_copilot_event(v: &Value, event: &str, surface: &str) -> Option<EventV1
 fn prompt_payload(raw: Option<&str>, prompt_id: Option<String>) -> PromptPayload {
     let (text, truncated) = match raw {
         Some(t) => {
-            let (c, cut) = cap_text(&aiq_domain::secrets::redact(t).0, MAX_PROMPT_BYTES);
-            (Some(c), cut)
+            // A very large paste is cut to a few times the kept size before secrets are removed, so the hook's time
+            // stays bounded; what is kept is cut again after. Removal only shortens text, so the kept part is whole.
+            let (head, pre_cut) = cap_text(t, 4 * MAX_PROMPT_BYTES);
+            let (c, cut) = cap_text(&aiq_domain::secrets::redact(&head).0, MAX_PROMPT_BYTES);
+            (Some(c), cut || pre_cut)
         }
         None => (None, false),
     };
@@ -479,13 +491,26 @@ mod tests {
         assert_eq!(aiq_core::spool::pending(&paths.spool_dir()), 0, "the core already holds a written stop");
 
         assert_eq!(stop_timed_out(&paths, "t2", &stop, false), "stop-timeout-spooled");
-        let lines = aiq_core::spool::take_frames(&paths.spool_dir()).unwrap();
+        let lines = aiq_core::spool::take_frames(&paths.spool_dir()).unwrap().lines;
         let (frames, bad) = aiq_core::spool::parse(&lines);
         assert_eq!(bad, 0);
         assert_eq!(frames.len(), 1, "the turn end is kept for the core");
         assert_eq!(frames[0].event.event_id, stop.event_id);
         let errors = std::fs::read_to_string(paths.hook_errors()).unwrap();
         assert_eq!(errors.matches(codes::HOOK_STOP_TIMEOUT).count(), 2, "both timeouts still count");
+    }
+
+    /// DC-101: a prompt far past the kept size is kept, cut on a character boundary, with its full length counted.
+    #[test]
+    fn a_huge_prompt_is_cut_to_the_kept_size_and_marked() {
+        let text = "é".repeat(400_000); // 800 KB, two bytes a character
+        let p = prompt_payload(Some(&text), None);
+        let kept = p.text.unwrap();
+        assert!(kept.len() <= MAX_PROMPT_BYTES && kept.len() > MAX_PROMPT_BYTES - 2, "{}", kept.len());
+        assert!(p.truncated);
+        assert_eq!(p.chars, 400_000);
+        let small = prompt_payload(Some("fix the test"), None);
+        assert_eq!((small.text.as_deref(), small.truncated), (Some("fix the test"), false));
     }
 
     #[test]
