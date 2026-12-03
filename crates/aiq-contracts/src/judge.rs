@@ -252,6 +252,26 @@ pub fn why_code(detail: &str) -> &'static str {
     }
 }
 
+/// A log's cause for a failed call: the cause word, then the call's shape (`exit=1 out=0 err=152`, DC-161) when the
+/// text is already in that form. Anything else, such as a line written before DC-110 that held the tool's words,
+/// comes back as its cause word alone, so only a word from [`WHY_CODES`], an exit code and byte counts ever leave.
+pub fn cause_and_shape(text: &str) -> String {
+    let mut w = text.split_whitespace();
+    let (Some(word), rest) = (w.next(), w.collect::<Vec<_>>()) else { return why_code(text).to_owned() };
+    let shaped = rest.len() == 3
+        && rest[0].strip_prefix("exit=").is_some_and(|e| {
+            !e.is_empty()
+                && (e == "timeout" || e == "none" || e.trim_start_matches('-').chars().all(|c| c.is_ascii_digit()))
+        })
+        && [("out=", rest[1]), ("err=", rest[2])]
+            .iter()
+            .all(|(k, v)| v.strip_prefix(k).is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())));
+    match WHY_CODES.iter().find(|c| **c == word) {
+        Some(c) if shaped => format!("{c} {}", rest.join(" ")),
+        _ => why_code(text).to_owned(),
+    }
+}
+
 /// Cap a model-written string to `max` bytes on a char boundary, with newlines and control characters
 /// flattened to spaces (plain text only, TR-5).
 pub fn plain(s: &str, max: usize) -> String {
@@ -394,6 +414,19 @@ impl ActionSummary {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cause_keeps_its_shape_and_nothing_else() {
+        assert_eq!(cause_and_shape("bad_option exit=1 out=0 err=152"), "bad_option exit=1 out=0 err=152");
+        assert_eq!(cause_and_shape("other exit=-1073741515 out=0 err=0"), "other exit=-1073741515 out=0 err=0");
+        assert_eq!(cause_and_shape("none exit=timeout out=0 err=0"), "none exit=timeout out=0 err=0");
+        assert_eq!(cause_and_shape("network"), "network", "an older line without a shape");
+        // A line that held the tool's words keeps only its cause word, whatever follows.
+        assert_eq!(cause_and_shape("error: unknown option '--fix the login bug'"), "bad_option");
+        assert_eq!(cause_and_shape("other exit=1 out=0 err=9 secret"), "other");
+        assert_eq!(cause_and_shape("other exit=1 out=my prompt err=9"), "other");
+        assert_eq!(cause_and_shape(""), "none");
+    }
 
     #[test]
     fn why_code_names_the_cause_and_never_returns_the_text() {

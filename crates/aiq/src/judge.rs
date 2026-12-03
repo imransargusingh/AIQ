@@ -72,12 +72,22 @@ pub struct CallResult {
     pub cost_usd: Option<f64>,
     pub tokens_in: Option<i64>,
     pub tokens_out: Option<i64>,
+    /// What the tool did on a call that ran it, never its words (DC-110): its exit code and how many bytes it wrote
+    /// to each stream, e.g. `exit=1 out=0 err=152`. With the cause word it says why a computer's analysis fails
+    /// from any computer, when the tool's words stay on that one (DC-161). None when the tool never ran.
+    pub shape: Option<String>,
 }
 
 impl CallResult {
     fn failed(outcome: Outcome, latency_ms: i64) -> Self {
-        CallResult { outcome, model: None, latency_ms, cost_usd: None, tokens_in: None, tokens_out: None }
+        CallResult { outcome, model: None, latency_ms, cost_usd: None, tokens_in: None, tokens_out: None, shape: None }
     }
+}
+
+/// [`CallResult::shape`] of one run of a tool.
+fn shape_of(run: &Child) -> String {
+    let exit = if run.timed_out { "timeout".to_owned() } else { run.status.map_or("none".into(), |c| c.to_string()) };
+    format!("exit={exit} out={} err={}", run.stdout.len(), run.stderr.len())
 }
 
 pub struct CallReq<'a> {
@@ -158,7 +168,8 @@ pub(crate) fn pick_working(cands: &[PathBuf], works: impl Fn(&Path) -> bool) -> 
 /// Whether `exe --version` answers without saying it isn't installed, with one line saying what it did: the exit
 /// code, how long it took and the start of its own words. judge.log keeps the line, and the diagnostics file carries
 /// judge.log, so why a pick was made is measured, never guessed (DC-067).
-fn answers_version(exe: &Path) -> (bool, String) {
+/// Also the version number it gave, for the health file another computer reads (DC-161).
+fn answers_version(exe: &Path) -> (bool, String, Option<String>) {
     let mut c = Command::new(exe);
     c.arg("--version");
     match run_child(c, "", Duration::from_secs(15)) {
@@ -168,9 +179,9 @@ fn answers_version(exe: &Path) -> (bool, String) {
             let words: String = said.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(100).collect();
             let exit =
                 if r.timed_out { "timeout".to_owned() } else { r.status.map_or("none".into(), |c| c.to_string()) };
-            (works, format!("exit={exit} ms={} said={words:?}", r.ms))
+            (works, format!("exit={exit} ms={} said={words:?}", r.ms), aiq_core::analysis_health::version_in(&said))
         }
-        Err(e) => (false, format!("exit=start-failed said={:?}", e.to_string())),
+        Err(e) => (false, format!("exit=start-failed said={:?}", e.to_string()), None),
     }
 }
 
@@ -218,11 +229,15 @@ pub(crate) fn find_copilot(paths: &Paths) -> Option<PathBuf> {
         }
     }
     let log = paths.data.join("judge.log");
+    let versions = std::cell::RefCell::new(Vec::new());
     let (pick, works) = pick_working(&cands, |c| {
-        let (works, how) = answers_version(c);
+        let (works, how, version) = answers_version(c);
         let _ = bounded_append(&log, &format!("copilot-check {} works={works} {how}", c.display()), LOG_MAX);
+        versions.borrow_mut().push((c.to_path_buf(), version));
         works
     })?;
+    let version = versions.into_inner().into_iter().find(|(c, _)| *c == pick).and_then(|(_, v)| v);
+    aiq_core::analysis_health::note_copilot(paths, version, works, now_ms());
     if works {
         let _ = std::fs::write(&cache, pick.display().to_string());
     } else {
@@ -385,8 +400,9 @@ impl Provider for ClaudeCli {
             Ok(r) => r,
             Err(e) => return CallResult::failed(Outcome::Error(e.to_string()), 0),
         };
+        let shape = Some(shape_of(&run));
         if run.timed_out {
-            return CallResult::failed(Outcome::Timeout, run.ms);
+            return CallResult { shape, ..CallResult::failed(Outcome::Timeout, run.ms) };
         }
         let d: Value = match serde_json::from_str(run.stdout.trim()) {
             Ok(v) => v,
@@ -394,7 +410,7 @@ impl Provider for ClaudeCli {
                 let text = format!("{} {}", run.stderr, run.stdout);
                 let o =
                     if signed_out(&text) { Outcome::NotSignedIn(short(&text)) } else { Outcome::Error(short(&text)) };
-                return CallResult::failed(o, run.ms);
+                return CallResult { shape, ..CallResult::failed(o, run.ms) };
             }
         };
         let u = &d["usage"];
@@ -410,6 +426,7 @@ impl Provider for ClaudeCli {
             cost_usd: d["total_cost_usd"].as_f64(),
             tokens_in: sum(&["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]),
             tokens_out: sum(&["output_tokens"]),
+            shape,
         };
         res.outcome = if d["is_error"].as_bool() == Some(true) {
             let t = d["result"].as_str().unwrap_or("").to_owned();
@@ -542,6 +559,7 @@ impl Provider for CopilotCli {
             cost_usd: None,
             tokens_in: u["lastCallInputTokens"].as_i64().filter(|n| *n > 0),
             tokens_out: u["lastCallOutputTokens"].as_i64().filter(|n| *n > 0),
+            shape: Some(shape_of(&run)),
         };
         res.outcome = if run.timed_out {
             Outcome::Timeout
@@ -966,6 +984,19 @@ pub fn judge_task(
             tokens_out: r.tokens_out,
         })?;
         call_ids.push(call_id);
+        // So any computer this one syncs with can say why analysis fails here (DC-161).
+        aiq_core::analysis_health::note(
+            paths,
+            &aiq_core::analysis_health::Call {
+                tool: provider_name,
+                ok: outcome == "ok",
+                outcome,
+                why: aiq_contracts::judge::why_code(r.outcome.detail()),
+                shape: r.shape.as_deref(),
+                model: r.model.as_deref(),
+                utc_ms: started + r.latency_ms,
+            },
+        );
         model = model.or(r.model.clone());
         let stop = matches!(r.outcome, Outcome::Missing | Outcome::NotSignedIn(_));
         results.push(r);
@@ -1182,8 +1213,12 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
                 name,
                 results
                     .iter()
-                    // Only the outcome and a cause word, never the tool's words (DC-110).
-                    .map(|c| format!("{} {}", c.outcome.label().0, aiq_contracts::judge::why_code(c.outcome.detail())))
+                    // Only the outcome, a cause word and the call's shape, never the tool's words (DC-110, DC-161).
+                    .map(|c| {
+                        let why = aiq_contracts::judge::why_code(c.outcome.detail());
+                        let how = c.shape.as_deref().map(|s| format!(" {s}")).unwrap_or_default();
+                        format!("{} {why}{how}", c.outcome.label().0)
+                    })
                     .collect::<Vec<_>>()
             ),
         };
@@ -2831,6 +2866,8 @@ mod tests {
                 cost_usd: Some(0.01),
                 tokens_in: None,
                 tokens_out: None,
+                // A failing tool ran and said something: its shape, never its words (DC-161).
+                shape: self.fail.as_ref().map(|_| "exit=1 out=0 err=31".into()),
             }
         }
     }
@@ -3090,7 +3127,18 @@ mod tests {
         assert_eq!(rep.judged, 0);
         // DC-110: judge.log names the outcome and a cause word, never the tool's words.
         let log = std::fs::read_to_string(e.paths.data.join("judge.log")).unwrap_or_default();
-        assert!(log.contains("[\"error other\", \"error other\"]") && !log.contains("payroll"), "{log}");
+        let both = "[\"error other exit=1 out=0 err=31\", \"error other exit=1 out=0 err=31\"]";
+        assert!(log.contains(both) && !log.contains("payroll"), "{log}");
+        // DC-161: the same cause and shape wait in the health file that sync carries to the other computers.
+        let h = aiq_core::analysis_health::read(&e.paths).expect("health file written");
+        let t = &h.tools["claude-code"];
+        assert_eq!((t.failed_in_a_row, t.ok_ms), (4, None));
+        assert_eq!((t.outcome.as_deref(), t.why.as_deref()), (Some("error"), Some("other")));
+        assert_eq!(t.shape.as_deref(), Some("exit=1 out=0 err=31"));
+        assert_eq!(h.tools["copilot-cli"].outcome.as_deref(), Some("missing"));
+        assert!(
+            !std::fs::read_to_string(e.paths.data.join(aiq_core::analysis_health::FILE)).unwrap().contains("payroll")
+        );
         assert_eq!(c.calls(), 4, "each Claude task tried twice");
         assert_eq!(p.calls(), 1, "Copilot missing: one call, then its tasks wait");
         assert!(rep.unavailable.iter().any(|(n, _)| n == "copilot-cli"));
@@ -3710,6 +3758,21 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn a_copilot_that_fails_at_once_gives_its_shape_and_cause_word() {
+        // J4TX3, 2026-11-10 to 12-02: every call failed in under a second, and only that computer's judge.log knew why.
+        use std::os::unix::fs::PermissionsExt;
+        let d = TempDir::new().unwrap();
+        let exe = d.path().join("copilot");
+        std::fs::write(&exe, "#!/bin/sh\necho \"error: unknown option '--sync-session=off'\" >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let c = CopilotCli { exe: Some(exe), model: None, work: d.path().join("work"), keep_sessions: false };
+        let r = c.call(&CallReq { system: "s", user: "u", schema: &json!({}), session_id: "s1" });
+        assert_eq!(r.shape.as_deref(), Some("exit=1 out=0 err=43"));
+        assert_eq!(aiq_contracts::judge::why_code(r.outcome.detail()), "bad_option");
+    }
+
+    #[cfg(unix)]
     fn fake_copilot(dir: &Path) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let p = dir.join("copilot");
@@ -3778,6 +3841,7 @@ mod tests {
                 cost_usd: None,
                 tokens_in: None,
                 tokens_out: None,
+                shape: None,
             }
         }
     }
@@ -3872,6 +3936,7 @@ mod tests {
                     cost_usd: None,
                     tokens_in: None,
                     tokens_out: None,
+                    shape: None,
                 }
             },
         };
@@ -3912,6 +3977,7 @@ mod tests {
                     cost_usd: None,
                     tokens_in: None,
                     tokens_out: None,
+                    shape: None,
                 }
             },
         };

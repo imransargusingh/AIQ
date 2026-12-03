@@ -145,7 +145,8 @@ pub fn label_task(
     // the tool's words or the model's answer: they can quote the task (DC-110).
     let why = aiq_contracts::judge::why_code(res.outcome.detail());
     if outcome != "ok" && why != "none" {
-        let _ = bounded_append(&paths.data.join("label.log"), &format!("why {} {}", row.task_id, why), LOG_MAX);
+        let how = res.shape.as_deref().map(|s| format!(" {s}")).unwrap_or_default();
+        let _ = bounded_append(&paths.data.join("label.log"), &format!("why {} {why}{how}", row.task_id), LOG_MAX);
     }
     Ok(Ok(row))
 }
@@ -714,6 +715,7 @@ mod tests {
                 cost_usd: None,
                 tokens_in: Some(900),
                 tokens_out: Some(30),
+                shape: None,
             }
         }
     }

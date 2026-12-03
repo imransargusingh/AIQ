@@ -2117,3 +2117,24 @@ summary: >-
   (run red without the Home fix); `PackV1::validate` requires a "Recently, " status per move.
 - **Rule:** a tip names the step the person takes, in words they can paste, for their kind of task, and only a step
   the analysis would credit.
+
+### DC-161 — A computer's failure whose reason stays on that computer, so no other computer can say why
+- **Signature:** 2026-12-02/03. Devbox CPC-imran-J4TX3 failed all 72 analysis calls and both label calls from
+  11-10 to 12-02, each in 0.7 to 1 s, through Copilot CLI. The laptop's synced copy showed only `outcome=error
+  code=AIQ-JUDGE-ERROR`. The cause word was in J4TX3's own `judge.log`, which no other computer and no cloud session
+  can read, so three weeks of failures could not be explained from the laptop.
+- **Why it survives:** sync carries the facts (each call's outcome and code) but not the diagnosis. Each log was built
+  for "this computer's diagnostics file", and a computer that is reached only now and then over Remote Desktop has no
+  one reading its files.
+- **Sweep:** analysis calls (fixed: cause word and shape per tool, Copilot version). Label calls write the shape to
+  label.log (on that computer only; they share the tool, so the analysis note covers the tool's health). Sync's own
+  errors are already in each computer's status. Update failures stay in that computer's `upgrade-log.txt`: the next
+  instance of this class if a Devbox's updates fail (not seen yet: J4TX3 installs each release within minutes).
+- **Control (build):** `analysis_health` keeps the newest outcome per tool (cause word, `exit=… out=… err=…`, calls
+  failed in a row) and the picked Copilot version in `analysis-health.json`; sync writes it into `computer.json`, and
+  every computer's `sync-status.json` lists it per peer. Never the tool's words (DC-110): `cause_and_shape` lets only a
+  cause word, an exit code and byte counts through the diagnostics file.
+- **Control (tests):** `why_analysis_fails_on_the_devbox_reaches_the_laptop`,
+  `a_copilot_that_fails_at_once_gives_its_shape_and_cause_word`, `a_cause_keeps_its_shape_and_nothing_else`,
+  `failures_wait_out_a_back_off_and_a_missing_tool_stops_its_provider` (health file, no tool words).
+- **Rule:** when one computer can fail in a way only it can see, the reason travels with the data it already syncs.

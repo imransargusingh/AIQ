@@ -530,3 +530,43 @@ fn a_file_that_will_not_apply_is_not_counted_as_catching_up() {
     assert_eq!(st.peers[0].files_left, 1);
     assert!(!st.catching_up(), "an error is retried each minute, not straight away");
 }
+
+#[test]
+fn why_analysis_fails_on_the_devbox_reaches_the_laptop() {
+    // DC-161: J4TX3's analysis failed every call for three weeks and only its own judge.log said why.
+    use aiq_core::analysis_health::{Call, note, note_copilot};
+    let mut laptop = computer();
+    let mut devbox = computer();
+    let lap_home = laptop.paths.data.clone();
+    note_copilot(&devbox.paths, Some("1.0.119-0".into()), true, 5);
+    let failed = Call {
+        tool: "copilot-cli",
+        ok: false,
+        outcome: "error",
+        why: "bad_option",
+        shape: Some("exit=1 out=0 err=43"),
+        model: Some("gpt-6.1-sol"),
+        utc_ms: 6,
+    };
+    note(&devbox.paths, &failed);
+    note(&devbox.paths, &Call { utc_ms: 7, ..failed });
+    devbox.store.set_setting(SETTING_SYNC, "on", 30).unwrap();
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 40);
+    let st = pass(&mut laptop.store, &laptop.paths, &[], 50);
+    let h = st.peers[0].analysis.as_ref().expect("the devbox's analysis health is on the laptop");
+    let t = &h.tools["copilot-cli"];
+    assert_eq!(
+        (t.why.as_deref(), t.shape.as_deref(), t.failed_in_a_row),
+        (Some("bad_option"), Some("exit=1 out=0 err=43"), 2)
+    );
+    assert_eq!(h.copilot.as_ref().and_then(|c| c.version.as_deref()), Some("1.0.119-0"));
+    assert_eq!(
+        read_status(&laptop.paths).unwrap().peers[0].analysis.as_ref(),
+        Some(h),
+        "Home's status file has it too"
+    );
+    // A computer with nothing to say writes no `analysis` key, so an older AIQ reads its computer.json as before.
+    let lap_id = laptop.store.device_id().unwrap();
+    let mine = std::fs::read_to_string(lap_home.join("sync").join(lap_id).join("computer.json")).unwrap();
+    assert!(!mine.contains("analysis"), "{mine}");
+}
