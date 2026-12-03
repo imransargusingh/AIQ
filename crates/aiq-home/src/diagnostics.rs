@@ -574,8 +574,9 @@ fn label_why(log: &Path) -> HashMap<String, String> {
         if let Some(rest) = l.strip_prefix("why ")
             && let Some((task, msg)) = rest.split_once(' ')
         {
-            // Lines written before DC-110 held the tool's words: only their cause word leaves.
-            m.insert(task.to_owned(), aiq_contracts::judge::why_code(msg).to_owned());
+            // Lines written before DC-110 held the tool's words: only their cause word leaves (and the call's shape,
+            // DC-161).
+            m.insert(task.to_owned(), aiq_contracts::judge::cause_and_shape(msg));
         }
     }
     m
@@ -605,11 +606,11 @@ fn tail(p: &Path, keep: Option<&[&str]>, scrub: &Scrub) -> Vec<Value> {
 /// A judge.log `failed` line or a label.log `why` line written before DC-110 held the tool's words (which can
 /// quote the task): keep the outcome and its cause word only. A line already in that form comes back the same.
 fn causes_only(l: &str) -> String {
-    use aiq_contracts::judge::why_code;
+    use aiq_contracts::judge::cause_and_shape;
     if let Some(rest) = l.strip_prefix("why ")
         && let Some((task, msg)) = rest.split_once(' ')
     {
-        return format!("why {task} {}", why_code(msg));
+        return format!("why {task} {}", cause_and_shape(msg));
     }
     if l.starts_with("failed ")
         && let Some(at) = l.find('[')
@@ -619,7 +620,7 @@ fn causes_only(l: &str) -> String {
             .iter()
             .map(|i| {
                 let (outcome, words) = i.trim().split_once(' ').unwrap_or((i.trim(), ""));
-                format!("{outcome} {}", why_code(words))
+                format!("{outcome} {}", cause_and_shape(words))
             })
             .collect();
         return format!("{}{}", &l[..at], serde_json::to_string(&items).unwrap_or_default());

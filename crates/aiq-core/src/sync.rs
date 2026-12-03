@@ -37,6 +37,10 @@ pub struct Computer {
     /// False when the person turned sync off on that computer: the others stop and show "Paused there".
     pub on: bool,
     pub utc_ms: i64,
+    /// How analysis is going there, so any computer can say why it fails there (DC-161). None from an AIQ before
+    /// 0.1.78, or before that computer ran analysis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analysis: Option<crate::analysis_health::Health>,
 }
 
 /// One other computer as this one sees it, for Settings > Your computers.
@@ -61,6 +65,9 @@ pub struct Peer {
     pub files_done: i64,
     #[serde(default)]
     pub files_left: i64,
+    /// How analysis is going there, from its `computer.json` (DC-161).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub analysis: Option<crate::analysis_health::Health>,
 }
 
 /// The status file Home reads (`sync-status.json`): written by the core after a pass that changed what it says
@@ -432,6 +439,7 @@ pub fn pass_within(
         schema,
         on,
         utc_ms: now_ms,
+        analysis: crate::analysis_health::read(paths),
     };
     if !on {
         // Never sent anything: keep no queue until sync turns on (it is rebuilt then).
@@ -519,6 +527,7 @@ pub fn pass_within(
                 name: c.name.clone(),
                 version: c.version.clone(),
                 state: "ok".into(),
+                analysis: c.analysis.clone(),
                 ..Default::default()
             };
             if c.on {
@@ -607,6 +616,7 @@ fn known_peers(store: &Store, local: &Path, remote: &[PathBuf], me: &str, left: 
                 rows,
                 files_done: 0,
                 files_left: 0,
+                analysis: c.and_then(|c| c.analysis),
                 id,
             }
         })
@@ -915,6 +925,7 @@ mod tests {
             schema: 13,
             on: true,
             utc_ms: 1,
+            analysis: None,
         };
         write_self(&p, &c).unwrap();
         write_self(&p, &Computer { utc_ms: 2, ..c.clone() }).unwrap();
