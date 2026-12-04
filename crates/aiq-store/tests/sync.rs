@@ -23,6 +23,7 @@ fn ev<'a>(id: &'a str, session: &'a str, text: Option<&'a str>, ts: i64) -> NewE
         prompt_chars: text.map(|t| t.len() as i64),
         payload_meta: "{}",
         text,
+        client: None,
     }
 }
 
@@ -183,6 +184,7 @@ fn session(id: &str, mtime: i64, prompts: &[&str]) -> ImportedSession {
         template_key: None,
         outcome: "imported".into(),
         why: String::new(),
+        client: None,
         events: prompts
             .iter()
             .enumerate()

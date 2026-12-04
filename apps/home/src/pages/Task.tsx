@@ -3,7 +3,7 @@
 // judged it says so. Model-written text renders as plain text only (TR-5).
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { NO_RUNG, clock, folderName, jobName, plural, stateLabel, toolName, when } from "../format";
+import { NO_RUNG, clock, folderName, jobName, plural, stateLabel, taskTool, toolName, when } from "../format";
 import { TaskTipsCard } from "../taskTips";
 import { ComputerTag, computerOf } from "../computers";
 import type { TaskAnalysis, TaskDetail } from "../types";
@@ -100,7 +100,7 @@ export function Task(ctx: Ctx & { taskId: string }) {
       <header className="group">
         <Title>{first ? preview(first) : "Task (prompt text deleted)"}</Title>
         <p className="mute">
-          {toolName(t.tool)} · started {when(t.first_ms, snap.now_ms, snap.offset_min)}
+          {taskTool(t)} · started {when(t.first_ms, snap.now_ms, snap.offset_min)}
           {minutes > 0 && <>, {plural(minutes, "minute")}</>} · {plural(t.prompts, "prompt")}
           {" · "}
           <span title={t.folder ?? undefined}>{t.folder ? folderName(t.folder) : "Folder unknown"}</span>

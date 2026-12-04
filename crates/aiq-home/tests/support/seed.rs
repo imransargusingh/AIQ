@@ -65,11 +65,23 @@ impl Seed {
                     prompt_chars: Some(text.len() as i64),
                     payload_meta: &meta,
                     text: Some(text),
+                    client: None,
                 },
                 at,
             )
             .unwrap();
         id
+    }
+
+    /// A session whose Copilot client is recorded (schema v14), stored before its first prompt.
+    pub fn client_session(&mut self, surface: &str, session: &str, client: &str, at: i64) {
+        self.store
+            .raw()
+            .execute(
+                "INSERT INTO surface_session (surface, surface_session_id, first_seen_utc_ms, client) VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![surface, session, at, client],
+            )
+            .unwrap();
     }
 
     pub fn stop(&mut self, surface: &str, session: &str, at: i64) -> String {
@@ -88,6 +100,7 @@ impl Seed {
                     prompt_chars: None,
                     payload_meta: r#"{"hook_event":"Stop"}"#,
                     text: None,
+                    client: None,
                 },
                 at,
             )
@@ -466,6 +479,8 @@ pub fn standard(paths: &Paths, with_import: bool) -> String {
             .unwrap();
     }
     // A tip delivered today, not opened.
+    // A GitHub Copilot app session (schema v14): Home names it "Copilot app".
+    s.client_session("copilot-cli", "cp2", "github/autopilot", now - 30 * MIN);
     let e = s.prompt("copilot-cli", "cp2", now - 30 * MIN, Some(FORESIGHT), "draft the release notes");
     s.tip("copilot-cli", "cp2", now - 20 * MIN, vec![e], false);
     s.setting("daily_cap", "3", now - 5 * DAY);

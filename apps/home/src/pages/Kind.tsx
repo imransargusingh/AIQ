@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { api, type FlagReason } from "../api";
 import { KIND_STATE, perWeek } from "../coach";
-import { day, jobName, plural, rungLabel, sentence, toolName, when } from "../format";
+import { day, jobName, plural, rungLabel, sentence, taskTool, when } from "../format";
 import type { Coaching, KindRow, TaskRow } from "../types";
 import { Banners, Chip, Rung, RungNo, Title, type Ctx } from "../ui";
 import { TeamToolLine, teamTool } from "../team";
@@ -185,7 +185,7 @@ export function Kind(ctx: Ctx & { kindId: string }) {
             {tasks.map((t) => (
               <li key={t.task_id} className="head">
                 <button className="btnlink" onClick={() => openTask(t.task_id)}>
-                  {when(t.first_ms, snap.now_ms, snap.offset_min)} · {toolName(t.tool)}
+                  {when(t.first_ms, snap.now_ms, snap.offset_min)} · {taskTool(t)}
                 </button>
                 <span className="meta">
                   {t.judgment ? (

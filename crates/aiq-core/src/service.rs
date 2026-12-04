@@ -738,6 +738,15 @@ impl<C: Clock> Service<C> {
                 serde_json::json!({ "hook_event": "Stop", "stop_hook_active": s.stop_hook_active }),
             ),
         };
+        // Which Copilot client ran a new session (the GitHub Copilot app, Copilot CLI, VS Code), read once from Copilot's
+        // own file when the session is first stored (schema v14).
+        let client = if matches!(ev.surface.as_str(), "copilot-cli" | "vscode")
+            && !self.store.session_known(&ev.surface, &ev.surface_session_id)?
+        {
+            self.copilot_home.as_deref().and_then(|h| crate::copilot_log::session_client(h, &ev.surface_session_id))
+        } else {
+            None
+        };
         let inserted = self.store.insert_event(
             &NewEvent {
                 event_id: &ev.event_id,
@@ -751,6 +760,7 @@ impl<C: Clock> Service<C> {
                 prompt_chars: chars,
                 payload_meta: &meta.to_string(),
                 text,
+                client: client.as_deref(),
             },
             now,
         )?;
@@ -1900,12 +1910,15 @@ impl<C: Clock> Service<C> {
             _ => false,
         };
         let now = self.clock.now().utc_ms;
+        // The template rule compares what the person typed: a tool's wrapper (the Copilot app's context blocks) opens
+        // every session's first prompt the same way and would read as one template.
+        let words = p.text.as_deref().map(|t| person_words(t).unwrap_or(std::borrow::Cow::Borrowed(t)));
         let verdict = self.guard.on_prompt(
             &self.pack.automated,
             surface,
             session,
             ev.cwd.as_deref(),
-            p.text.as_deref(),
+            words.as_deref(),
             false,
             set_aside,
             now,

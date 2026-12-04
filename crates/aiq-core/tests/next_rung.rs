@@ -583,6 +583,7 @@ fn guess_and_decision_fit_the_budget_with_5000_judgments() {
                     prompt_chars: Some(text.len() as i64),
                     payload_meta: "{}",
                     text: Some(&text),
+                    client: None,
                 },
                 T0,
             )

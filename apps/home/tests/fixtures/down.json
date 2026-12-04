@@ -124,7 +124,8 @@
       "prompt_ms": [
         1793532600000
       ],
-      "computer": null
+      "computer": null,
+      "client": "github/autopilot"
     },
     {
       "task_id": "019000000001-0000-7000-8000-000000000000",

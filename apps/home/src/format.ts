@@ -44,6 +44,11 @@ export const leftOut = (unsure: number, noRung: NoRungCounts) => [
 const TOOLS: Record<string, string> = { "claude-code": "Claude Code", "copilot-cli": "Copilot CLI", vscode: "VS Code" };
 export const toolName = (t: string) => TOOLS[t] ?? t;
 
+/** Copilot clients that run through the Copilot hooks under their own name (`TaskRow.client`). */
+const CLIENTS: Record<string, string> = { "github/autopilot": "Copilot app" };
+/** The tool a task ran in: the GitHub Copilot app by its own name, else its surface's (`toolName`). */
+export const taskTool = (t: { tool: string; client?: string }) => (t.client && CLIENTS[t.client]) || toolName(t.tool);
+
 /** The folder's own name, for a table cell. The full path is the title. */
 export function folderName(path: string | null): string {
   if (!path) return "—";
