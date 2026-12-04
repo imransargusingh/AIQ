@@ -686,10 +686,10 @@ fn check_assumed(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
             || rung::split_check_may_change(&j.rubric_version, &j.facts, &j.placement))
 }
 
-/// When AIQ began reading the GitHub Copilot app's prompts as the person's words (DC-166, 2026-12-05 00:00 UTC).
+/// When AIQ began reading the GitHub Copilot app's prompts as the person's words (DC-168, 2026-12-05 00:00 UTC).
 pub const APP_WORDS_FROM_MS: i64 = 1_796_428_800_000;
 
-/// DC-166: a GitHub Copilot app task analyzed before AIQ took the app's context blocks off its prompts. That analysis
+/// DC-168: a GitHub Copilot app task analyzed before AIQ took the app's context blocks off its prompts. That analysis
 /// read 2,000 characters of the app's branch and path details as the person's request (laptop 2026-11-10), so the task
 /// is analyzed again, once: the new analysis is stamped after the cutoff.
 /// simplify: a cutoff time rather than a record of what each analysis read; ceiling: the few app tasks analyzed before
@@ -3367,7 +3367,7 @@ mod tests {
         assert!(q.iter().any(|t| t.task_id == "gone"));
     }
 
-    /// DC-166: a GitHub Copilot app task analyzed before AIQ read the app's prompts as the person's words is analyzed
+    /// DC-168: a GitHub Copilot app task analyzed before AIQ read the app's prompts as the person's words is analyzed
     /// again, once; Copilot CLI tasks and app tasks analyzed after it keep their analysis.
     #[test]
     fn app_tasks_analyzed_with_the_apps_blocks_are_analyzed_again_once() {

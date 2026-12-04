@@ -2142,7 +2142,8 @@ fn a_sub_agents_brief_and_tool_written_prompts_are_not_counted() {
         MIN,
     );
     h.cp_in("C:\\Repos\\Work", parent, "[Scheduled prompt #2] Continue the plan in this session.", MIN);
-    assert_eq!(h.prompts(), 1, "notifications and scheduled prompts are not typed");
+    h.cp_in("C:\\Repos\\Work", parent, &format!("[Message from {child}]\nSlice done; tests pass. Waiting."), MIN);
+    assert_eq!(h.prompts(), 1, "notifications, scheduled prompts and messages between sessions are not typed");
     h.cp_in("C:\\Repos\\Work", parent, "keep going", MIN);
     assert_eq!(h.prompts(), 2, "the person's next typed prompt counts");
     h.cp_in("C:\\Repos\\Work", other, "why did session 0000aaaa-1111-4222-8333-944455556666 stall?", MIN);
@@ -2275,7 +2276,7 @@ fn copilot_prompts_with_no_log_are_counted_at_once() {
     assert!(h.svc().held_wait().is_none());
 }
 
-/// The GitHub Copilot app's prompt as its hook sends it (DC-166, measured on the laptop 2026-11-10; names and ids
+/// The GitHub Copilot app's prompt as its hook sends it (DC-168, measured on the laptop 2026-11-10; names and ids
 /// replaced): its context blocks, then the person's request.
 fn app_prompt(request: &str) -> String {
     format!(
@@ -2290,7 +2291,7 @@ fn app_prompt(request: &str) -> String {
     )
 }
 
-// DC-166: the GitHub Copilot app runs Copilot's hooks, which send its context blocks as the prompt. AIQ stores the
+// DC-168: the GitHub Copilot app runs Copilot's hooks, which send its context blocks as the prompt. AIQ stores the
 // person's request alone (its length and features too), names the session's client from Copilot's own file, and the
 // template rule does not read eleven app sessions in one folder as one script.
 #[test]

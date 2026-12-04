@@ -135,6 +135,53 @@ pub fn sent_by_turn_end_hook(gap_ms: Option<i64>, chars: usize, pasted: bool) ->
     !pasted && chars >= FAST_MIN_CHARS && gap_ms.is_some_and(|g| (0..FAST_AFTER_STOP_MS).contains(&g))
 }
 
+/// Why a prompt is not a turn the person typed. The one answer every reader shares (DC-164): the live core at ingest,
+/// Home over stored and imported rows, and the typed-turn check, so a rule added here reaches each of them at once.
+/// Before, each reader had its own copy (the live core, Home's read side) and imported history had none: on the laptop
+/// store (2026-12-04) 546 imported prompts the tool wrote ("[Scheduled prompt #N]", `<task-notification>`) counted as
+/// typed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotTyped {
+    /// Rule TOOL: an opening the tool writes itself (`written_by_tool`).
+    Tool,
+    /// Rule WRAP: an envelope with no message from a person (`person_words` None).
+    Envelope,
+    /// Rule AGENT: the session's first prompt names another session the reader has on the same tool (`named_sessions`).
+    Agent,
+    /// Rule FAST: a long, unpasted prompt soon after its session's turn end (`sent_by_turn_end_hook`).
+    TurnEndHook,
+}
+
+/// What a reader knows about one prompt, for [`not_typed`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PromptFacts<'a> {
+    /// The prompt as stored (None when no text was kept).
+    pub text: Option<&'a str>,
+    /// Its length in characters, from the text or from the hook when no text was kept.
+    pub chars: usize,
+    /// `text::Features::pasted`.
+    pub pasted: bool,
+    /// Time since the same session's last turn end. None when there was none, or when the tool's own record says who
+    /// typed each turn (Claude Code's transcript): rule FAST is only for tools whose hook names no transcript.
+    pub gap_ms: Option<i64>,
+    /// The session was started by another session's agent (rule AGENT; the reader knows its sessions).
+    pub agent_session: bool,
+}
+
+/// The rules in order, the first that holds: TOOL, WRAP, AGENT, FAST. None: the person's typed turn.
+pub fn not_typed(p: &PromptFacts<'_>) -> Option<NotTyped> {
+    if p.text.is_some_and(written_by_tool) {
+        return Some(NotTyped::Tool);
+    }
+    if p.text.is_some_and(|t| person_words(t).is_none()) {
+        return Some(NotTyped::Envelope);
+    }
+    if p.agent_session {
+        return Some(NotTyped::Agent);
+    }
+    sent_by_turn_end_hook(p.gap_ms, p.chars, p.pasted).then_some(NotTyped::TurnEndHook)
+}
+
 /// Rule TOOL: openings the tool itself writes into a session as a prompt. Copilot CLI sends a background agent's or
 /// shell's end as `<system_notification> Agent "…" has finished…` and a scheduled run as `[Scheduled prompt #N] …`.
 /// Measured 2026-11-12 over the laptop store with the Devbox's synced rows: 31 notifications and 26 scheduled prompts,
@@ -149,11 +196,31 @@ pub const TOOL_OPENINGS: [&str; 3] = [
     "you have not yet marked the task as complete using the task_complete tool",
 ];
 
-/// Rule TOOL for one prompt: it opens with one of `TOOL_OPENINGS` (case and leading space ignored).
+/// Rule TOOL: a message one Copilot CLI session sends another reaches it as a prompt that opens `[Message from <id>]`,
+/// `<id>` the sending session's id (a GUID), then a new line and the sending agent's words. Measured 2026-12-04 over the
+/// laptop store with the Devbox's synced rows: 33 prompts opened this way, all time, in 11 sessions, every one an
+/// agent's status or hand-off ("Acknowledged frozen …", "FINAL SOURCE-READY HANDOFF …"), none with a person's words
+/// after it; 20 of them, in the last 30 days, counted as typed (DC-164's check found them). A name in the bracket
+/// ("[Message from Dana]") is not matched: only a session id.
+/// assume: Copilot CLI writes this opening when it delivers a message between sessions. Its docs do not describe it, and
+/// the Devbox's own log, which names a prompt's `source`, was not read. If false: the rule still holds, since it reads
+/// the opening, not what wrote it. assume: nobody types `[Message from ` and a session id to open a prompt. If false:
+/// that prompt is left out as "not typed" (Home's left-out line shows the count).
+pub const MESSAGE_FROM_SESSION: &str = "[message from ";
+
+/// Rule TOOL for one prompt: it opens with one of `TOOL_OPENINGS`, or with a message from another session
+/// (`MESSAGE_FROM_SESSION`, a session id and `]`); case and leading space ignored.
 pub fn written_by_tool(prompt: &str) -> bool {
+    let t = prompt.trim_start();
     let n = TOOL_OPENINGS.iter().map(|o| o.chars().count()).max().unwrap_or(0);
-    let head: String = prompt.trim_start().chars().take(n).collect::<String>().to_lowercase();
-    TOOL_OPENINGS.iter().any(|o| head.starts_with(o))
+    let head: String = t.chars().take(n).collect::<String>().to_lowercase();
+    if TOOL_OPENINGS.iter().any(|o| head.starts_with(o)) {
+        return true;
+    }
+    let k = MESSAGE_FROM_SESSION.len();
+    t.get(..k).is_some_and(|h| h.eq_ignore_ascii_case(MESSAGE_FROM_SESSION))
+        && t.get(k..k + 36).is_some_and(is_guid)
+        && t.get(k + 36..).is_some_and(|rest| rest.starts_with(']'))
 }
 
 /// Rule WRAP: openings of a message envelope that tooling around an agent writes as the prompt (a project message
@@ -376,6 +443,32 @@ mod tests {
     }
 
     #[test]
+    fn not_typed_applies_the_rules_in_order() {
+        let long = "keep going: list for the person what you decided this session and why. ".repeat(3);
+        let p = |text: &'static str| PromptFacts { text: Some(text), chars: text.len(), ..Default::default() };
+        assert_eq!(not_typed(&p("[Scheduled prompt #1] Continue the plan.")), Some(NotTyped::Tool));
+        assert_eq!(not_typed(&p("<relay from=\"coordinator\"><note>Do it.</note></relay>")), Some(NotTyped::Envelope));
+        assert_eq!(not_typed(&PromptFacts { agent_session: true, ..p("Implement one slice.") }), Some(NotTyped::Agent));
+        assert_eq!(
+            not_typed(&PromptFacts { agent_session: true, ..p("[Scheduled prompt #2] go") }),
+            Some(NotTyped::Tool),
+            "TOOL before AGENT, as the live core always ran them"
+        );
+        let hook = PromptFacts { text: Some(&long), chars: long.len(), gap_ms: Some(6_577), ..Default::default() };
+        assert_eq!(not_typed(&hook), Some(NotTyped::TurnEndHook));
+        assert_eq!(not_typed(&PromptFacts { gap_ms: None, ..hook }), None, "no turn end, or a tool with a transcript");
+        assert_eq!(not_typed(&PromptFacts { pasted: true, ..hook }), None);
+        assert_eq!(
+            not_typed(&PromptFacts { text: None, ..hook }),
+            Some(NotTyped::TurnEndHook),
+            "no text kept: chars decide"
+        );
+        assert_eq!(not_typed(&p("fix the parser")), None);
+        let wake = "<wake reason=\"mention\"><message from=\"human\">why?</message></wake>";
+        assert_eq!(not_typed(&p(wake)), None, "an envelope carrying the person's message is theirs");
+    }
+
+    #[test]
     fn tool_written_openings_are_not_typed() {
         assert!(written_by_tool("<system_notification> Agent \"x\" has finished processing and is now idle."));
         assert!(written_by_tool("  [Scheduled prompt #3] Continue the implementation"));
@@ -387,6 +480,19 @@ mod tests {
             "You have not yet marked the task as complete using the task_complete tool. If you were planning, stop."
         ));
         assert!(!written_by_tool("You have not yet marked the PR as ready, do that now"), "a person's own sentence");
+    }
+
+    #[test]
+    fn a_message_from_another_session_is_the_tools() {
+        let id = "9b2d1e40-5c3a-4b6f-8e21-7a4c3d2e1f00";
+        assert!(written_by_tool(&format!("[Message from {id}]\nAcknowledged: the frozen inputs are in place.")));
+        assert!(written_by_tool(&format!("  [message from {}] done", id.to_uppercase())), "case and leading space");
+        // A person's own words: a name, not a session id; the words "message from" anywhere but the opening.
+        assert!(!written_by_tool("[Message from Dana] she says main is red, can you look at the failing step?"));
+        assert!(!written_by_tool(&format!("Here is a [Message from {id}] I got; why did it stop?")));
+        assert!(!written_by_tool(&format!("[Message from {id}")), "no closing bracket");
+        assert!(!written_by_tool("[Message from 9b2d1e40-5c3a-4b6f-8e21-7a4c3d2e1f0] short id"));
+        assert!(!written_by_tool("[Message from é"), "a short or non-ASCII prompt never panics");
     }
 
     #[test]

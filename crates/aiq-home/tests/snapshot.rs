@@ -895,6 +895,43 @@ fn sub_agent_briefs_and_tool_written_prompts_are_not_tasks() {
     );
 }
 
+// DC-164, laptop store 2026-12-04: imported history never went through the not-typed rules, so 546 imported prompts
+// the tool wrote ("[Scheduled prompt #N]", `<task-notification>`) counted as the person's tasks. They now go through
+// the same rules as live prompts; a typed imported prompt still counts.
+#[test]
+fn imported_prompts_the_tool_wrote_are_not_tasks() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    let mut s = Seed::new(&p);
+    let t0 = NOW - 3 * DAY;
+    let hour = 3_600_000;
+    s.imported_session(
+        "copilot-cli",
+        "a1a1a1a1-1111-4222-8333-944455556666",
+        r"c:\repos\work",
+        "imported",
+        &[(t0, "fix the flaky parser test"), (t0 + 2 * hour, "[Scheduled prompt #1]\nContinue the plan.")],
+    );
+    s.imported_session(
+        "copilot-cli",
+        "b2b2b2b2-1111-4222-8333-944455556666",
+        r"c:\repos\work",
+        "imported",
+        &[(t0 + 5 * hour, "[Scheduled prompt #3]\nContinue the plan.")],
+    );
+    s.imported_session(
+        "claude-code",
+        "c3c3c3c3-1111-4222-8333-944455556666",
+        r"c:\repos\work",
+        "imported",
+        &[(t0 + 8 * hour, "<task-notification>\n<task-id>b5</task-id>\n</task-notification>")],
+    );
+    drop(s);
+    let snap = snap(&p);
+    let got: Vec<(&str, u32)> = snap.tasks.iter().map(|t| (t.tool.as_str(), t.prompts)).collect();
+    assert_eq!(got, vec![("copilot-cli", 1)], "only the typed imported prompt is a task");
+}
+
 // DC-163, Devbox 2026-12-04: a turn-end hook's 670-character reason, sent 5.3 and 6.6 s after the turn end, was stored as
 // typed before rule FAST's window covered it, and showed in the task as the person's prompt. Home reads it as the hook's;
 // a long typed prompt later, a short one right after, and a Claude Code prompt (its record decided it) still count.
@@ -1155,7 +1192,7 @@ fn home_shows_every_habit_with_its_check_filled_never_a_slot() {
     assert!(!s.coaching.kinds.is_empty());
 }
 
-// DC-166: users of the GitHub Copilot app saw no sign AIQ counted its work: its tasks showed as Copilot CLI, and the
+// DC-168: users of the GitHub Copilot app saw no sign AIQ counted its work: its tasks showed as Copilot CLI, and the
 // prompt was the app's context blocks. A row stored before the core took them off shows the person's request, and
 // the task carries the client Copilot named (live, else from the imported copy) so the page names the app.
 #[test]

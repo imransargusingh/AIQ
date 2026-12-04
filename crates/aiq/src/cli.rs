@@ -1085,7 +1085,7 @@ mod tests {
             counted: 933,
             flagged: 17,
             groups: vec![
-                g(Signal::Repeat, 16, 1, "[Message from 9b2d1e40-1111] status"),
+                g(Signal::Repeat, 16, 1, "Status from the nightly job: status"),
                 g(Signal::SoonAfterTurnEnd, 1, 1, "Parent update for this same task"),
             ],
         };
@@ -1098,7 +1098,7 @@ mod tests {
             text.starts_with("AIQ counted 933 prompts as typed in the last 30 days. 17 may be automated:\n"),
             "{text}"
         );
-        assert!(text.contains("  16 Copilot CLI prompts in 1 session, the same opening, last 2026-12-04: \"[Message from 9b2d1e40-1111] status…\"\n"), "{text}");
+        assert!(text.contains("  16 Copilot CLI prompts in 1 session, the same opening, last 2026-12-04: \"Status from the nightly job: status…\"\n"), "{text}");
         assert!(text.contains("  1 Copilot CLI prompt in 1 session, sent within a minute of the agent finishing, last 2026-12-04: \"Parent update"), "{text}");
         assert!(text.ends_with("They still count. If you didn't type them, tell the AIQ team: their openings show what AIQ should leave out.\n"));
     }

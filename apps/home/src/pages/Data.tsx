@@ -233,7 +233,7 @@ export function Data(ctx: Ctx) {
 
 /** Your data's "Save a diagnostics file" (design diagnostics-file): what is in the file and what is left out, one
  * "Include my prompts" choice (off), the file itself to read, and Save to Downloads. AIQ sends it nowhere. */
-function DiagnosticsDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (name: string, folder: string) => void }) {
+export function DiagnosticsDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (name: string, folder: string) => void }) {
   const [prompts, setPrompts] = useState(false);
   const [file, setFile] = useState<Diagnostics | null>(null);
   const [err, setErr] = useState<string | null>(null);

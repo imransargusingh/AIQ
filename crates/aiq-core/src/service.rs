@@ -10,8 +10,7 @@ use aiq_contracts::event::{EventBody, EventV1, MAX_SESSION_ID};
 use aiq_contracts::frames::{CoachStatus, EvidencePrompt, LeanedOn, ShowReply, StatusReply};
 use aiq_contracts::pack::PackV1;
 use aiq_domain::automated::{
-    Guard, Verdict, folder_key, is_aiq_check_folder, named_sessions, person_words, sent_by_turn_end_hook,
-    written_by_tool,
+    Guard, NotTyped, PromptFacts, Verdict, folder_key, is_aiq_check_folder, named_sessions, not_typed, person_words,
 };
 use aiq_domain::card::{compose, compose_move};
 use aiq_domain::clock::{Clock, deliveries_counted_today};
@@ -252,6 +251,15 @@ enum Gate {
     Skip(&'static str),
     /// Record this held first prompt, then the event: a person's second prompt in a held session.
     Rescue(Box<EventV1>),
+}
+
+/// Rule AGENT's answer for a session: not an agent's, an agent's already kept (in memory or as a set-aside row), or an
+/// agent's found by this event (to be kept).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AgentSession {
+    No,
+    Remembered,
+    Found,
 }
 
 /// One turn's read of the tool's log: the actions, or why they are not recorded; and what the read cost.
@@ -1737,62 +1745,86 @@ impl<C: Clock> Service<C> {
         false
     }
 
-    /// Rule FAST for one event of a session whose hook names no transcript: a Stop notes the turn end (and is left out
-    /// when a hook started its turn); a prompt is left out as "not typed" when a turn-end hook sent it. A folder the
-    /// person included always counts.
-    fn fast_gate(&mut self, ev: &EventV1) -> Result<Option<Gate>, StoreError> {
+    /// Rules TOOL, WRAP, AGENT and FAST for one event: the one shared answer (`automated::not_typed`, DC-164), with what
+    /// only the live core knows. Rule FAST reads this session's last turn end, for tools whose hook names no transcript
+    /// (Claude Code's own record says who typed each turn); a turn end it notes is left out when a hook started its turn.
+    /// Rule AGENT: a session another session's agent started is left out whole, and remembered as a `set_aside_session`
+    /// row so its later events stay out after the core restarts. A folder the person included always counts (FAST).
+    fn not_typed_gate(&mut self, ev: &EventV1) -> Result<Option<Gate>, StoreError> {
         let key = (ev.surface.clone(), ev.surface_session_id.clone());
         let ts = parse_rfc3339_ms(&ev.ts).unwrap_or_else(|| self.clock.now().utc_ms);
-        match &ev.body {
-            EventBody::Stop(_) => {
-                if self.last_stop.len() >= 4096 {
-                    self.last_stop.clear();
-                }
-                self.last_stop.insert(key.clone(), ts);
-                Ok(self.fast_turn.remove(&key).then_some(Gate::Skip("not-typed")))
+        let fast = ev.transcript.is_none();
+        let agent = self.agent_session(ev)?;
+        let EventBody::Prompt(p) = &ev.body else {
+            if agent != AgentSession::No {
+                self.note_agent_session(ev, agent);
+                return Ok(Some(Gate::Skip("agent")));
             }
-            EventBody::Prompt(p) => {
-                let gap = self.last_stop.get(&key).map(|s| ts - s);
-                let pasted = p.text.as_deref().is_some_and(|t| features(t, &self.pack.reprompt).pasted);
-                if sent_by_turn_end_hook(gap, p.chars as usize, pasted) && !self.rc_included(ev)? {
-                    if self.fast_turn.len() >= 4096 {
-                        self.fast_turn.clear();
-                    }
-                    self.fast_turn.insert(key);
-                    return Ok(Some(Gate::Skip("not-typed")));
+            if !fast {
+                return Ok(None);
+            }
+            if self.last_stop.len() >= 4096 {
+                self.last_stop.clear();
+            }
+            self.last_stop.insert(key.clone(), ts);
+            return Ok(self.fast_turn.remove(&key).then_some(Gate::Skip("not-typed")));
+        };
+        let text = p.text.as_deref();
+        let facts = PromptFacts {
+            text,
+            chars: p.chars as usize,
+            pasted: text.is_some_and(|t| features(t, &self.pack.reprompt).pasted),
+            gap_ms: if fast { self.last_stop.get(&key).map(|s| ts - s) } else { None },
+            agent_session: agent != AgentSession::No,
+        };
+        match not_typed(&facts) {
+            Some(NotTyped::Tool | NotTyped::Envelope) => Ok(Some(Gate::Skip("not-typed"))),
+            Some(NotTyped::Agent) => {
+                self.note_agent_session(ev, agent);
+                Ok(Some(Gate::Skip("agent")))
+            }
+            Some(NotTyped::TurnEndHook) if !self.rc_included(ev)? => {
+                if self.fast_turn.len() >= 4096 {
+                    self.fast_turn.clear();
                 }
-                self.fast_turn.remove(&key);
+                self.fast_turn.insert(key);
+                Ok(Some(Gate::Skip("not-typed")))
+            }
+            _ => {
+                if fast {
+                    self.fast_turn.remove(&key);
+                }
                 Ok(None)
             }
         }
     }
 
-    /// Rule AGENT (`automated::named_sessions`): a session whose first prompt names another session AIQ has on the same
-    /// tool was started by that session's agent (a sub-agent's brief), so none of its events count. Kept in memory and
-    /// as a `set_aside_session` row, so a later prompt in it is still left out after the core restarts. A session that
-    /// is already recorded is never set aside by this rule.
-    fn agent_gate(&mut self, ev: &EventV1) -> Result<Option<Gate>, StoreError> {
+    /// Rule AGENT (`automated::named_sessions`): whether another session's agent started this event's session. A session
+    /// whose first prompt names another session AIQ has on the same tool was (a sub-agent's brief). A session that is
+    /// already recorded never is. Reads only; `note_agent_session` keeps the answer.
+    fn agent_session(&self, ev: &EventV1) -> Result<AgentSession, StoreError> {
         let key = (ev.surface.clone(), ev.surface_session_id.clone());
         if self.agent_sessions.contains(&key) {
-            return Ok(Some(Gate::Skip("agent")));
+            return Ok(AgentSession::Remembered);
         }
         if self.store.session_known(&ev.surface, &ev.surface_session_id)? {
-            return Ok(None);
+            return Ok(AgentSession::No);
         }
-        let remembered = self.store.set_aside_reason(&ev.surface, &ev.surface_session_id)?.as_deref() == Some("agent");
-        if !remembered {
-            let EventBody::Prompt(p) = &ev.body else { return Ok(None) };
-            let names = p.text.as_deref().map(|t| named_sessions(t, &ev.surface_session_id)).unwrap_or_default();
-            let mut started_by_agent = false;
-            for id in &names {
-                if self.store.session_known_any_case(&ev.surface, id)? {
-                    started_by_agent = true;
-                    break;
-                }
+        if self.store.set_aside_reason(&ev.surface, &ev.surface_session_id)?.as_deref() == Some("agent") {
+            return Ok(AgentSession::Remembered);
+        }
+        let EventBody::Prompt(p) = &ev.body else { return Ok(AgentSession::No) };
+        for id in p.text.as_deref().map(|t| named_sessions(t, &ev.surface_session_id)).unwrap_or_default() {
+            if self.store.session_known_any_case(&ev.surface, &id)? {
+                return Ok(AgentSession::Found);
             }
-            if !started_by_agent {
-                return Ok(None);
-            }
+        }
+        Ok(AgentSession::No)
+    }
+
+    /// Keeps a rule-AGENT answer: in memory, and as a `set_aside_session` row when newly found.
+    fn note_agent_session(&mut self, ev: &EventV1, found: AgentSession) {
+        if found == AgentSession::Found {
             let folder = ev.cwd.as_deref().map(folder_key).unwrap_or_default();
             let now = self.clock.now().utc_ms;
             if let Err(e) =
@@ -1804,8 +1836,7 @@ impl<C: Clock> Service<C> {
         if self.agent_sessions.len() >= 4096 {
             self.agent_sessions.clear();
         }
-        self.agent_sessions.insert(key);
-        Ok(Some(Gate::Skip("agent")))
+        self.agent_sessions.insert((ev.surface.clone(), ev.surface_session_id.clone()));
     }
 
     /// The automated-session rule, live side. A skip names its rule (`projects`, `aiq-check`, `session`,
@@ -1834,20 +1865,9 @@ impl<C: Clock> Service<C> {
         {
             return Ok(gate);
         }
-        // Rule TOOL: a prompt the tool wrote (a background agent's notification, a scheduled run).
-        if let EventBody::Prompt(p) = &ev.body
-            && p.text.as_deref().is_some_and(|t| written_by_tool(t) || person_words(t).is_none())
-        {
-            return Ok(Gate::Skip("not-typed"));
-        }
-        if let Some(gate) = self.agent_gate(ev)? {
-            return Ok(gate);
-        }
-        // Rule FAST: a turn-end hook's prompt (`automated::sent_by_turn_end_hook`). Claude Code's own record says who
-        // typed each turn (above), so this is for the tools whose hook names no transcript (VS Code, Copilot CLI).
-        if ev.transcript.is_none()
-            && let Some(gate) = self.fast_gate(ev)?
-        {
+        // Rules TOOL (a prompt the tool wrote), WRAP (an envelope with no message from a person), AGENT (a sub-agent's
+        // session) and FAST (a turn-end hook's prompt): `not_typed_gate`.
+        if let Some(gate) = self.not_typed_gate(ev)? {
             return Ok(gate);
         }
         if let Some(k) = ev.cwd.as_deref().filter(|c| is_aiq_check_folder(c)).map(folder_key) {

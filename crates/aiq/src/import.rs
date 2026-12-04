@@ -27,7 +27,7 @@ const MAX_TEXT: usize = 64 * 1024;
 /// unchanged files, so a reader fix reaches sessions imported before it. Raise it whenever `read_copilot`
 /// would store different events for the same file. 2: a turn no longer ends at its first `assistant.turn_end`.
 /// 3 (2026-11-15): autopilot's own follow-up turns (`isAutopilotContinuation`) are no longer typed prompts.
-/// 4 (2026-12-04, DC-166): each session records which Copilot client ran it (`workspace.yaml`), so the GitHub Copilot
+/// 4 (2026-12-04, DC-168): each session records which Copilot client ran it (`workspace.yaml`), so the GitHub Copilot
 /// app's sessions imported before it are named too.
 const COPILOT_READER: &str = "4";
 const COPILOT_READER_KEY: &str = "import.copilot_reader";
@@ -953,7 +953,7 @@ mod tests {
         assert_eq!(run(&mut store, &src, &HashSet::new(), &p, false, 6).unwrap().by_tool[COPILOT], [1, 0, 0, 1, 0]);
     }
 
-    /// DC-166: each Copilot session records which client ran it, from its `workspace.yaml`, so the GitHub Copilot app's
+    /// DC-168: each Copilot session records which client ran it, from its `workspace.yaml`, so the GitHub Copilot app's
     /// sessions are named; a session with no file records none.
     #[test]
     fn copilot_sessions_record_the_client_that_ran_them() {
