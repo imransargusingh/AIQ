@@ -133,6 +133,7 @@ mod tests {
                 subagents,
                 steps: None,
             }),
+            mode: None,
         }
     }
 
@@ -164,7 +165,7 @@ mod tests {
     #[test]
     fn an_unrecorded_turn_is_no_estimate_until_a_yes_is_seen() {
         let t = vec![
-            Turn { at_ms: 1, prompt: BRIEF.into(), actions: None },
+            Turn { at_ms: 1, prompt: BRIEF.into(), actions: None, mode: None },
             turn(2, "and this", &[("Edit", 1)], &[], &["x.md"], 0),
         ];
         let (s, why) = trend(&t, None);

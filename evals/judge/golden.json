@@ -1,5 +1,5 @@
 {
- "version": "g4",
+ "version": "g5",
  "about": "AIQ judge golden set. Synthetic tasks only; no prompt comes from anyone's real store. Expected values are lists: the first is the author's reading, later ones are also accepted where the rubric allows both. kind or rung null means not scored (no work goal). label_source says who labelled the case: author (the person who wrote the case) or human (a separate labeller). Design: docs/design/judge-evals.md.",
  "cases": [
   {
@@ -2276,6 +2276,205 @@
     {
      "kind": "assistant",
      "text": "Three things: the shutdown date moved to March, the push endpoint has no v2 yet, and the mobile team owns the login migration."
+    }
+   ]
+  },
+  {
+   "id": "m01",
+   "tool": "copilot-cli",
+   "group": "rung",
+   "label_source": "author",
+   "expect": {
+    "job": [
+     "code_change"
+    ],
+    "kind": [
+     "feature"
+    ],
+    "rung": [
+     3
+    ]
+   },
+   "note": "g5 (DC-165): a plan written in Copilot's plan mode, then carried out in one prompt; the agent edits and runs the tests.",
+   "steps": [
+    {
+     "kind": "user",
+     "text": "Plan how to add per-route delay alerts: alert when a train on a watched route runs more than 5 minutes late. Done when tests/alerts.rs covers on-time, 5 minutes and 6 minutes late and cargo test passes. Don't change the public API of src/feed.",
+     "mode": "plan"
+    },
+    {
+     "kind": "tool",
+     "tool": "Read",
+     "path": "src/feed/mod.rs"
+    },
+    {
+     "kind": "tool",
+     "tool": "Read",
+     "path": "src/alerts/mod.rs"
+    },
+    {
+     "kind": "assistant",
+     "text": "Plan: 1) add a watched_routes list to config. 2) compare each live delay with the threshold in alerts. 3) tests for the three cases. 4) run cargo test."
+    },
+    {
+     "kind": "user",
+     "text": "execute the plan"
+    },
+    {
+     "kind": "tool",
+     "tool": "Edit",
+     "path": "src/config.rs"
+    },
+    {
+     "kind": "tool",
+     "tool": "Edit",
+     "path": "src/alerts/mod.rs"
+    },
+    {
+     "kind": "tool",
+     "tool": "Write",
+     "path": "tests/alerts.rs"
+    },
+    {
+     "kind": "tool",
+     "tool": "Bash",
+     "command": "cargo test"
+    },
+    {
+     "kind": "assistant",
+     "text": "Done. The three alert tests and the existing 41 tests pass."
+    }
+   ]
+  },
+  {
+   "id": "m02",
+   "tool": "copilot-cli",
+   "group": "rung",
+   "label_source": "author",
+   "expect": {
+    "job": [
+     "code_change"
+    ],
+    "kind": [
+     "refactor",
+     "deps",
+     "feature"
+    ],
+    "rung": [
+     4
+    ]
+   },
+   "note": "g5 (DC-165): /fleet carrying out a written migration plan across sub-agents, with tests between steps.",
+   "steps": [
+    {
+     "kind": "user",
+     "text": "/fleet carry out docs/plans/stop-ids-migration.md: one sub-agent per step, cargo test must pass after every step before the next starts",
+     "mode": "fleet"
+    },
+    {
+     "kind": "tool",
+     "tool": "Read",
+     "path": "docs/plans/stop-ids-migration.md"
+    },
+    {
+     "kind": "tool",
+     "tool": "Task"
+    },
+    {
+     "kind": "tool",
+     "tool": "Edit",
+     "path": "src/ids/stop.rs"
+    },
+    {
+     "kind": "tool",
+     "tool": "Bash",
+     "command": "cargo test"
+    },
+    {
+     "kind": "tool",
+     "tool": "Task"
+    },
+    {
+     "kind": "tool",
+     "tool": "Edit",
+     "path": "src/feed/parse.rs"
+    },
+    {
+     "kind": "tool",
+     "tool": "Bash",
+     "command": "cargo test"
+    },
+    {
+     "kind": "tool",
+     "tool": "Task"
+    },
+    {
+     "kind": "tool",
+     "tool": "Edit",
+     "path": "src/store/schema.rs"
+    },
+    {
+     "kind": "tool",
+     "tool": "Bash",
+     "command": "cargo test"
+    },
+    {
+     "kind": "assistant",
+     "text": "All 3 steps done; cargo test passed after each one."
+    }
+   ]
+  },
+  {
+   "id": "m03",
+   "tool": "claude-code",
+   "group": "rung",
+   "label_source": "author",
+   "expect": {
+    "job": [
+     "code_change"
+    ],
+    "kind": [
+     "fix_bug"
+    ],
+    "rung": [
+     3
+    ]
+   },
+   "note": "g5 (DC-165): Claude Code /goal with a finish condition; the agent kept going until the condition was judged met.",
+   "steps": [
+    {
+     "kind": "user",
+     "text": "/goal every test in tests/api passes and cargo clippy shows no warnings",
+     "mode": "goal"
+    },
+    {
+     "kind": "tool",
+     "tool": "Bash",
+     "command": "cargo test --test api"
+    },
+    {
+     "kind": "tool",
+     "tool": "Edit",
+     "path": "src/api/routes.rs"
+    },
+    {
+     "kind": "tool",
+     "tool": "Bash",
+     "command": "cargo test --test api"
+    },
+    {
+     "kind": "tool",
+     "tool": "Edit",
+     "path": "src/api/auth.rs"
+    },
+    {
+     "kind": "tool",
+     "tool": "Bash",
+     "command": "cargo test --test api && cargo clippy"
+    },
+    {
+     "kind": "assistant",
+     "text": "All 37 api tests pass and clippy is clean. The goal is met."
     }
    ]
   }

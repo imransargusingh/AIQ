@@ -12,6 +12,7 @@ use aiq_contracts::judge::{ActionSummary, Response, SCHEMA, extract_object, pars
 use aiq_core::paths::{Paths, bounded_append};
 use aiq_domain::clock::{DAY_MS, Now};
 use aiq_domain::rung::{self, Turn};
+use aiq_domain::text::Mode;
 use aiq_home::TaskRow;
 use aiq_store::{CallOutcome, JudgmentRow, NewJudgeCall, Store};
 use serde_json::{Value, json};
@@ -845,8 +846,23 @@ pub fn task_turns(store: &Store, homes: &Homes, t: &TaskRow) -> aiq_store::Resul
                 )
                 .ok();
             if let Some(text) = text.filter(|t| !t.trim().is_empty()) {
-                turns.push(Turn { at_ms: *at, prompt: text, actions: stop.and_then(read_actions) });
+                turns.push(Turn { at_ms: *at, prompt: text, actions: stop.and_then(read_actions), mode: None });
             }
+        }
+        // The import keeps no mode: read it from the tool's file again (DC-165).
+        if let Some(p) = transcript(homes, &t.tool, &t.session) {
+            let modes: Vec<(i64, Option<Mode>)> = p
+                .events
+                .iter()
+                .filter(|e| e.kind == "prompt")
+                .filter_map(|e| e.ts_utc_ms.map(|ts| (ts, e.mode)))
+                .collect();
+            for turn in turns.iter_mut() {
+                turn.mode = nearest(&modes, turn.at_ms).flatten();
+            }
+        }
+        for turn in turns.iter_mut() {
+            turn.mode = turn.mode.or_else(|| aiq_domain::text::mode_of(&turn.prompt));
         }
         return Ok(turns);
     }
@@ -864,32 +880,46 @@ pub fn task_turns(store: &Store, homes: &Homes, t: &TaskRow) -> aiq_store::Resul
                 .flatten(),
             None => c.query_row("SELECT text FROM content WHERE event_id = ?1", [id], |r| r.get(0)).ok(),
         };
+        // The mode the hook's own text showed, kept at ingest (`mode`), or still inside a prompt stored before (DC-165).
+        let kept: Option<String> = c
+            .query_row("SELECT json_extract(payload_meta, '$.mode') FROM event WHERE event_id = ?1", [id], |r| r.get(0))
+            .ok()
+            .flatten();
+        let mode =
+            kept.as_deref().and_then(Mode::parse).or_else(|| text.as_deref().and_then(aiq_domain::text::mode_of));
         // Rule WRAP: an envelope stored before it is read as the person's own words; one with none is not a turn.
         let text = text.and_then(|t| aiq_domain::automated::person_words(&t).map(|w| w.into_owned()));
         if let Some(text) = text.filter(|t| !t.trim().is_empty()) {
-            turns.push(Turn { at_ms: *at, prompt: text, actions: None });
+            turns.push(Turn { at_ms: *at, prompt: text, actions: None, mode });
         }
     }
     // Live events carry no actions: read them from the tool's own transcript, matching each prompt to the
     // transcript prompt nearest in time (within 2 minutes).
     let Some(p) = transcript(homes, &t.tool, &t.session) else { return Ok(turns) };
-    let mut tx: Vec<(i64, Option<ActionSummary>)> = Vec::new();
+    let mut tx = Vec::new();
     for (i, ev) in p.events.iter().enumerate() {
         if ev.kind == "prompt"
             && let Some(ts) = ev.ts_utc_ms
         {
             let acts = p.events.get(i + 1).filter(|n| n.kind == "stop").and_then(|n| read_actions(n.actions.clone()));
-            tx.push((ts, acts));
+            tx.push((ts, (acts, ev.mode)));
         }
     }
     for turn in turns.iter_mut() {
-        if let Some((_, a)) =
-            tx.iter().filter(|(ts, _)| (ts - turn.at_ms).abs() <= 120_000).min_by_key(|(ts, _)| (ts - turn.at_ms).abs())
-        {
-            turn.actions = a.clone();
+        if let Some((a, m)) = nearest(&tx, turn.at_ms) {
+            turn.actions = a;
+            turn.mode = turn.mode.or(m);
         }
     }
     Ok(turns)
+}
+
+/// The value of the transcript prompt nearest `at_ms`, within 2 minutes.
+fn nearest<T: Clone>(tx: &[(i64, T)], at_ms: i64) -> Option<T> {
+    tx.iter()
+        .filter(|(ts, _)| (ts - at_ms).abs() <= 120_000)
+        .min_by_key(|(ts, _)| (ts - at_ms).abs())
+        .map(|(_, v)| v.clone())
 }
 
 /// A read turn's stored actions: none stored means the reader saw no tool calls; unparseable means unknown.
@@ -2932,12 +2962,14 @@ mod tests {
                             ts_utc_ms: Some(NOW - 10 * DAY_MS),
                             text: Some("migrate the config loader".into()),
                             actions: None,
+                            mode: None,
                         },
                         ImportedEvent {
                             kind: "stop".into(),
                             ts_utc_ms: Some(NOW - 10 * DAY_MS + MIN),
                             text: None,
                             actions: Some(r#"{"tools":{"edit":3,"bash":1},"files":["src/cfg.rs"],"commands":["cargo test"],"subagents":0}"#.into()),
+                            mode: None,
                         },
                     ],
                 },
@@ -2977,6 +3009,7 @@ mod tests {
             ts_utc_ms: Some(ts),
             text: Some(text.into()),
             actions: None,
+            mode: None,
         };
         let session = ImportedSession {
             tool: "copilot-cli".into(),
@@ -3068,6 +3101,7 @@ mod tests {
             ts_utc_ms: Some(ts),
             text: text.map(Into::into),
             actions: None,
+            mode: None,
         };
         let session = ImportedSession {
             tool: "copilot-cli".into(),
@@ -3103,6 +3137,83 @@ mod tests {
         // A live task whose transcript is gone: every turn not recorded.
         let live = tasks.iter().find(|t| t.task_id == "b1").unwrap();
         assert!(task_turns(&store, &e.homes, live).unwrap().iter().all(|t| t.actions.is_none()));
+    }
+
+    /// DC-165 (Imran 2026-12-04): a plan written in Copilot's plan mode and then carried out reaches the analysis as
+    /// a mode on the turn and a written plan (F7), read from Copilot's own log for an imported session; a live
+    /// `/fleet` prompt stored with its wrapper (before 0.1.79) or with the mode kept at ingest shows `mode: fleet`.
+    #[test]
+    fn plan_mode_and_fleet_reach_the_analysis() {
+        let e = env();
+        let mut store = Store::open(&e.paths.db()).unwrap();
+        let at = NOW - 9 * DAY_MS;
+        let ev = |kind: &str, ts: i64, text: Option<&str>| ImportedEvent {
+            kind: kind.into(),
+            ts_utc_ms: Some(ts),
+            text: text.map(Into::into),
+            actions: None,
+            mode: None,
+        };
+        let session = ImportedSession {
+            tool: "copilot-cli".into(),
+            source_session_id: "pm".into(),
+            source_mtime_ms: 1,
+            folder: "/repo".into(),
+            started_utc_ms: Some(at),
+            human_turns: 2,
+            non_interactive: None,
+            template_key: None,
+            outcome: "imported".into(),
+            why: String::new(),
+            events: vec![
+                ev("prompt", at, Some("plan the parser rewrite")),
+                ev("stop", at + MIN, None),
+                ev("prompt", at + 5 * MIN, Some("execute the plan")),
+                ev("stop", at + 9 * MIN, None),
+            ],
+        };
+        store.put_import_session("run4", &session).unwrap();
+        let log = e.homes.copilot.join("session-state").join("pm");
+        std::fs::create_dir_all(&log).unwrap();
+        let ts = aiq_core::sysclock::format_rfc3339_ms;
+        let msg = |at: i64, mode: &str, text: &str| json!({"type":"user.message","timestamp":ts(at),"data":{"content":text,"delivery":"idle","agentMode":mode}});
+        let lines = [msg(at, "plan", "plan the parser rewrite"), msg(at + 5 * MIN, "autopilot", "execute the plan")];
+        std::fs::write(log.join("events.jsonl"), lines.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+        let fleet = "You are now in fleet mode. Dispatch sub-agents.\n\nUser request: resume the build";
+        prompt(&mut store, "f1", "copilot-cli", "sf", NOW - 8 * DAY_MS, fleet);
+        store
+            .insert_event(
+                &NewEvent {
+                    event_id: "f2",
+                    surface: "copilot-cli",
+                    session: "sk",
+                    kind: "prompt",
+                    ts_utc_ms: NOW - 7 * DAY_MS,
+                    prompt_id: None,
+                    trace_id: None,
+                    collector_version: "t",
+                    prompt_chars: Some(10),
+                    payload_meta: r#"{"mode":"fleet"}"#,
+                    text: Some("ship it"),
+                },
+                NOW - 7 * DAY_MS,
+            )
+            .unwrap();
+        let pack = aiq_core::pack::parse(aiq_core::pack::BUNDLED_TOML).unwrap();
+        let tasks = aiq_home::own_tasks(&store, &pack, 0).unwrap();
+        let task = |s: &str| tasks.iter().find(|t| t.session == s).unwrap();
+        let turns = task_turns(&store, &e.homes, task("pm")).unwrap();
+        let modes: Vec<Option<Mode>> = turns.iter().map(|t| t.mode).collect();
+        assert_eq!(modes, [Some(Mode::Plan), None]);
+        assert_eq!(rung::log_facts(&turns).spec_named, Some(true), "the plan was carried out: a written plan");
+        assert_eq!(rung::log_facts(&turns[..1]).spec_named, None, "a plan never carried out is not a brief");
+        let env = rung::envelope("copilot-cli", &turns, &rung::log_facts(&turns), "F");
+        assert!(env.contains("Prompt 1: plan the parser rewrite\n  mode: plan\n"), "{env}");
+        for s in ["sf", "sk"] {
+            let turns = task_turns(&store, &e.homes, task(s)).unwrap();
+            assert_eq!(turns.iter().map(|t| t.mode).collect::<Vec<_>>(), [Some(Mode::Fleet)], "{s}");
+        }
+        assert_eq!(task_turns(&store, &e.homes, task("sf")).unwrap()[0].prompt, "resume the build");
     }
 
     #[test]
@@ -3637,7 +3748,7 @@ mod tests {
         assert!(!current_version(&fs1(r#""nobody""#)));
         let log = |cmd: &str| {
             let a = ActionSummary { commands: vec![cmd.into()], ..Default::default() };
-            rung::log_facts(&[Turn { at_ms: 0, prompt: "x".into(), actions: Some(a) }])
+            rung::log_facts(&[Turn { at_ms: 0, prompt: "x".into(), actions: Some(a), mode: None }])
         };
         let same = restamp(&fs1(r#""nobody""#), &log("scripts/refresh.sh --all")).expect("same F3: no call");
         assert_eq!(same.fact_set_version, rung::FACT_SET_VERSION);
@@ -3659,7 +3770,7 @@ mod tests {
             ..j("ask_research", rung::JUDGE_VERSION)
         };
         assert!(!current_version(&fs2));
-        let unrecorded = rung::log_facts(&[Turn { at_ms: 0, prompt: "x".into(), actions: None }]);
+        let unrecorded = rung::log_facts(&[Turn { at_ms: 0, prompt: "x".into(), actions: None, mode: None }]);
         assert!(restamp(&fs2, &unrecorded).is_none(), "now not recorded: analyze again");
         assert!(restamp(&fs2, &log("ls")).is_some(), "every turn read, same facts: no call");
         let yes = JudgmentRow {

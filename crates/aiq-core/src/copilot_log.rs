@@ -19,6 +19,8 @@ pub struct Typed {
     pub delivery: String,
     pub ts_ms: Option<i64>,
     pub text: String,
+    /// The mode the person sent it in (`mode`).
+    pub mode: Option<aiq_domain::text::Mode>,
 }
 
 /// One log record as a typed message, or None. Shared with `aiq import`.
@@ -36,7 +38,21 @@ pub fn typed_message(e: &Value) -> Option<Typed> {
         delivery: d["delivery"].as_str()?.to_owned(),
         ts_ms: ts_ms(&e["timestamp"]),
         text: d["content"].as_str().unwrap_or("").to_owned(),
+        mode: mode(d),
     })
+}
+
+/// The mode a typed message was sent in. Copilot names it on the message: `agentMode` is `plan`, `autopilot` or
+/// `interactive` (measured on the laptop 2026-12-04 over 250 sessions: 971 autopilot, 7 plan, 2 interactive, 149 none;
+/// `session.mode_changed` shows 52 switches into plan, 47 of them from plan to autopilot). Autopilot is the default way
+/// of working there, so only plan is kept. `/fleet` is a command the person types: its words stay in `content`.
+/// assume: a typed `/fleet` keeps the command in `content`. Confirm: a new `/fleet` task's analysis shows `mode: fleet`.
+/// If false: the live hook's wrapper text still names it (`aiq_domain::text::mode_of`, kept on the event at ingest).
+pub fn mode(d: &Value) -> Option<aiq_domain::text::Mode> {
+    if d["agentMode"].as_str() == Some("plan") {
+        return Some(aiq_domain::text::Mode::Plan);
+    }
+    aiq_domain::text::mode_of(d["content"].as_str().unwrap_or(""))
 }
 
 /// A message Copilot wrote into the session itself, not the person. Copilot names its source on these and on no typed
@@ -216,6 +232,24 @@ mod tests {
     }
 
     #[test]
+    fn mode_keeps_plan_and_a_typed_fleet_and_not_autopilot() {
+        let d = |v: Value| v;
+        assert_eq!(
+            mode(&d(json!({"content":"plan the rewrite","agentMode":"plan"}))),
+            Some(aiq_domain::text::Mode::Plan)
+        );
+        assert_eq!(
+            mode(&d(json!({"content":"/fleet ship it","agentMode":"autopilot"}))),
+            Some(aiq_domain::text::Mode::Fleet)
+        );
+        assert_eq!(mode(&d(json!({"content":"execute the plan","agentMode":"autopilot"}))), None);
+        assert_eq!(mode(&d(json!({"content":"fix it"}))), None);
+        let typed =
+            typed_message(&json!({"type":"user.message","data":{"content":"x","delivery":"idle","agentMode":"plan"}}));
+        assert_eq!(typed.and_then(|t| t.mode), Some(aiq_domain::text::Mode::Plan));
+    }
+
+    #[test]
     fn turn_at_reads_who_wrote_the_turn_near_the_hook() {
         use crate::projects::Turn;
         let d = tempfile::TempDir::new().unwrap();
@@ -297,7 +331,7 @@ mod tests {
 
     #[test]
     fn event_id_is_stable_and_differs_by_message() {
-        let t = |s: &str| Typed { delivery: "steering".into(), ts_ms: Some(1), text: s.into() };
+        let t = |s: &str| Typed { delivery: "steering".into(), ts_ms: Some(1), text: s.into(), mode: None };
         assert_eq!(event_id("vscode", "s", &t("a")), event_id("vscode", "s", &t("a")));
         assert_ne!(event_id("vscode", "s", &t("a")), event_id("vscode", "s", &t("b")));
         assert_ne!(event_id("vscode", "s", &t("a")), event_id("copilot-cli", "s", &t("a")));

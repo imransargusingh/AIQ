@@ -191,6 +191,7 @@ fn session(id: &str, mtime: i64, prompts: &[&str]) -> ImportedSession {
                 ts_utc_ms: Some(10 + i as i64),
                 text: Some((*p).into()),
                 actions: None,
+                mode: None,
             })
             .collect(),
     }
