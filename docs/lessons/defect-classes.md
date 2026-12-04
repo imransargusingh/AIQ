@@ -2213,5 +2213,11 @@ summary: >-
   script):** 933 prompts counted; repeat sign 72 prompts in 8 openings (16 "[Message from <session>]" messages between
   Copilot sessions, 4 runs of an app, two requests repeated inside `/fleet` runs that only the person can place); soon
   sign 18 prompts, nearly all status messages from other agents.
-- **Rule:** a filter that decides what counts needs a check on what it let through; a "not covered" line is a test or
-  an alarm, not a note.
+- **Control (one decision):** `aiq_domain::automated::not_typed` is the one answer to "who typed this" (rules TOOL,
+  WRAP, AGENT, FAST in that order). The live core (`not_typed_gate`) and Home (`typed_mask`, for stored live rows
+  and, new, imported rows) call it with what each knows (turn ends, sessions), so a rule added there reaches every
+  reader. Before, the core and Home each had a copy, and imported history went through none: 546 imported prompts
+  the tool wrote ("[Scheduled prompt #N]" 539, `<task-notification>`/`<scheduled-task>` 7; 359 in the last 30 days)
+  counted as the person's. Tests: `not_typed_applies_the_rules_in_order`, `imported_prompts_the_tool_wrote_are_not_tasks`.
+- **Rule:** a filter that decides what counts needs a check on what it let through, and one definition every reader
+  calls; a "not covered" line is a test or an alarm, not a note.
