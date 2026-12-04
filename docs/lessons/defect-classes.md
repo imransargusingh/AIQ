@@ -2226,3 +2226,23 @@ summary: >-
   `every_row_gets_the_answer_it_expects`, `rows_are_well_formed_and_cover_every_rule`, `known_gaps_are_listed`.
 - **Rule:** a filter that decides what counts needs a check on what it let through, one definition every reader
   calls, and a library of every shape seen; a "not covered" line is a library row, not a note.
+
+### DC-167 — Analysis tied to one install of a tool, so a person with another program of the same tool gets none
+- **Signature:** 2026-12-04, found while fixing DC-166. AIQ analyzes Copilot tasks by calling a `copilot` program with
+  `-p`. It looks for one where AIQ's hooks ran from, in Copilot CLI's `~/.copilot-cli`, on PATH and in install folders.
+  A person with only the GitHub Copilot app has none of those, so Home would say "can't run Copilot CLI" and analyze
+  nothing. Measured on the laptop: the app downloads complete Copilot programs to
+  `%LOCALAPPDATA%\github-copilot-sdk\cli\<version>\copilot.exe` (seven folders, each marked `.copilot-cli.ok`), and
+  its newest folder holds a `copilot-runtime.exe` launcher beside `copilot.exe`.
+- **Why it survives:** the candidate list names the places one installer uses. A new program on the same runtime adds
+  no error, only an empty list on a computer that doesn't have the old installer.
+- **Sweep:** every place that picks a Copilot program to call: `judge::find_copilot` (analysis and labels), and
+  `copilot_seen::Seen::copilot_programs` (programs hooks ran from, which kept only files named `copilot` and so dropped
+  the app's launcher).
+- **Control:** `copilot_seen::app_versions` adds the app's complete folders, newest first, after Copilot CLI's own.
+  A hook run from `copilot-runtime` points at the `copilot` beside it. `pick_working` still checks each candidate, so
+  one that doesn't answer is never kept.
+- **Control (tests):** `the_copilot_apps_own_program_is_called`.
+- **Not covered:** that the app's `copilot.exe` answers `-p` with the person's sign-in. This is unmeasured: AIQ can't
+  run programs on the laptop from here. `pick_working` logs each check (`copilot-check … works=`) in `judge.log`.
+- **Rule:** find a tool's program by every way the tool reaches the computer, and check each one before you call it.
