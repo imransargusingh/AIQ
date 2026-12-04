@@ -2382,3 +2382,21 @@ summary: >-
   test checks that aiq.exe's version details equal the release version and that install.ps1 recorded that version.
 - **Rule:** a sweep's "left as is" is a decision with a reason written where the code is, and a check fails on the
   next instance. A list in a register stops nothing.
+
+### DC-171 — One task's kind named from two sources on two screens, so Home contradicts itself
+- **Signature:** 2026-12-04, Imran: the Tasks list showed "what time is it?" (a Copilot app chat, 21:35Z) as "Not
+  classified yet" while Home's Right now card named the same open task "Looking up a fact", heading for Assisted. Read
+  in the code, not a data fault: the card names an open task from its first-prompt label (`kind_label`, through
+  `live_trend::label`), and the list named it only from the analysis (`judgment`), which runs after the task ends (an
+  idle gap of 30 minutes). Every labelled open task showed both names until then.
+- **Why it survives:** each screen's tests check that screen against its own source. No test opened the same task on
+  both, and the label was added after the list, for the card only.
+- **Sweep:** every place Home names a task's job or kind: the Right now card (label), the Tasks list's job column, kind
+  text and job filter, the Day view's filter (all through `jobOf`; now label until analyzed), the Task page (shows no
+  kind until analyzed, so it does not contradict), the Kind page and coaching counts (analyzed tasks only: they count,
+  they do not name an open task).
+- **Control (tests):** `the_tasks_list_names_an_open_task_as_the_right_now_card_does` (crates/aiq-home/tests/snapshot.rs)
+  opens one task on both and fails when they differ; both read labels through one rule (`live_trend::kept`). format.test.ts
+  checks that the analysis's job wins once it exists.
+- **Rule:** when two screens name the same thing, they read it through one function, and a test opens one record on
+  both.

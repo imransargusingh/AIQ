@@ -357,6 +357,9 @@ export interface TaskRow {
   /** The Copilot client that ran the task's session, as Copilot names it ("github/autopilot" is the GitHub Copilot
    *  app); absent when not recorded. Name the tool with `taskTool`. */
   client?: string;
+  /** The kind from the task's first-prompt label, the estimate Home's Right now card names; absent without a sure
+   *  label. Shown only until the analysis names the job (`job`). `kind` is in words. */
+  so_far?: { job: string; kind: string | null };
 }
 
 /** One task's current judgment. Model-written text (evidence, gap, blockers) is plain text: render as text only. */

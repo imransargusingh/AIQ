@@ -533,6 +533,25 @@ fn live_trend_reads_the_open_task_turn_by_turn() {
     assert!(!json.contains("tighten the wording") && !json.contains("Write the spec"), "no prompt text in the card");
 }
 
+/// Imran 2026-12-04: the Right now card named an open task "Looking up a fact" while the Tasks list said "Not
+/// classified yet" for the same task. The list now carries the first-prompt label the card reads, so both name the
+/// kind alike until the analysis names the job.
+#[test]
+fn the_tasks_list_names_an_open_task_as_the_right_now_card_does() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    coaching(&p);
+    open_task(&p);
+    let s = snap(&p);
+    let l = s.live.first().expect("a task is open");
+    let t = s.tasks.iter().find(|t| t.task_id == l.task_id).expect("the list has the open task");
+    assert!(t.judgment.is_none() && t.job.is_none(), "not analyzed yet");
+    let so_far = t.so_far.as_ref().expect("the list names the label's kind");
+    assert_eq!((so_far.job.as_str(), so_far.kind), ("write_doc", l.kind));
+    let json = serde_json::to_value(t).unwrap();
+    assert_eq!(json["so_far"]["kind"], "Writing a spec or PRD");
+}
+
 /// Several open tasks (Imran 2026-11-07, option A): every live session with a turn ended inside the idle gap,
 /// the newest activity first. A session whose first turn is still running, or whose last event is older than the
 /// gap, is not open on the card.
