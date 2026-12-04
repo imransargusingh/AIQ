@@ -187,6 +187,7 @@ aiq pause | aiq resume
 aiq config set daily-cap 5  # most tips a day, all tools together (0-50)
 aiq include <folder>        # count a folder again that AIQ marked automated, not counted
 aiq aside <folder>          # look inside a folder AIQ marked automated: its runs' first prompts (Home: Look inside)
+aiq typed-check             # prompts AIQ counted as typed that look automated (they still count)
 aiq import --dry-run        # count your past Claude Code / Copilot CLI sessions; aiq import adds them
 aiq export [<folder>]       # copy everything AIQ stored to plain JSON files
 aiq export --diagnostics    # one file on how AIQ ran these 14 days, to share if you choose (--prompts adds them)
