@@ -111,6 +111,19 @@ pub fn render_trend_line(text: &str, color: bool) -> String {
     if color { format!("{TREND_ON}{text}{LINE_OFF}") } else { text.to_owned() }
 }
 
+/// A line that asks the person to look (prompts missing, AIQ not running): orange from the 256-colour set, a third
+/// hue apart from the trend's cyan and the tips' yellow, so it never reads as a tip.
+const ATTENTION_ON: &str = "\u{1b}[38;5;208m";
+
+pub fn render_attention_line(text: &str, color: bool) -> String {
+    if color { format!("{ATTENTION_ON}{text}{LINE_OFF}") } else { text.to_owned() }
+}
+
+/// An attention note as Claude Code's `{"systemMessage": …}`.
+pub fn claude_code_attention_message(note: &str, color: bool) -> String {
+    serde_json::json!({ "systemMessage": render_attention_line(note, color) }).to_string()
+}
+
 /// The only stdout a Claude Code hook may produce: `{"systemMessage": "<text>"}`.
 /// Confirmed on the Windows laptop 2026-11-01: Claude Code renders the codes. `color: false` (the
 /// person set `NO_COLOR`, see no-color.org) sends plain text.

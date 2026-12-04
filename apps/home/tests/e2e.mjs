@@ -688,7 +688,7 @@ await test("Settings change through the core; tips a day", async () => {
   if (shots) await page.locator("section[aria-labelledby=st1]").screenshot({ path: join(shots, "settings-tips-custom.png") });
   // Where tips show and how long they stay is folded under one line that says how it's set (item 8).
   const fold = page.locator("details.fold > summary");
-  assert.equal((await fold.innerText()).replace(/\s+/g, " "), "Where tips show and how long they stay · 3 of 3 on · until your next prompt");
+  assert.equal((await fold.innerText()).replace(/\s+/g, " "), "Where tips show and how long they stay · 4 of 4 on · until your next prompt");
   await fold.click();
   await page.getByLabel("Until you open it").check();
   await page.getByRole("group", { name: /Tasks analyzed a day/ }).getByRole("button", { name: "100", exact: true }).click();

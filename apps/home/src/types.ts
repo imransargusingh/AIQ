@@ -597,6 +597,8 @@ export interface Settings {
   /** Where tips show; each on unless the person turned it off. */
   copilot_tip_in_chat: boolean;
   tip_popup: boolean;
+  /** AIQ's icon next to the Windows clock. */
+  tray_icon: boolean;
   tip_highlight: boolean;
   /** Show where the open task is heading: Home's Right now card and the Copilot CLI status line. */
   live_trend: boolean;

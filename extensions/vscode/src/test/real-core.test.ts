@@ -64,7 +64,10 @@ test("realCore_vscodeAgentTurnReachesExtension", { skip: !bin && "AIQ_BIN not se
     }
     assert.ok(card, "the VS Code turn's tip reaches the extension");
     const line = spawnSync(bin!, ["statusline", "copilot"], { env, input: JSON.stringify({ session_id: "v3" }) });
-    assert.equal(line.stdout.toString(), "", "and never the Copilot CLI status line");
+    // The status line still says AIQ is here (design presence), but never this tip.
+    const out = line.stdout.toString();
+    assert.ok(!out.includes("AIQ tip") && !out.includes("tip waiting"), `and never the Copilot CLI status line: ${out}`);
+    assert.ok(out.includes("AIQ: connected"), `the line says AIQ is here: ${out}`);
   } finally {
     core.kill();
   }

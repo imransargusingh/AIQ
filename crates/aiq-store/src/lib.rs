@@ -1328,6 +1328,18 @@ impl Store {
             .map_err(err(codes::STORE_OPEN))
     }
 
+    /// A session's newest prompt on this computer, for the status line's "prompt received" (`presence`).
+    pub fn last_prompt_ms(&self, surface: &str, session: &str) -> Result<Option<i64>> {
+        self.conn
+            .query_row(
+                "SELECT max(ts_utc_ms) FROM event
+                 WHERE surface = ?1 AND surface_session_id = ?2 AND kind = 'prompt' AND computer IS NULL",
+                params![surface, session],
+                |r| r.get(0),
+            )
+            .map_err(err(codes::STORE_OPEN))
+    }
+
     /// The newest session of a surface that has an event (used when a renderer cannot name its session).
     pub fn latest_session(&self, surface: &str) -> Result<Option<String>> {
         self.conn

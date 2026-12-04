@@ -195,6 +195,7 @@ fn allowed_setting(key: &str) -> bool {
             | "copilot_tip_stays"
             | "copilot_tip_in_chat"
             | "tip_popup"
+            | "tray_icon"
             | "tip_highlight"
             | "next_rung_tips"
             | "judge"
@@ -1003,6 +1004,7 @@ mod tests {
         assert!(allowed_setting("copilot_mid_turn"));
         assert!(allowed_setting("agent_actions"));
         assert!(allowed_setting("live_trend"));
+        assert!(allowed_setting("tray_icon"));
         assert!(allowed_setting("update"));
         assert!(!allowed_setting("paused"));
         assert!(!allowed_setting("anything"));

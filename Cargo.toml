@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/aiq-contracts", "crates/aiq-domain", "crates/aiq-store", "crates/aiq-core", "crates/aiq-home", "crates/aiq", "crates/aiq-statusline"]
+members = ["crates/aiq-contracts", "crates/aiq-domain", "crates/aiq-store", "crates/aiq-core", "crates/aiq-home", "crates/aiq", "crates/aiq-statusline", "crates/aiq-tray"]
 exclude = ["prototypes"]
 
 [workspace.package]
@@ -17,6 +17,7 @@ aiq-store = { path = "crates/aiq-store" }
 aiq-core = { path = "crates/aiq-core" }
 aiq-home = { path = "crates/aiq-home" }
 aiq-statusline = { path = "crates/aiq-statusline" }
+aiq-tray = { path = "crates/aiq-tray" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 toml = "0.9"

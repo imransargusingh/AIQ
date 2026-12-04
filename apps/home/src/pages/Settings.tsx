@@ -21,9 +21,10 @@ const STAYS: { v: S["copilot_tip_stays"]; label: string; note?: string }[] = [
 ];
 
 /** Where tips show (each a switch, default on). Words say what the person sees, not how. */
-const WHERE: { k: "copilot_tip_in_chat" | "tip_popup" | "tip_highlight"; label: string; note: string }[] = [
+const WHERE: { k: "copilot_tip_in_chat" | "tip_popup" | "tray_icon" | "tip_highlight"; label: string; note: string }[] = [
   { k: "copilot_tip_in_chat", label: "Show Copilot CLI tips in the conversation", note: "As well as in the status line at the bottom." },
   { k: "tip_popup", label: "Show a Windows pop-up when a tip appears in Claude Code or Copilot CLI", note: "Helps when you've switched to another window while the agent works. VS Code shows its own." },
+  { k: "tray_icon", label: "Show the AIQ icon next to the clock", note: "Shows at a glance that AIQ is getting your prompts. It turns amber if some don't arrive, and its menu opens Home or runs the check." },
   { k: "tip_highlight", label: "Highlight tips in yellow", note: "The \u201cAIQ tip:\u201d label in terminals, the AIQ item in the VS Code status bar, and AIQ\u2019s progress line in Copilot CLI (in cyan)." },
 ];
 

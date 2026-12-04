@@ -117,6 +117,14 @@ tips. Tips start with a yellow **AIQ tip:** label.
   Copilot prompt to see the full tip: Copilot CLI runs a line that starts with `!` as a command, without
   sending it to the model.
 
+  With no tip and no open task, the line still says AIQ is here, so you never have to guess whether it's
+  running. If some of your prompts didn't reach AIQ, it says that first, in orange:
+
+  ```
+  AIQ: connected · prompt received 4 min ago · more: !aiq show
+  AIQ: some prompts from Copilot didn't arrive, latest 10:42 · check: !aiq check · more: !aiq show
+  ```
+
   If the tool AIQ analyzes through is signed out or missing, the status line says so at each turn end, and AIQ
   home shows a banner with one button, until analysis runs again:
 
@@ -132,8 +140,20 @@ tips. Tips start with a yellow **AIQ tip:** label.
   Details: aiq show  ·  Turn off tips for now: aiq pause
   ```
 
+  At the first turn end of each session with no tip, one line says AIQ is here:
+
+  ```
+  AIQ: connected for this session · tips show here when there's a next step · more: aiq show
+  ```
+
 - **VS Code**: a notification after a Copilot agent-mode turn, only while the window has focus, with
   **Try this**, **Helpful**, **Not helpful**, **Snooze 7 days** and **Don't show again**.
+
+**The AIQ icon next to the clock (Windows).** It shows at a glance that AIQ is here: teal while your prompts
+arrive, a yellow dot when a tip waits, amber with a "!" if some prompts didn't reach AIQ, grey while paused.
+Hover for which tools are connected and when the last prompt arrived. Click to open AIQ home; right-click to run
+"Is AIQ getting your prompts?", pause tips, or hide the icon (Settings > Tips brings it back). Windows may tuck a
+new icon behind the **^** arrow at first.
 
 **Team tips (optional).** A team can keep a `team-tips.toml` file that names a tool to try for a habit. When
 a habit tip shows, a **Tool to try** line rides with it on Copilot CLI, VS Code and Home (not Claude Code).
@@ -240,6 +260,7 @@ the mirror has the newer version.
 | `crates/aiq-core` | The background core: hooks in, tips out, analysis, updates, team tips, bundled pack |
 | `crates/aiq-home` | Read model: one snapshot of the store (read-only) for the desktop app |
 | `crates/aiq-statusline` | The small Copilot CLI status-line program |
+| `crates/aiq-tray` | The icon next to the Windows clock: its pictures, words, menu and Win32 loop (run by the core) |
 | `crates/aiq` | The `aiq` binary: hook client, core, CLI |
 | `apps/home` | AIQ home: React UI (`src`), Tauri shell (`src-tauri`), UI tests (`tests`) |
 | `extensions/vscode` | The VS Code extension that shows tips after a Copilot agent turn |

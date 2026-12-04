@@ -236,14 +236,25 @@ fn e2e_headless_claude_runs_record_nothing() {
     assert!(st.contains("Hook times leave out 3 runs from sessions AIQ sets aside"), "{st}");
 }
 
+/// With no tip, a session's first turn end says AIQ is here, in the trend's cyan (Imran 2026-12-04: nobody should
+/// have to guess whether AIQ is running); every later turn end with no tip prints nothing.
 #[test]
-fn e2e_stop_without_signal_prints_nothing() {
+fn e2e_stop_without_signal_says_aiq_is_here_once_then_nothing() {
     let mut e = Env::new();
     e.start_core();
     e.prompt("s", "hello there, explain this module", "p0");
     e.wait_prompts(1);
     let o = e.stop("s", "p0");
-    assert!(o.status.success() && o.stdout.is_empty());
+    assert_hook_stdout_contract(&o);
+    let msg: Value = serde_json::from_slice(&o.stdout).expect("the AIQ-is-here line at the first Stop");
+    assert_eq!(
+        msg["systemMessage"].as_str().unwrap(),
+        "\u{1b}[36mAIQ: connected for this session · tips show here when there's a next step · more: aiq show\u{1b}[39m"
+    );
+    e.prompt("s", "and the next one", "p1");
+    e.wait_prompts(2);
+    let o = e.stop("s", "p1");
+    assert!(o.status.success() && o.stdout.is_empty(), "once per session");
 }
 
 #[test]

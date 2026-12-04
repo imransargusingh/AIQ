@@ -35,12 +35,14 @@ dependencies = [
  "aiq-home",
  "aiq-statusline",
  "aiq-store",
+ "aiq-tray",
  "chrono",
  "embed-resource",
  "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
+ "tracing",
  "uuid",
  "windows-sys",
 ]
@@ -117,6 +119,13 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "aiq-tray"
+version = "0.1.81"
+dependencies = [
+ "windows-sys",
 ]
 
 [[package]]

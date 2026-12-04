@@ -20,6 +20,7 @@ mod label;
 mod spawn;
 mod statusline;
 mod team_tips;
+mod tray;
 
 use std::process::ExitCode;
 
@@ -51,6 +52,7 @@ Usage:
                                       How long a tip stays in Copilot CLI's status line
   aiq config set copilot-tip-in-chat <on|off>   Copilot CLI tip also shown in the conversation (default on)
   aiq config set tip-popup <on|off>             Windows pop-up when a terminal tip shows (default on)
+  aiq config set tray-icon <on|off>             AIQ icon next to the Windows clock (default on)
   aiq config set tip-highlight <on|off>         Yellow \"AIQ tip:\" label and VS Code colour (default on)
   aiq import [--dry-run]              Add your past Claude Code and Copilot CLI sessions to AIQ
   aiq include <folder>                Count a folder again that AIQ marked automated, not counted
