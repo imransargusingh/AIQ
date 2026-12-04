@@ -2212,7 +2212,9 @@ summary: >-
 - **Measured (laptop store with synced Devbox rows, 2026-12-04, 30 days, current rules approximated in a read-only
   script):** 933 prompts counted; repeat sign 72 prompts in 8 openings (16 "[Message from <session>]" messages between
   Copilot sessions, 4 runs of an app, two requests repeated inside `/fleet` runs that only the person can place); soon
-  sign 18 prompts, nearly all status messages from other agents.
+  sign 18 prompts, nearly all status messages from other agents. **Corrected by DC-166:** the script left rule AGENT
+  out. With it: 603 counted, soon 2; once "[Message from <session>]" is rule TOOL, 583 counted and repeat 53 prompts
+  in 5 openings.
 - **Control (one decision):** `aiq_domain::automated::not_typed` is the one answer to "who typed this" (rules TOOL,
   WRAP, AGENT, FAST in that order). The live core (`not_typed_gate`) and Home (`typed_mask`, for stored live rows
   and, new, imported rows) call it with what each knows (turn ends, sessions), so a rule added there reaches every
@@ -2222,13 +2224,42 @@ summary: >-
 - **Control (library):** `evals/typed-turns/corpus.jsonl`, run by `crates/aiq-core/tests/typed_turns.rs` on every
   build: 27 made-up rows in the shape of every class seen (DC-058, 062, 065, 162, 163, 164), 14 typed cases, and
   the 2 known gaps the check found ("[Message from <session>]" between Copilot sessions; agent status messages 15 to
-  60 s after a turn end), each held as `expect` vs `should` so closing or opening a gap fails the build. Tests:
+  60 s after a turn end; DC-166 closed the first and found the second was rule AGENT's), each held as `expect` vs
+  `should` so closing or opening a gap fails the build. Tests:
   `every_row_gets_the_answer_it_expects`, `rows_are_well_formed_and_cover_every_rule`, `known_gaps_are_listed`.
 - **Rule:** a filter that decides what counts needs a check on what it let through, one definition every reader
   calls, and a library of every shape seen; a "not covered" line is a library row, not a note.
 
+### DC-166 — A measurement that re-implemented the rules left one out, so a gap was counted that did not exist
+- **Signature:** 2026-12-04, while building rules for DC-164's two known gaps. DC-164's numbers came from a read-only
+  script on the laptop's store copy that applied rules TOOL, WRAP and FAST but not AGENT. It counted 933 prompts as
+  typed and 18 long prompts 15 to 60 s after a turn end, "nearly all status messages from other agents", and the
+  library held that as a gap. With rule AGENT applied (as `aiq_home::typed_mask` does): 603 counted, and 10 of the 11
+  agent status messages sit in worker sessions rule AGENT already leaves out. One remains (a worker whose brief names
+  no session id). A rule widening FAST to 60 s, built on the first count, would also have left out a person's own
+  follow-up typed 30 s after a turn end (VS Code, in the same store).
+- **Why it survives:** the rules run in Rust inside AIQ; the store copy sits on the person's computer, where Claude
+  runs Python but not AIQ, so measurements re-implement the rules by hand. A rule missing from the copy is silent: the
+  numbers still look plausible. The same shape as DC-164's own cause (a rule duplicated per reader), moved into the
+  measurement.
+- **Sweep:** every number in DC-162 to DC-164 and `typed_check`'s docs. DC-163's conclusion stands: none of the 7
+  prompts 5 to 15 s after a turn end was typed, whichever rule takes each. `typed_check`'s module docs and DC-164
+  corrected.
+- **Fix (the gap that was real):** rule TOOL also reads `[Message from <session id>]` (`automated::MESSAGE_FROM_SESSION`),
+  the opening a message between Copilot sessions arrives with: 33 prompts all time in 11 sessions, all agents' words;
+  20 counted as typed in the last 30 days. A name in the bracket ("[Message from Dana]") is still typed.
+- **Control:** `a_message_from_another_session_is_the_tools` (the opening, and the typed look-alikes);
+  `a_sub_agents_brief_and_tool_written_prompts_are_not_counted` (the live core); `the_check_reads_counted_prompts_and_their_turn_ends`
+  now seeds a worker session's status message and a message between sessions, so the shipped check must leave both to
+  their rules (red without the rule: 6 counted, 2 flagged). Library rows `copilot-message-from-session`,
+  `typed-message-from-a-person`, `agent-status-in-agent-session`, `typed-follow-up-30s-after-turn-end`, and the one known
+  gap `gap-agent-status-brief-names-no-session`.
+- **Rule:** a number about counting comes from the shipped decision (`aiq typed-check`), or the script lists every rule
+  it applies beside the number and is checked against a rule list (`not_typed`'s order: TOOL, WRAP, AGENT, FAST). Next
+  release, the alpha run of `aiq typed-check` replaces these script numbers.
+
 ### DC-167 — Analysis tied to one install of a tool, so a person with another program of the same tool gets none
-- **Signature:** 2026-12-04, found while fixing DC-166. AIQ analyzes Copilot tasks by calling a `copilot` program with
+- **Signature:** 2026-12-04, found while fixing DC-168. AIQ analyzes Copilot tasks by calling a `copilot` program with
   `-p`. It looks for one where AIQ's hooks ran from, in Copilot CLI's `~/.copilot-cli`, on PATH and in install folders.
   A person with only the GitHub Copilot app has none of those, so Home would say "can't run Copilot CLI" and analyze
   nothing. Measured on the laptop: the app downloads complete Copilot programs to

@@ -18,6 +18,8 @@ fn main() {
         "disconnect_tool",
         "include_folder",
         "set_aside_peek",
+        "prompt_check",
+        "prompt_check_fix",
         "judge_preview",
         "open_privacy",
         "open_sign_in",

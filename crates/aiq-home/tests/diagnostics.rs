@@ -228,7 +228,7 @@ fn saving_never_overwrites() {
 #[test]
 fn the_typed_check_carries_counts_and_shows_openings_only_with_prompts() {
     let (_d, p) = seeded();
-    let msg = "[Message from 9b2d1e40-1111] the slice is done and tested, carry on with the next one. ".repeat(2);
+    let msg = "Status from the nightly job: the slice is done and tested, carry on with the next one. ".repeat(2);
     let mut s = Seed::new(&p);
     s.skip_ids(10_000);
     for (i, sid) in ["m1", "m2", "m3"].iter().enumerate() {
@@ -245,5 +245,5 @@ fn the_typed_check_carries_counts_and_shows_openings_only_with_prompts() {
     assert!(g["opening"].is_null());
     assert!(!text.contains("the slice is done"), "no prompt text without prompts chosen");
     let (_, v) = make(&p, true);
-    assert!(v["typed_check"]["groups"][0]["opening"].as_str().unwrap().starts_with("[Message from 9b2d1e40-1111]"));
+    assert!(v["typed_check"]["groups"][0]["opening"].as_str().unwrap().starts_with("Status from the nightly job:"));
 }

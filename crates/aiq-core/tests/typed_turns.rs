@@ -82,5 +82,5 @@ fn known_gaps_are_listed() {
         .filter(|r| r["expect"] != r["should"])
         .map(|r| format!("{} (today {}, should be {})", r["id"], r["expect"], r["should"]))
         .collect();
-    assert_eq!(gaps.len(), 2, "known gaps changed:\n{}", gaps.join("\n"));
+    assert_eq!(gaps.len(), 1, "known gaps changed:\n{}", gaps.join("\n"));
 }
