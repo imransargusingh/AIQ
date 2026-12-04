@@ -328,6 +328,25 @@ fn from_store(
         }),
     );
 
+    // Prompts counted as typed that look automated (`typed_check`): counts and signs always; the opening only when
+    // the person chose to include prompts, scrubbed like any prompt.
+    let check = crate::typed_check::from_store(store, pack, since + DAYS * aiq_domain::clock::DAY_MS, DAYS)?;
+    root.insert(
+        "typed_check".into(),
+        json!({
+            "counted": check.counted,
+            "flagged": check.flagged,
+            "groups": check.groups.iter().map(|g| json!({
+                "signal": g.signal,
+                "tool": g.tool,
+                "prompts": g.prompts,
+                "sessions": g.sessions,
+                "last": iso(g.last_ms),
+                "opening": if opts.prompts { Value::from(scrub.line(&g.opening, LINE_MAX)) } else { Value::Null },
+            })).collect::<Vec<_>>(),
+        }),
+    );
+
     // Label calls, each with the tool's own words from label.log ("why <task> <message>").
     let labels =
         if has(store, "kind_label")? { store.kind_labels_since(since).map_err(|e| e.to_string())? } else { vec![] };

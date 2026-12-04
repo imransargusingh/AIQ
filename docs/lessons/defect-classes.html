@@ -1286,4 +1286,19 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <ul><li><strong>Measured (laptop store with synced Devbox rows, 2026-12-04, Copilot CLI and VS Code):</strong> 7 prompts of 150+</li></ul>
 <p>characters came 5 to 15 s after a turn end, none typed by the person (the 2 hook texts, an autopilot nudge, a scheduled prompt, a shell notification, 2 messages between agents). The log rule cannot be measured on the laptop: no Copilot CLI session there has a blocking turn-end hook (one <code>hook.end</code> with <code>&quot;output&quot;:{}</code>).</p>
 <ul><li><strong>Rule:</strong> a hook&#x27;s running time is not a constant; when the tool logs what a hook said, match the turn to it, and</li></ul>
-<p>keep any time window as a measured backstop only.</p></main></body></html>
+<p>keep any time window as a measured backstop only.</p>
+<h3>DC-164 — Every not-typed rule found by the person, because nothing checks what was counted</h3>
+<ul><li><strong>Signature:</strong> 2026-12-04. Imran, after DC-163: &quot;we&#x27;ve had to make several similar fixes previously which points to some</li></ul>
+<p>sort of systemic issue/gap in validation&quot;. Six classes in a month were one family: DC-058, DC-062, DC-065, DC-089, DC-162, DC-163 (and the autopilot fix in #302). Each was found by the person reading a task list.</p>
+<ul><li><strong>Why it survives:</strong> a prompt counts as typed unless a rule knows its shape, and each rule is written from the one</li></ul>
+<p>case found. Nothing reads the prompts that <em>were</em> counted for automated signs, so a new shape stays counted until someone happens to see it. DC-162 even listed DC-163&#x27;s case as &quot;not covered&quot;, in prose only.</p>
+<ul><li><strong>Sweep:</strong> the counted live prompts of every tool (<code>aiq_home::counted_live</code>, shared by the task list and the check).</li></ul>
+<p>Imported prompts: not checked (import reads Copilot&#x27;s <code>content</code> and Claude Code&#x27;s typed records only).</p>
+<ul><li><strong>Control (alarm):</strong> <code>aiq_home::typed_check</code> flags counted prompts with an automated sign: the same 40-character</li></ul>
+<p>opening on 3 or more prompts of 150+ characters, or a long unpasted prompt 15 to 60 s after its session&#x27;s turn end (tools with no transcript). It changes nothing. <code>aiq status</code> gives the count, <code>aiq typed-check</code> lists the groups, the diagnostics file carries counts (openings only with prompts chosen).</p>
+<ul><li><strong>Control (tests):</strong> <code>a_long_opening_seen_three_times_is_flagged_and_two_times_is_not</code>,</li></ul>
+<p><code>a_long_prompt_soon_after_a_turn_end_is_flagged_on_tools_with_no_transcript</code>, <code>nothing_flagged_on_typed_prompts</code>, <code>the_check_reads_counted_prompts_and_their_turn_ends</code>, <code>the_typed_check_carries_counts_and_shows_openings_only_with_prompts</code>, <code>the_typed_check_shows_in_status_and_lists_its_groups</code>.</p>
+<ul><li>**Measured (laptop store with synced Devbox rows, 2026-12-04, 30 days, current rules approximated in a read-only</li></ul>
+<p>script):** 933 prompts counted; repeat sign 72 prompts in 8 openings (16 &quot;[Message from &lt;session&gt;]&quot; messages between Copilot sessions, 4 runs of an app, two requests repeated inside <code>/fleet</code> runs that only the person can place); soon sign 18 prompts, nearly all status messages from other agents.</p>
+<ul><li><strong>Rule:</strong> a filter that decides what counts needs a check on what it let through; a &quot;not covered&quot; line is a test or</li></ul>
+<p>an alarm, not a note.</p></main></body></html>

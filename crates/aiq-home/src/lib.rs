@@ -21,6 +21,7 @@ use std::time::Instant;
 mod detail;
 pub mod diagnostics;
 mod twins;
+pub mod typed_check;
 pub use detail::{
     HeldTip, TRIES, TaskAnalysis, TaskDetail, TaskPromptText, TaskTips, judge_log_reply, task_analysis, task_detail,
 };
@@ -1483,20 +1484,16 @@ fn set_aside_rows(store: &Store, set_aside: &[(String, String, i64)], tasks: &[T
     Ok(rows)
 }
 
-/// A live prompt: event id, surface, session, time, folder, text, computer (None = this one).
-type LiveRow = (String, String, String, i64, Option<String>, Option<String>, Option<String>);
-/// An imported prompt: key, tool, session, folder key, time, text, computer (None = this one).
-type ImportRow = (String, String, String, String, i64, Option<String>, Option<String>);
+/// A live turn end: event id, surface, session, time, computer (None = this one).
+pub(crate) type LiveStop = (String, String, String, i64, Option<String>);
 
-fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&str>) -> R<Vec<TaskRow>> {
+/// The live prompts counted as typed from `from` on (every not-typed rule applied, `not_typed_out`), and the live turn
+/// ends from the same time. Shared by the task list and the typed-turn check (`typed_check`), so both read one set.
+pub(crate) fn counted_live(store: &Store, pack: &PackV1, from: i64) -> R<(Vec<LiveRow>, Vec<LiveStop>)> {
     let c = store.raw();
-    let gap = pack.idle_gap_min as i64 * 60_000;
-    let span = &pack.reprompt.span_surfaces;
-    // Live prompts. Read from one idle gap before the window so a Task that started just before it is whole.
     // A store from before sync (v12) has no `computer` column: every row is this computer's.
     let synced = store.has_column("event", "computer").map_err(|e| e.to_string())?;
     let e_computer = if synced { "e.computer" } else { "NULL" };
-    let s_computer = if synced { "s.computer" } else { "NULL" };
     let mut rows: Vec<LiveRow> = Vec::new();
     {
         let mut st = q(c.prepare(&format!(
@@ -1506,27 +1503,44 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
              WHERE e.kind = 'prompt' AND e.ts_utc_ms >= ?1 AND (t.text IS NULL OR trim(t.text) != '')
              ORDER BY e.ts_utc_ms, e.event_id"
         )))?;
-        let it = q(st.query_map([window_start - gap], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
-        }))?;
+        let it =
+            q(st.query_map([from], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
+            }))?;
         for row in it {
             rows.push(q(row)?);
         }
     }
-    // The agent's turn ends in the same window: they keep a Task open while its agent works (DC-073).
-    let mut live_stops: Vec<(String, String, String, i64, Option<String>)> = Vec::new();
+    let mut live_stops: Vec<LiveStop> = Vec::new();
     {
         let mut st = q(c.prepare(&format!(
             "SELECT e.event_id, e.surface, e.surface_session_id, e.ts_utc_ms, {e_computer}
              FROM event e WHERE e.kind = 'stop' AND e.ts_utc_ms >= ?1 ORDER BY e.ts_utc_ms, e.event_id"
         )))?;
-        let it =
-            q(st.query_map([window_start - gap], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))))?;
+        let it = q(st.query_map([from], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))))?;
         for row in it {
             live_stops.push(q(row)?);
         }
     }
     not_typed_out(store, pack, &live_stops, &mut rows)?;
+    Ok((rows, live_stops))
+}
+
+/// A live prompt: event id, surface, session, time, folder, text, computer (None = this one).
+pub(crate) type LiveRow = (String, String, String, i64, Option<String>, Option<String>, Option<String>);
+/// An imported prompt: key, tool, session, folder key, time, text, computer (None = this one).
+type ImportRow = (String, String, String, String, i64, Option<String>, Option<String>);
+
+fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&str>) -> R<Vec<TaskRow>> {
+    let c = store.raw();
+    let gap = pack.idle_gap_min as i64 * 60_000;
+    let span = &pack.reprompt.span_surfaces;
+    // A store from before sync (v12) has no `computer` column: every row is this computer's.
+    let synced = store.has_column("event", "computer").map_err(|e| e.to_string())?;
+    let s_computer = if synced { "s.computer" } else { "NULL" };
+    // Live prompts and turn ends. Read from one idle gap before the window so a Task that started just before it is
+    // whole. The turn ends keep a Task open while its agent works (DC-073).
+    let (rows, live_stops) = counted_live(store, pack, window_start - gap)?;
     // Imported prompts (`aiq import`, schema v4). A store from before v4 has no import tables.
     let mut imp: Vec<ImportRow> = Vec::new();
     // Imported agent turn ends: (key, tool, session, time).
@@ -1704,12 +1718,7 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
 /// and 11 more opened with a notification or a scheduled prompt.
 /// Rule FAST too (DC-163), for rows stored before its window was widened: a long prompt a turn-end hook sent soon after
 /// its session's turn end, on a tool whose hook names no transcript (Claude Code's own record decided its rows).
-fn not_typed_out(
-    store: &Store,
-    pack: &PackV1,
-    stops: &[(String, String, String, i64, Option<String>)],
-    rows: &mut Vec<LiveRow>,
-) -> R<()> {
+fn not_typed_out(store: &Store, pack: &PackV1, stops: &[LiveStop], rows: &mut Vec<LiveRow>) -> R<()> {
     use aiq_domain::automated::{named_sessions, person_words, sent_by_turn_end_hook, written_by_tool};
     let mut turn_ends: std::collections::BTreeMap<(&str, &str, Option<&str>), Vec<i64>> = Default::default();
     for (_, surface, session, ts, computer) in stops.iter().filter(|s| s.1 != "claude-code") {

@@ -2191,3 +2191,27 @@ summary: >-
   no Copilot CLI session there has a blocking turn-end hook (one `hook.end` with `"output":{}`).
 - **Rule:** a hook's running time is not a constant; when the tool logs what a hook said, match the turn to it, and
   keep any time window as a measured backstop only.
+
+### DC-164 — Every not-typed rule found by the person, because nothing checks what was counted
+- **Signature:** 2026-12-04. Imran, after DC-163: "we've had to make several similar fixes previously which points to some
+  sort of systemic issue/gap in validation". Six classes in a month were one family: DC-058, DC-062, DC-065, DC-089,
+  DC-162, DC-163 (and the autopilot fix in #302). Each was found by the person reading a task list.
+- **Why it survives:** a prompt counts as typed unless a rule knows its shape, and each rule is written from the one
+  case found. Nothing reads the prompts that *were* counted for automated signs, so a new shape stays counted until
+  someone happens to see it. DC-162 even listed DC-163's case as "not covered", in prose only.
+- **Sweep:** the counted live prompts of every tool (`aiq_home::counted_live`, shared by the task list and the check).
+  Imported prompts: not checked (import reads Copilot's `content` and Claude Code's typed records only).
+- **Control (alarm):** `aiq_home::typed_check` flags counted prompts with an automated sign: the same 40-character
+  opening on 3 or more prompts of 150+ characters, or a long unpasted prompt 15 to 60 s after its session's turn end
+  (tools with no transcript). It changes nothing. `aiq status` gives the count, `aiq typed-check` lists the groups,
+  the diagnostics file carries counts (openings only with prompts chosen).
+- **Control (tests):** `a_long_opening_seen_three_times_is_flagged_and_two_times_is_not`,
+  `a_long_prompt_soon_after_a_turn_end_is_flagged_on_tools_with_no_transcript`, `nothing_flagged_on_typed_prompts`,
+  `the_check_reads_counted_prompts_and_their_turn_ends`, `the_typed_check_carries_counts_and_shows_openings_only_with_prompts`,
+  `the_typed_check_shows_in_status_and_lists_its_groups`.
+- **Measured (laptop store with synced Devbox rows, 2026-12-04, 30 days, current rules approximated in a read-only
+  script):** 933 prompts counted; repeat sign 72 prompts in 8 openings (16 "[Message from <session>]" messages between
+  Copilot sessions, 4 runs of an app, two requests repeated inside `/fleet` runs that only the person can place); soon
+  sign 18 prompts, nearly all status messages from other agents.
+- **Rule:** a filter that decides what counts needs a check on what it let through; a "not covered" line is a test or
+  an alarm, not a note.

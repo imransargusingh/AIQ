@@ -38,6 +38,7 @@ There is one choice, **Include my prompts**, and it is off by default. Nothing i
 | `tools` | each tool: present, connected |
 | `settings` | every current setting; project names only as a count (their keys are folder paths) |
 | `counts` | schema version, events, tasks, set-aside sessions, store size |
+| `typed_check` | prompts counted as typed in the window, how many look automated, and each group's sign, tool, prompt and session counts and last time; the opening only with "Include my prompts" (DC-164) |
 | `label_calls` | label calls grouped by tool, outcome and the tool's own message |
 | `analysis_calls` | analysis calls grouped by tool, outcome and stable code |
 | `tip_path_ends` | how many tasks ended at each tip-path step |
