@@ -1513,7 +1513,6 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
             rows.push(q(row)?);
         }
     }
-    not_typed_out(store, &mut rows)?;
     // The agent's turn ends in the same window: they keep a Task open while its agent works (DC-073).
     let mut live_stops: Vec<(String, String, String, i64, Option<String>)> = Vec::new();
     {
@@ -1527,6 +1526,7 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
             live_stops.push(q(row)?);
         }
     }
+    not_typed_out(store, pack, &live_stops, &mut rows)?;
     // Imported prompts (`aiq import`, schema v4). A store from before v4 has no import tables.
     let mut imp: Vec<ImportRow> = Vec::new();
     // Imported agent turn ends: (key, tool, session, time).
@@ -1702,8 +1702,26 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
 /// the tool wrote (rule TOOL), and every prompt of a session whose first prompt names another session AIQ has on the
 /// same tool (rule AGENT: a sub-agent's brief), and an envelope with no message from a person (rule WRAP). Measured 2026-11-12: 104 of 138 Devbox tasks were sub-agent briefs
 /// and 11 more opened with a notification or a scheduled prompt.
-fn not_typed_out(store: &Store, rows: &mut Vec<LiveRow>) -> R<()> {
-    use aiq_domain::automated::{named_sessions, person_words, written_by_tool};
+/// Rule FAST too (DC-163), for rows stored before its window was widened: a long prompt a turn-end hook sent soon after
+/// its session's turn end, on a tool whose hook names no transcript (Claude Code's own record decided its rows).
+fn not_typed_out(
+    store: &Store,
+    pack: &PackV1,
+    stops: &[(String, String, String, i64, Option<String>)],
+    rows: &mut Vec<LiveRow>,
+) -> R<()> {
+    use aiq_domain::automated::{named_sessions, person_words, sent_by_turn_end_hook, written_by_tool};
+    let mut turn_ends: std::collections::BTreeMap<(&str, &str, Option<&str>), Vec<i64>> = Default::default();
+    for (_, surface, session, ts, computer) in stops.iter().filter(|s| s.1 != "claude-code") {
+        turn_ends.entry((surface, session, computer.as_deref())).or_default().push(*ts); // in time order
+    }
+    let hook_sent = |surface: &str, session: &str, ts: i64, computer: Option<&str>, text: &str| {
+        let gap = turn_ends
+            .get(&(surface, session, computer))
+            .and_then(|e| e[..e.partition_point(|t| *t <= ts)].last().map(|t| ts - t));
+        let pasted = aiq_domain::text::features(text, &pack.reprompt).pasted;
+        sent_by_turn_end_hook(gap, text.chars().count(), pasted)
+    };
     let mut known: BTreeSet<(String, String)> = BTreeSet::new();
     {
         let mut st = q(store.raw().prepare("SELECT surface, lower(surface_session_id) FROM surface_session"))?;
@@ -1723,9 +1741,10 @@ fn not_typed_out(store: &Store, rows: &mut Vec<LiveRow>) -> R<()> {
             agent.insert((surface.clone(), session.clone()));
         }
     }
-    rows.retain(|(_, surface, session, _, _, text, _)| {
-        !text.as_deref().is_some_and(|t| written_by_tool(t) || person_words(t).is_none())
-            && !agent.contains(&(surface.clone(), session.clone()))
+    rows.retain(|(_, surface, session, ts, _, text, computer)| {
+        !text.as_deref().is_some_and(|t| {
+            written_by_tool(t) || person_words(t).is_none() || hook_sent(surface, session, *ts, computer.as_deref(), t)
+        }) && !agent.contains(&(surface.clone(), session.clone()))
     });
     // Rule WRAP: rows stored before it show and are read as the person's own words.
     for row in rows.iter_mut() {

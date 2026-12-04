@@ -895,6 +895,37 @@ fn sub_agent_briefs_and_tool_written_prompts_are_not_tasks() {
     );
 }
 
+// DC-163, Devbox 2026-12-04: a turn-end hook's 670-character reason, sent 5.3 and 6.6 s after the turn end, was stored as
+// typed before rule FAST's window covered it, and showed in the task as the person's prompt. Home reads it as the hook's;
+// a long typed prompt later, a short one right after, and a Claude Code prompt (its record decided it) still count.
+#[test]
+fn a_stored_turn_end_hook_prompt_is_not_the_persons() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    let mut s = Seed::new(&p);
+    let sid = "e9689ded-1111-4222-8333-944455556666";
+    let t0 = NOW - 10 * 3_600_000;
+    let min = 60_000;
+    let hook = "Tacit-like: this turn made assumption-bearing edits and the ledger has nothing from them. ".repeat(4);
+    let typed =
+        "Resume implementation of the next slice from the plan, and keep the backlog and the plan in step.".repeat(2);
+    s.prompt("copilot-cli", sid, t0, Some("c:\\repos\\work"), &typed);
+    s.stop("copilot-cli", sid, t0 + 10 * min);
+    s.prompt("copilot-cli", sid, t0 + 10 * min + 6_577, Some("c:\\repos\\work"), &hook);
+    s.stop("copilot-cli", sid, t0 + 12 * min);
+    s.prompt("copilot-cli", sid, t0 + 12 * min + 2_000, Some("c:\\repos\\work"), "and the tests?");
+    s.stop("copilot-cli", sid, t0 + 14 * min);
+    s.prompt("copilot-cli", sid, t0 + 14 * min + 20_000, Some("c:\\repos\\work"), &typed);
+    s.prompt("claude-code", "c1aude00-1111-4222-8333-944455556666", t0, None, "first");
+    s.stop("claude-code", "c1aude00-1111-4222-8333-944455556666", t0 + min);
+    s.prompt("claude-code", "c1aude00-1111-4222-8333-944455556666", t0 + min + 3_000, None, &hook);
+    drop(s);
+    let snap = snap(&p);
+    let mut got: Vec<(&str, u32)> = snap.tasks.iter().map(|t| (t.tool.as_str(), t.prompts)).collect();
+    got.sort();
+    assert_eq!(got, vec![("claude-code", 2), ("copilot-cli", 3)], "the hook's prompt is left out of its task");
+}
+
 #[test]
 fn an_envelope_shows_the_persons_words_and_one_without_them_is_not_a_task() {
     let d = tempfile::tempdir().unwrap();

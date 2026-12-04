@@ -2167,3 +2167,27 @@ summary: >-
   came 5 to 23 s late wait 10 s, then count.
 - **Rule:** when a tool's own record says who wrote a turn, read it there; a list of known texts is only the backstop
   for rows stored before.
+
+### DC-163 — A turn-end hook's message read as the person's, because its hook ran past a fixed time window
+- **Signature:** 2026-12-04. Imran found two prompts in a Copilot CLI task (Devbox) shown as his that his own ledger
+  tool's Stop hook sent: "Tacit: this turn made assumption-bearing edits … Record the premise each change rests on…"
+  (670 characters). The hook blocks the turn end with a reason, and Copilot sends the reason to the agent as the next
+  turn, through the prompt hook, with no `source` in its log. It arrived 5.3 and 6.6 s after the turn end; rule FAST
+  only knew a hook's text within 5 s (the same hook's earlier, shorter text came 1.6 to 3.4 s after, and was caught).
+- **Why it survives:** DC-162 read who wrote a turn from Copilot's log, but a hook-sent turn carries no mark there, so
+  the timing guess was the only check, and a hook's running time is the hook's own, not a constant.
+- **Sweep:** Copilot CLI live prompts (fixed: the log's `hook.end` record of the turn-end hook holds its output, and a
+  message holding that output word for word is the hook's, `copilot_log::stop_hook_text`). VS Code and Copilot runs
+  with no log read: rule FAST widened to 15 s. Rows stored before this, on any computer: Home applies rule FAST to
+  stored rows against stored turn ends (`not_typed_out`). Import: reads only `idle` and `steering` messages, so a
+  `queued` hook message was never imported. Claude Code: its transcript says who typed each turn (not affected).
+  Not covered: analysis already run on such a turn keeps its result until the task is analyzed again.
+- **Control (tests):** `turn_at_reads_a_turn_end_hooks_reason_as_the_hooks`,
+  `a_long_prompt_a_turn_end_hook_sends_is_left_out_with_its_stop` (6.6 s now left out, 15 s counts),
+  `a_long_prompt_just_after_a_turn_end_was_sent_by_a_hook` (domain unit), `a_stored_turn_end_hook_prompt_is_not_the_persons`.
+- **Measured (laptop store with synced Devbox rows, 2026-12-04, Copilot CLI and VS Code):** 7 prompts of 150+
+  characters came 5 to 15 s after a turn end, none typed by the person (the 2 hook texts, an autopilot nudge, a
+  scheduled prompt, a shell notification, 2 messages between agents). The log rule cannot be measured on the laptop:
+  no Copilot CLI session there has a blocking turn-end hook (one `hook.end` with `"output":{}`).
+- **Rule:** a hook's running time is not a constant; when the tool logs what a hook said, match the turn to it, and
+  keep any time window as a measured backstop only.
