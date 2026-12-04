@@ -819,6 +819,8 @@ pub struct Settings {
     /// Where tips show; each true unless the person set it "off" (core `SWITCH_SETTINGS`).
     pub copilot_tip_in_chat: bool,
     pub tip_popup: bool,
+    /// AIQ's icon next to the Windows clock (design presence); default on.
+    pub tray_icon: bool,
     pub tip_highlight: bool,
     /// Show where the open task is heading (design live-rung-trend); default on.
     pub live_trend: bool,
@@ -1024,6 +1026,7 @@ fn empty(paths: &Paths, pack: &PackV1, now: Now) -> Snapshot {
             copilot_tip_stays: TipStays::NextPrompt.as_str(),
             copilot_tip_in_chat: true,
             tip_popup: true,
+            tray_icon: true,
             tip_highlight: true,
             live_trend: true,
             judge: "off".into(),
@@ -1125,6 +1128,7 @@ fn read_in_tx(store: &Store, pack: &PackV1, now: Now, s: &mut Snapshot) -> R<()>
         let off = |k: &str| store.setting(k).ok().flatten().as_deref() == Some("off");
         s.settings.copilot_tip_in_chat = !off(aiq_core::service::SETTING_COPILOT_TIP_IN_CHAT);
         s.settings.tip_popup = !off(aiq_core::service::SETTING_TIP_POPUP);
+        s.settings.tray_icon = !off(aiq_core::service::SETTING_TRAY_ICON);
         s.settings.tip_highlight = !off(aiq_core::service::SETTING_TIP_HIGHLIGHT);
         s.settings.live_trend = !off(aiq_core::service::SETTING_LIVE_TREND);
         if let Some(m) = store.setting(aiq_core::update::SETTING_UPDATE).ok().flatten()

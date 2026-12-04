@@ -15,6 +15,7 @@ pub fn core() -> ExitCode {
     crate::judge::start_background(paths.clone());
     aiq_core::update::start_background(paths.clone());
     crate::check::start_background(paths.clone());
+    crate::tray::start_background(paths.clone());
     // A tool installed after setup is connected at the next core start (or AIQ home open), not left waiting.
     std::thread::spawn(|| crate::install::install_new(true));
     match server::run_with(&paths, Some(crate::label::requester())) {
@@ -789,6 +790,7 @@ pub fn config_set(name: &str, value: &str) -> ExitCode {
         "next-rung-tips" => ("next_rung_tips", format!("Next-step tips: {value}.")),
         "copilot-tip-in-chat" => ("copilot_tip_in_chat", format!("Copilot CLI tip in the conversation: {value}.")),
         "tip-popup" => ("tip_popup", format!("Windows pop-up for tips: {value}.")),
+        "tray-icon" => ("tray_icon", format!("AIQ icon next to the clock: {value}.")),
         "tip-highlight" => ("tip_highlight", format!("Tip highlight: {value}.")),
         "check-claude-model" => ("check_claude_model", format!("Accuracy check, Claude model: {value}.")),
         "check-copilot-model" => ("check_copilot_model", format!("Accuracy check, Copilot model: {value}.")),
@@ -801,7 +803,7 @@ pub fn config_set(name: &str, value: &str) -> ExitCode {
         "kind-label-copilot-model" => ("kind_label_copilot_model", format!("Kind label, Copilot model: {value}.")),
         _ => {
             println!(
-                "Unknown setting {name}. Settings: daily-cap, copilot-tip-stays, copilot-tip-in-chat, tip-popup, \
+                "Unknown setting {name}. Settings: daily-cap, copilot-tip-stays, copilot-tip-in-chat, tip-popup, tray-icon, \
                  tip-highlight, analysis, analysis-daily-tasks, \
                  analysis-claude-model, analysis-copilot-model, analysis-copilot-sessions, analysis-calls, analysis-copilot-second-model, next-rung-tips, check-claude-model, \
                  check-copilot-model, update, kind-label, kind-label-claude-model, kind-label-copilot-model, \

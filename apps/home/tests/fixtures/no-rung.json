@@ -1264,7 +1264,7 @@
     "daily_cap": 5,
     "copilot_tip_stays": "next-prompt",
     "copilot_tip_in_chat": true,
-    "tip_popup": true,
+    "tip_popup": true, "tray_icon": true,
     "tip_highlight": true,
     "live_trend": true,
     "judge": "off",

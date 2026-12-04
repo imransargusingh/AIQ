@@ -39,13 +39,16 @@ pub const SETTING_TIP_HIGHLIGHT: &str = "tip_highlight";
 /// `on` (default) or `off`: show where the open task is heading (design live-rung-trend): the Right now card on
 /// AIQ home and the trend in the Copilot CLI status line between tips. Imran 2026-11-03 "build C and D".
 pub const SETTING_LIVE_TREND: &str = "live_trend";
-pub const SWITCH_SETTINGS: [&str; 6] = [
+/// `on` (default) or `off`: AIQ's icon next to the Windows clock (design presence, Imran 2026-12-04).
+pub const SETTING_TRAY_ICON: &str = "tray_icon";
+pub const SWITCH_SETTINGS: [&str; 7] = [
     SETTING_COPILOT_TIP_IN_CHAT,
     SETTING_TIP_POPUP,
     SETTING_TIP_HIGHLIGHT,
     SETTING_COPILOT_MID_TURN,
     SETTING_AGENT_ACTIONS,
     SETTING_LIVE_TREND,
+    SETTING_TRAY_ICON,
 ];
 /// Surfaces whose tip shows in a terminal, where a pop-up helps when the person has looked away. VS Code
 /// shows its own notification, so it gets no pop-up.

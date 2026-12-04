@@ -66,9 +66,32 @@ missed prompt older than 24 hours (Home's check still lists it).
   greeting.
 - Status-line timing log keeps its outcome words; the presence line counts as `trend` there (no exe change).
 
-## Next: tray icon
+## Tray icon
 
-In `aiq-home.exe`, which Windows already starts at sign-in (`--start-core`), so no new file ships. Same four states
-(teal, teal with the yellow tip dot, amber with a warning mark, grey dashed for not running), a right-click menu
-(Open AIQ Home, Today's tip, Is AIQ getting your prompts?, Check for updates, Pause tips for 1 hour, Settings, Hide
-this icon) and a one-time "Keep AIQ next to the clock?" ask in setup. Separate PR.
+**Where it runs: the core, not AIQ home** (changed from the mockup's note after reading `upgrade.ps1`). The core is
+already the one AIQ process that runs all day, and the update script already stops it before the swap and starts
+it after. A tray in `aiq-home.exe` would have held that exe open all day, and `upgrade.ps1` counts any running
+`aiq-home.exe` as "AIQ home is open", so AIQ would never have been idle for an automatic update. No new file ships:
+the Win32 code is the `aiq-tray` crate, linked into `aiq.exe`.
+
+**States** (shape as well as colour): teal square with white rungs (connected), plus a yellow dot (tip waiting,
+unopened, last 24 h), amber with one big "!" in place of the rungs (fresh prompt gap), grey (paused). A gap
+outranks paused, paused outranks a tip. The mockup's grey dashed "not running" state is gone: a core that is not
+running has no icon. The icon is drawn in code at the small-icon size Windows asks for, so it is crisp at any scale.
+
+**Tooltip** (Windows keeps 127 characters): `AIQ` / `Connected: Claude Code, Copilot` / `Last prompt 2 min ago`, or the
+gap, paused or tip line with the one thing to do.
+
+**Menu**: state lines (greyed), then Open AIQ Home (default; also a left click), Is AIQ getting your prompts? (runs
+the check and answers in a Windows notification; "Run the check now" leads when amber), See today's tip (when one
+waits), Check for updates / Update 0.1.82 ready (both open Home, which checks on open and holds Install now), Pause
+tips / Turn tips back on, Hide this icon (AIQ keeps running). Setting `tray_icon` (Settings > Tips, `aiq config set
+tray-icon on|off`) brings it back.
+
+**Facts**: read every 30 s, and at once after a menu choice, from the store (read-only), `update.json`,
+`prompt-check.json`, the pause flag and the tools' settings files. No process starts except AIQ home on a click.
+
+**Not done**: Windows 11 puts a new icon behind the ^ arrow. Turning it on for the person needs an undocumented
+registry value (`NotifyIconSettings\...\IsPromoted`), so it is left to a laptop test first; README says where to find it.
+
+**Measurement**: `core.tray_start`, and `core.tray_action` with the action, outcome and time, in the core log.

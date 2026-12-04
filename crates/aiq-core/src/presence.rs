@@ -121,7 +121,7 @@ fn at_words(ms: i64, now: Now) -> String {
 }
 
 /// "just now", "4 min ago", "at 10:42", "on Thu 3 Dec".
-fn ago_words(ms: i64, now: Now) -> String {
+pub fn ago_words(ms: i64, now: Now) -> String {
     let m = (now.utc_ms - ms) / 60_000;
     match m {
         ..1 => "just now".into(),
@@ -133,17 +133,24 @@ fn ago_words(ms: i64, now: Now) -> String {
     }
 }
 
-/// The missing-prompts line for `family`, when the check found a fresh gap there.
-pub fn gap_line(family: &str, gaps: &Gaps, now: Now, place: Place) -> Option<(String, Tone)> {
+/// "some prompts from Copilot didn't arrive, latest 10:42" for `family`, when the check found a fresh gap there.
+pub fn gap_words(family: &str, gaps: &Gaps, now: Now) -> Option<String> {
     let g = gaps.missing.get(family).filter(|g| g.prompts > 0 && now.utc_ms - g.last_ms < GAP_FRESH_MS)?;
     let what = if g.prompts == 1 { "a prompt" } else { "some prompts" };
-    let text = format!(
-        "AIQ: {what} from {} didn't arrive, latest {} · check: {} · more: {}",
-        tool_name(family),
-        at_words(g.last_ms, now),
-        place.cmd("check"),
-        place.cmd("show")
-    );
+    Some(format!("{what} from {} didn't arrive, latest {}", tool_name(family), at_words(g.last_ms, now)))
+}
+
+/// The newest fresh gap on any tool, for the tray icon.
+pub fn any_gap_words(gaps: &Gaps, now: Now) -> Option<String> {
+    let newest =
+        gaps.missing.iter().filter(|(f, _)| gap_words(f, gaps, now).is_some()).max_by_key(|(_, g)| g.last_ms)?;
+    gap_words(newest.0, gaps, now)
+}
+
+/// The missing-prompts line for `family`, when the check found a fresh gap there.
+pub fn gap_line(family: &str, gaps: &Gaps, now: Now, place: Place) -> Option<(String, Tone)> {
+    let words = gap_words(family, gaps, now)?;
+    let text = format!("AIQ: {words} · check: {} · more: {}", place.cmd("check"), place.cmd("show"));
     Some((text, Tone::Attention))
 }
 
@@ -260,6 +267,14 @@ mod tests {
         assert_eq!(line(&facts(&other), Place::CopilotStatusLine).1, Tone::State);
         let old = gaps("copilot-cli", 3, NOON - GAP_FRESH_MS - 1);
         assert_eq!(line(&facts(&old), Place::CopilotStatusLine).1, Tone::State);
+    }
+
+    #[test]
+    fn the_tray_takes_the_newest_fresh_gap_on_any_tool() {
+        let mut g = gaps("copilot-cli", 2, NOON - 3 * 3_600_000);
+        g.missing.insert("claude-code".into(), Gap { prompts: 1, last_ms: NOON - 60_000 });
+        assert_eq!(any_gap_words(&g, now()).as_deref(), Some("a prompt from Claude Code didn't arrive, latest 03:59"));
+        assert_eq!(any_gap_words(&Gaps::default(), now()), None);
     }
 
     #[test]
