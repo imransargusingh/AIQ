@@ -4,7 +4,7 @@
 //! PowerShell seconds after copying it. Microsoft Defender's ransomware ASR rule (C1DB55AB) refuses exactly that
 //! start (a script host starting a brand-new unsigned exe) and shows the person "Risky action blocked"
 //! (alpha user, 2026-12-04 18:16:16Z: "the new aiq.exe did not answer 'version'"). With the version in the file,
-//! the scripts read `(Get-Item aiq.exe).VersionInfo.ProductVersion` and start nothing (DC-165).
+//! the scripts read `(Get-Item aiq.exe).VersionInfo.ProductVersion` and start nothing (DC-169).
 //! Other targets: nothing to do.
 use std::env;
 use std::fs;

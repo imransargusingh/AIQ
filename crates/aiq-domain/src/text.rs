@@ -130,6 +130,12 @@ pub fn own_words(prompt: &str) -> std::borrow::Cow<'_, str> {
     if let Some(words) = mode_request(t) {
         return words.into();
     }
+    // A slash command as Claude Code's transcript keeps it reads as the person typed it (DC-165).
+    if t.starts_with("<command-name>/")
+        && let Some((name, args)) = slash_command(t)
+    {
+        return if args.is_empty() { format!("/{name}") } else { format!("/{name} {args}") }.into();
+    }
     if !t.starts_with("<wake") {
         return prompt.into();
     }
@@ -159,17 +165,87 @@ pub fn own_words(prompt: &str) -> std::borrow::Cow<'_, str> {
 /// this is for prompts stored before that, or synced from a computer running an older AIQ. Measured in the laptop
 /// store 2026-12-04: 40 `/fleet` prompts ("You are now in fleet mode… User request: …") and 5 plan-mode prompts
 /// ("[[PLAN]] I want to create an implementation plan… My request: …"); Copilot's log held the person's words alone.
-pub const MODE_WRAPPERS: [(&str, &str); 2] = [
-    ("You are now in fleet mode.", "\nUser request:"),
-    ("[[PLAN]] I want to create an implementation plan.", "\nMy request:"),
+pub const MODE_WRAPPERS: [(&str, &str, Mode); 2] = [
+    ("You are now in fleet mode.", "\nUser request:", Mode::Fleet),
+    ("[[PLAN]] I want to create an implementation plan.", "\nMy request:", Mode::Plan),
 ];
+
+/// A Copilot CLI mode the person put the agent in for one turn. Unwrapping a mode's text (`own_words`) keeps the
+/// person's words and loses the mode, so the mode is kept beside the words for the analysis (DC-165; Imran 2026-12-04:
+/// "does AIQ account for … Plan mode and then subsequently executes that plan? … /fleet?").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// The agent was asked to write a plan for the person to review before any work (Copilot's Shift+Tab plan mode).
+    Plan,
+    /// The person told the agent to split the work across sub-agents working in parallel (`/fleet`).
+    Fleet,
+    /// The person set a finish condition and the agent kept working until a separate check judged it met (Claude Code's
+    /// `/goal <condition>`).
+    Goal,
+}
+
+impl Mode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mode::Plan => "plan",
+            Mode::Fleet => "fleet",
+            Mode::Goal => "goal",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "plan" => Some(Mode::Plan),
+            "fleet" => Some(Mode::Fleet),
+            "goal" => Some(Mode::Goal),
+            _ => None,
+        }
+    }
+}
+
+/// The mode a prompt's own text shows: a mode's wrapper (`MODE_WRAPPERS`, the text Copilot's hook sends), a typed
+/// `/fleet`, or Claude Code's `/goal <condition>` (as the prompt hook sends it, or as the transcript keeps it,
+/// `slash_command`). None for any other prompt, including Copilot's plan mode as its log keeps it (the person's words
+/// alone; `copilot_log::mode` reads that log's own field instead), and for `/goal` with no condition or one that ends a
+/// goal (`/goal clear`, `stop`, `off`, `reset`, `none`, `cancel`, code.claude.com/docs/en/goal).
+pub fn mode_of(prompt: &str) -> Option<Mode> {
+    let t = prompt.trim_start();
+    if let Some((_, _, m)) = MODE_WRAPPERS.iter().find(|(open, _, _)| t.starts_with(open)) {
+        return Some(*m);
+    }
+    let (name, args) = slash_command(t)?;
+    let ends = ["clear", "stop", "off", "reset", "none", "cancel"];
+    match name.to_ascii_lowercase().as_str() {
+        "fleet" => Some(Mode::Fleet),
+        "goal" if !args.is_empty() && !ends.iter().any(|e| args.eq_ignore_ascii_case(e)) => Some(Mode::Goal),
+        _ => None,
+    }
+}
+
+/// A slash command's name and its arguments (trimmed), as typed (`/goal the build passes`) or as Claude Code's
+/// transcript keeps one (`<command-name>/goal</command-name> <command-message>goal</command-message>
+/// <command-args>the build passes</command-args>`, measured in a cloud session 2026-12-04; its prompt hook got the
+/// typed form). None for any other prompt.
+pub fn slash_command(prompt: &str) -> Option<(&str, &str)> {
+    let t = prompt.trim();
+    if let Some(rest) = t.strip_prefix("<command-name>/") {
+        let (name, rest) = rest.split_once("</command-name>")?;
+        let args = rest.split_once("<command-args>").and_then(|(_, a)| a.split_once("</command-args>")).map(|(a, _)| a);
+        return Some((name.trim(), args.unwrap_or("").trim()));
+    }
+    let rest = t.strip_prefix('/')?;
+    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+    let name = &rest[..end];
+    (!name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == ':'))
+        .then(|| (name, rest[end..].trim()))
+}
 
 /// The person's request inside a Copilot mode's wrapper (`MODE_WRAPPERS`), trimmed; None for any other prompt, or a
 /// wrapper with no request line (left whole).
 /// assume: Copilot puts the request last, after that line. Confirm: a new `/fleet` task's prompt reads as typed. If
 /// false: the prompt shows from that line on, still the person's words but with whatever Copilot added after it.
 fn mode_request(t: &str) -> Option<&str> {
-    let (_, line) = MODE_WRAPPERS.iter().find(|(open, _)| t.starts_with(open))?;
+    let (_, line, _) = MODE_WRAPPERS.iter().find(|(open, _, _)| t.starts_with(open))?;
     let at = t.find(line)?;
     Some(t[at + line.len()..].trim()).filter(|w| !w.is_empty())
 }
@@ -246,6 +322,38 @@ mod tests {
         assert_eq!(own_words(no_request), no_request, "no request line: left whole");
         let quoted = "why does it say \"You are now in fleet mode.\nUser request: x\"?";
         assert_eq!(own_words(quoted), quoted, "only a prompt that opens with the wrapper");
+    }
+
+    #[test]
+    fn mode_of_reads_a_wrapper_or_a_typed_fleet_command() {
+        let fleet = "You are now in fleet mode. Dispatch sub-agents.\n\nUser request: Resume the build.";
+        let plan = "[[PLAN]] I want to create an implementation plan. Please:\n\nMy request: plan it";
+        assert_eq!(mode_of(fleet), Some(Mode::Fleet));
+        assert_eq!(mode_of(plan), Some(Mode::Plan));
+        assert_eq!(mode_of("/fleet resume the build"), Some(Mode::Fleet));
+        assert_eq!(mode_of("  /Fleet"), Some(Mode::Fleet));
+        assert_eq!(mode_of("/fleetwood mac lyrics"), None, "another word");
+        assert_eq!(mode_of("why does /fleet hang?"), None, "only a prompt that opens with it");
+        assert_eq!(mode_of("plan the rewrite"), None, "the word plan is not plan mode");
+        for m in [Mode::Plan, Mode::Fleet] {
+            assert_eq!(Mode::parse(m.as_str()), Some(m));
+        }
+        assert_eq!(Mode::parse("autopilot"), None);
+    }
+
+    #[test]
+    fn goal_is_a_mode_only_with_a_condition_typed_or_as_the_transcript_keeps_it() {
+        assert_eq!(mode_of("/goal all tests in tests/api pass"), Some(Mode::Goal));
+        let kept = "<command-name>/goal</command-name>\n            <command-message>goal</command-message>\n            \
+                    <command-args>all tests in tests/api pass</command-args>";
+        assert_eq!(mode_of(kept), Some(Mode::Goal));
+        assert_eq!(own_words(kept), "/goal all tests in tests/api pass");
+        for not in ["/goal", "/goal clear", "/goal STOP", "/goals are good", "set a /goal"] {
+            assert_eq!(mode_of(not), None, "{not}");
+        }
+        assert_eq!(own_words("<command-name>/login</command-name>"), "/login");
+        assert_eq!(slash_command("/fleet  ship it "), Some(("fleet", "ship it")));
+        assert_eq!(slash_command("/usr/bin/env is missing"), None, "a path is not a command");
     }
 
     #[test]

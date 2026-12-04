@@ -28,7 +28,7 @@ chrono.workspace = true
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console", "Win32_System_Threading"] }
 
 # Windows version details in aiq.exe (product, version, company), so install.ps1 and upgrade.ps1 read the version
-# from the file instead of starting a just-installed exe from PowerShell (DC-165). Same crate and major version as
+# from the file instead of starting a just-installed exe from PowerShell (DC-169). Same crate and major version as
 # AIQ home's build already uses (apps/home/src-tauri/Cargo.lock).
 [build-dependencies]
 embed-resource = "3.0.12"

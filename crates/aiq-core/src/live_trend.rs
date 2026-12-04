@@ -140,6 +140,7 @@ fn turns_of(evs: &[SessionEvent]) -> (Vec<Turn>, Vec<Option<String>>, bool) {
                     at_ms: e.ts_utc_ms,
                     prompt: e.text.clone().unwrap_or_default(),
                     actions: Some(ActionSummary::default()),
+                    mode: None,
                 },
                 None,
                 false,

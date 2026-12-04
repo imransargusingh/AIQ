@@ -140,7 +140,7 @@ jobs:
           foreach ($f in 'aiq.exe', 'aiq-home.exe', 'aiq.vsix') { if (-not (Test-Path (Join-Path $bin $f))) { Write-Error "missing $f"; exit 1 } }
           if (-not ([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' -contains $bin)) { Write-Error 'user PATH not set'; exit 1 }
           if (-not (Select-String -Quiet -Path (Join-Path $env:USERPROFILE '.aiq\upgrade-log.txt') -Pattern 'Z Installed AIQ ')) { Write-Error 'install wrote no upgrade-log line'; exit 1 }
-          # DC-165: the version comes from aiq.exe's own version details (crates/aiq/build.rs), so install.ps1 and upgrade.ps1 start no exe to learn it.
+          # DC-169: the version comes from aiq.exe's own version details (crates/aiq/build.rs), so install.ps1 and upgrade.ps1 start no exe to learn it.
           $pv = (Get-Item (Join-Path $bin 'aiq.exe')).VersionInfo.ProductVersion
           if ($pv -ne $v) { Write-Error "aiq.exe version details say '$pv', want $v"; exit 1 }
           if (-not (Select-String -Quiet -SimpleMatch -Path (Join-Path $env:USERPROFILE '.aiq\upgrade-log.txt') -Pattern "Installed AIQ $v (install.ps1).")) { Write-Error "install did not record $v from the version details"; exit 1 }
