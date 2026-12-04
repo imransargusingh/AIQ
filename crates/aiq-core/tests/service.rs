@@ -1977,7 +1977,7 @@ fn a_project_message_handed_to_a_second_session_counts_once() {
 
 /// Rule FAST (laptop 2026-11-12): a VS Code Stop hook sent a 394-character prompt 1.3 to 4.6 s after each turn ended,
 /// and it counted as the person's. Such a prompt and its turn's Stop are left out; a typed, a short or a pasted prompt
-/// right after a Stop still counts, and so does a long one after 5 s.
+/// right after a Stop still counts, and so does a long one after 15 s (a slower hook's at 6.6 s does not).
 #[test]
 fn a_long_prompt_a_turn_end_hook_sends_is_left_out_with_its_stop() {
     let mut h = H::new();
@@ -2008,7 +2008,10 @@ fn a_long_prompt_a_turn_end_hook_sends_is_left_out_with_its_stop() {
     let pasted = format!("here is the output:\n{}\n{}\n{}", "x".repeat(60), "y".repeat(60), "z".repeat(60));
     at(&mut h, 2_000, p(&pasted)); // pasted the moment the turn ended: the person's
     at(&mut h, MIN, stop());
-    at(&mut h, 5_000, p(&hook)); // 5 s after: may be typed, counts
+    at(&mut h, 6_577, p(&hook)); // a slower hook, 6.6 s after (Devbox 2026-12-04): left out
+    at(&mut h, MIN, stop());
+    assert_eq!((h.prompts(), h.stops()), (3, 3));
+    at(&mut h, 15_000, p(&hook)); // 15 s after: may be typed, counts
     assert_eq!((h.prompts(), h.stops()), (4, 3));
 }
 

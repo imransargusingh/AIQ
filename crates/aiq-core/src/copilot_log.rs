@@ -84,8 +84,17 @@ pub fn turn_at(
     }
     let text = String::from_utf8_lossy(&buf);
     let mut best: Option<(i64, Value)> = None;
-    for l in text.lines().skip(usize::from(start > 0)).filter(|l| l.contains("\"user.message\"")) {
+    let mut hook_said: Vec<(i64, String)> = vec![];
+    for l in text.lines().skip(usize::from(start > 0)) {
+        let is_hook_end = l.contains("\"hook.end\"");
+        if !is_hook_end && !l.contains("\"user.message\"") {
+            continue;
+        }
         let Ok(v) = serde_json::from_str::<Value>(l) else { continue };
+        if is_hook_end {
+            hook_said.extend(stop_hook_text(&v));
+            continue;
+        }
         let d = &v["data"];
         let turn_message = v.get("type").and_then(Value::as_str) == Some("user.message")
             && v.get("agentId").is_none_or(Value::is_null)
@@ -101,10 +110,42 @@ pub fn turn_at(
     match best {
         None => unknown,
         Some((ts, v)) => match typed_message(&v) {
-            Some(t) => (Turn::Own, Some(ts), Some(t.text)),
-            None => (Turn::Other, Some(ts), None),
+            Some(t) if !hook_said.iter().any(|(h, s)| *h <= ts && t.text.contains(s.as_str())) => {
+                (Turn::Own, Some(ts), Some(t.text))
+            }
+            _ => (Turn::Other, Some(ts), None),
         },
     }
+}
+
+/// The shortest text a turn-end hook's output must hold to be matched to the next message (shorter strings, such as
+/// a `"block"` decision, could be inside any prompt).
+pub const HOOK_TEXT_MIN_CHARS: usize = 20;
+
+/// What a turn-end hook (`agentStop`, `subagentStop`) told Copilot to send, from its `hook.end` record: every string in
+/// its `output` of at least `HOOK_TEXT_MIN_CHARS`, with the record's time. A hook that blocks the stop gives a reason,
+/// and Copilot sends that reason to the agent as the next turn, through the prompt hook, as a main-line message with no
+/// `source` (Devbox 2026-12-04: "Tacit: this turn made assumption-bearing edits…", 670 characters, 5.3 and 6.6 s after
+/// the turn end, stored as typed). Copilot logs the hook's output on `hook.end` (laptop 2026-12-01: `"output":{}` from a
+/// hook that printed an empty object). Any string is taken, not one field, because the field name was not observed.
+/// assume: a message holding a turn-end hook's own output word for word, just after it, was sent by the hook, and Copilot
+/// logs a blocking hook's output there. Confirm: a blocking Stop hook's reason is not listed in Home's Your data. If false:
+/// rule FAST (`automated::sent_by_turn_end_hook`) is the backstop.
+fn stop_hook_text(v: &Value) -> Vec<(i64, String)> {
+    let d = &v["data"];
+    let stop = d["hookType"].as_str().is_some_and(|h| h.to_ascii_lowercase().ends_with("stop"));
+    let Some(ts) = ts_ms(&v["timestamp"]).filter(|_| stop) else { return vec![] };
+    let mut out = vec![];
+    let mut todo = vec![&d["output"]];
+    while let Some(x) = todo.pop() {
+        match x {
+            Value::String(s) if s.trim().chars().count() >= HOOK_TEXT_MIN_CHARS => out.push((ts, s.trim().to_owned())),
+            Value::Array(a) => todo.extend(a),
+            Value::Object(o) => todo.extend(o.values()),
+            _ => {}
+        }
+    }
+    out
 }
 
 pub fn ts_ms(v: &Value) -> Option<i64> {
@@ -199,6 +240,41 @@ mod tests {
         assert_eq!(turn_at(&p, hook, &[hook + 13], 1 << 20).0, Turn::Unknown);
         assert_eq!(turn_at(&p, hook + 8_990, &[], 1 << 20), (Turn::Other, Some(hook + 9_000), None));
         assert_eq!(turn_at(&d.path().join("none.jsonl"), hook, &[], 1 << 20).0, Turn::Unknown);
+    }
+
+    /// The Devbox 2026-12-04 shape: a turn-end hook blocks the stop with a reason, and Copilot sends it as the next turn
+    /// with no `source`, about 6 s after the turn ended. The message is the hook's; a typed message after it is not.
+    #[test]
+    fn turn_at_reads_a_turn_end_hooks_reason_as_the_hooks() {
+        use crate::projects::Turn;
+        let d = tempfile::TempDir::new().unwrap();
+        let p = d.path().join("events.jsonl");
+        let hook = 1_796_152_150_019;
+        let at = |ms: i64| crate::sysclock::format_rfc3339_ms(ms);
+        let reason = "Tacit-like: this turn made edits and the ledger has nothing from them. Record the premise.";
+        let lines = [
+            json!({"type":"hook.start","timestamp":at(hook - 6_000),"data":{"hookType":"agentStop","input":{}}}),
+            json!({"type":"hook.end","timestamp":at(hook - 20),"data":{"hookType":"agentStop","success":true,
+                "output":{"decision":"block","reason":reason}}}),
+            json!({"type":"user.message","timestamp":at(hook + 12),"data":{"content":reason,"delivery":"queued"}}),
+            json!({"type":"hook.end","timestamp":at(hook + 40_000),"data":{"hookType":"agentStop","success":true,"output":{}}}),
+            json!({"type":"user.message","timestamp":at(hook + 60_012),"data":{"content":"now record the premise",
+                "delivery":"idle"}}),
+            // Text the person repeats from an earlier hook, typed before that hook ran: still the person's.
+            json!({"type":"user.message","timestamp":at(hook + 90_012),"data":{"content":"why does it say: Record the premise each change rests on?",
+                "delivery":"idle"}}),
+            json!({"type":"hook.end","timestamp":at(hook + 95_000),"data":{"hookType":"agentStop","success":true,
+                "output":{"decision":"block","reason":"Record the premise each change rests on"}}}),
+        ];
+        std::fs::write(&p, lines.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+        assert_eq!(turn_at(&p, hook, &[], 1 << 20), (Turn::Other, Some(hook + 12), None));
+        assert_eq!(turn_at(&p, hook + 60_000, &[], 1 << 20).0, Turn::Own, "a typed turn after a quiet hook");
+        assert_eq!(turn_at(&p, hook + 90_000, &[], 1 << 20).0, Turn::Own, "the hook's words came after it");
+        // A short output string (the decision itself) is never matched into a prompt.
+        let short = json!({"type":"hook.end","timestamp":at(hook),"data":{"hookType":"agentStop","output":{"decision":"block"}}});
+        assert!(stop_hook_text(&short).is_empty());
+        let other = json!({"type":"hook.end","timestamp":at(hook),"data":{"hookType":"postToolUse","output":{"reason":reason}}});
+        assert!(stop_hook_text(&other).is_empty(), "only a turn-end hook's output sends a turn");
     }
 
     #[test]

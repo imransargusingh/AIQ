@@ -117,11 +117,17 @@ pub fn is_aiq_check_folder(cwd: &str) -> bool {
 /// stops, 1.3 to 4.6 s after the Stop, 394 characters each; 2 more hook texts; 2 relayed messages), and none was
 /// typed. A pasted prompt (`text::Features::pasted`) is never matched: a person may paste an error the moment a
 /// turn ends. The Stop carries no sign of a hook (`stop_hook_active` was false on all 159 VS Code Stops).
-/// assume: nobody types 150 characters within 5 seconds of a turn ending, and a message queued while the agent
+/// Widened from 5 s to 15 s (DC-163): a slower turn-end hook ("Tacit: this turn made assumption-bearing edits…",
+/// 670 characters) sent its text 5.3 and 6.6 s after the turn end on the Devbox (2026-12-04), and both counted as
+/// typed. Measured over the laptop store with synced rows (2026-12-04, Copilot CLI and VS Code): 7 prompts of 150+
+/// characters came 5 to 15 s after a turn end, none typed (the 2 hook texts, an autopilot nudge, a scheduled prompt,
+/// a shell notification, 2 messages between agents). Copilot's own log is read first (`copilot_log::turn_at`); this is
+/// the backstop where no log is read (VS Code, an older Copilot, a log written late).
+/// assume: nobody types 150 characters within 15 seconds of a turn ending, and a message queued while the agent
 /// works reaches the hook when it is typed, not when the turn ends. Unmeasured: VS Code and Copilot CLI can queue
 /// a message. If false: that turn is left out as "not typed" (Home's left-out line shows the count), and
 /// `aiq include <folder>` brings its folder back.
-pub const FAST_AFTER_STOP_MS: i64 = 5_000;
+pub const FAST_AFTER_STOP_MS: i64 = 15_000;
 pub const FAST_MIN_CHARS: usize = 150;
 
 /// Rule FAST for one prompt: `gap_ms` since the session's last turn end (None when there was none).
@@ -361,7 +367,8 @@ mod tests {
         // The measured hook: 394 characters, 1.3 to 4.6 s after the Stop.
         assert!(sent_by_turn_end_hook(Some(1_346), 394, false));
         assert!(sent_by_turn_end_hook(Some(4_572), 394, false));
-        assert!(!sent_by_turn_end_hook(Some(5_000), 394, false), "5 s or more: a person may have typed it");
+        assert!(sent_by_turn_end_hook(Some(6_577), 670, false), "a slower hook (Devbox 2026-12-04)");
+        assert!(!sent_by_turn_end_hook(Some(15_000), 394, false), "15 s or more: a person may have typed it");
         assert!(!sent_by_turn_end_hook(Some(1_000), 149, false), "short: a person may type it that fast");
         assert!(!sent_by_turn_end_hook(Some(1_000), 1_285, true), "pasted: a person may paste the moment a turn ends");
         assert!(!sent_by_turn_end_hook(None, 394, false), "no turn end yet: a first prompt");
