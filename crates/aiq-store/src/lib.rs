@@ -122,6 +122,9 @@ pub struct ImportedEvent {
     pub ts_utc_ms: Option<i64>,
     pub text: Option<String>,
     pub actions: Option<String>,
+    /// The mode the person put the agent in for this prompt, read from the source file (`aiq_domain::text::Mode`). Not
+    /// stored: the analysis reads it from the tool's file again, as it reads a live session's actions (DC-165).
+    pub mode: Option<aiq_domain::text::Mode>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]

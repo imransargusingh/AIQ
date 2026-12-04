@@ -72,6 +72,7 @@ pub fn turns(steps: &[Value]) -> Vec<Turn> {
                 at_ms: i as i64,
                 prompt: s["text"].as_str().or(s["command"].as_str()).unwrap_or("").to_owned(),
                 actions: Some(ActionSummary::default()),
+                mode: s["mode"].as_str().and_then(aiq_domain::text::Mode::parse),
             }),
             Some("tool") => {
                 if let Some(t) = out.last_mut() {
