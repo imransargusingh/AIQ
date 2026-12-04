@@ -137,6 +137,9 @@ pub struct Service<C: Clock> {
     rc_force_own: std::collections::HashSet<String>,
     /// Per session, the times of the transcript records its recent prompts were matched to (`projects::turn_at`).
     rc_matched: std::collections::HashMap<(String, String), Vec<i64>>,
+    /// Copilot prompts whose log keeps the person's words apart from the text the hook sent (a mode's wrapper), by
+    /// event id: stored instead of the hook's text (`copilot_log::turn_at`). Bounded.
+    copilot_words: std::collections::HashMap<String, String>,
     /// When `recheck_held` last re-read sessions whose head is unwritten (core clock).
     head_rechecked_ms: i64,
     /// Project messages already counted as a person's turn, by hash, oldest first (`DELIVERED_KEY`); None until read.
@@ -458,6 +461,7 @@ impl<C: Clock> Service<C> {
             aside_noted: Default::default(),
             rc_force_own: Default::default(),
             rc_matched: Default::default(),
+            copilot_words: Default::default(),
             head_rechecked_ms: 0,
             stale_rechecked_ms: 0,
             rc_delivered: None,
@@ -588,6 +592,15 @@ impl<C: Clock> Service<C> {
         }
     }
 
+    /// A live Copilot session's log, when it is there to say who wrote each turn (`copilot_log::turn_at`). None for
+    /// another surface, an unknown Copilot home, or a session with no log (a sub-agent's: measured 2026-11-12, 95 of 95).
+    fn copilot_turn_log(&self, ev: &EventV1) -> Option<std::path::PathBuf> {
+        if ev.transcript.is_some() || !matches!(ev.surface.as_str(), COPILOT_CLI | "vscode") {
+            return None;
+        }
+        crate::copilot_log::session_log(self.copilot_home.as_deref()?, &ev.surface_session_id).filter(|p| p.is_file())
+    }
+
     /// The work after a stop's reply is sent: Copilot messages typed while the agent worked, and what the agent
     /// did in the turn.
     pub fn after_stop(&mut self, ev: &EventV1, trace_id: Option<&str>) {
@@ -673,7 +686,10 @@ impl<C: Clock> Service<C> {
         let ts = parse_rfc3339_ms(&ev.ts).unwrap_or(now);
         // Security review S2: the hook already removed secrets; this pass covers spool lines written by an
         // older hook and any other client. Markers from either pass are counted, so status shows both.
+        // Copilot's log keeps what the person typed apart from a mode's wrapper the hook sent (`copilot_log::turn_at`).
+        let logged = self.copilot_words.remove(&ev.event_id);
         let clean = match &ev.body {
+            EventBody::Prompt(_) if logged.is_some() => logged.as_deref().map(|w| aiq_domain::secrets::redact(w).0),
             // Rule WRAP: an envelope a person's message arrived in is stored as the person's own words.
             EventBody::Prompt(p) => {
                 p.text.as_deref().map(|t| aiq_domain::secrets::redact(&person_words(t).unwrap_or_default()).0)
@@ -688,7 +704,8 @@ impl<C: Clock> Service<C> {
                 }
                 let f = clean.as_deref().map(|t| features(t, &self.pack.reprompt));
                 // An unwrapped envelope counts the person's words, not the envelope's.
-                let unwrapped = p.text.as_deref().is_some_and(|t| person_words(t).is_some_and(|w| w.len() != t.len()));
+                let unwrapped = logged.is_some()
+                    || p.text.as_deref().is_some_and(|t| person_words(t).is_some_and(|w| w.len() != t.len()));
                 let chars = if unwrapped { clean.as_deref().map_or(0, |t| t.chars().count() as u64) } else { p.chars };
                 let meta = serde_json::json!({
                     "hook_event": "UserPromptSubmit",
@@ -865,7 +882,15 @@ impl<C: Clock> Service<C> {
             let text = cap(&clean, aiq_contracts::event::MAX_PROMPT_BYTES);
             let ts = t.ts_ms.or_else(|| parse_rfc3339_ms(&ev.ts)).unwrap_or_else(|| self.clock.now().utc_ms);
             let near = self.store.prompt_text_near(&ev.surface, &ev.surface_session_id, &text, ts, HOOK_COPY_WINDOW_MS);
-            if near.unwrap_or(false) {
+            // The hook's copy may still wait for its log message (`typed_gate`); it is decided at this turn's Stop.
+            let key = (ev.surface.clone(), ev.surface_session_id.clone());
+            let held = self.rc_held.get(&key).is_some_and(|hs| {
+                hs.iter().any(|h| {
+                    let same = matches!(&h.body, EventBody::Prompt(hp) if hp.text.as_deref() == Some(text.as_str()));
+                    same && parse_rfc3339_ms(&h.ts).is_some_and(|hts| (hts - ts).abs() <= HOOK_COPY_WINDOW_MS)
+                })
+            });
+            if near.unwrap_or(false) || held {
                 continue; // the hook sent this one too
             }
             let mut p = ev.clone();
@@ -877,10 +902,13 @@ impl<C: Clock> Service<C> {
                 text: Some(text.clone()),
                 prompt_id: None,
             });
+            // Read from the log as typed (`copilot_log::typed_message`): the person's, not matched to the log again.
+            self.rc_force_own.insert(p.event_id.clone());
             if let Err(e) = self.ingest_inner(&p, trace_id) {
                 self.fail(e);
                 continue;
             }
+            self.rc_force_own.remove(&p.event_id);
             // Not stored when the session or folder is set aside (that drop logs its own line).
             if self.store.has_event(&p.event_id).unwrap_or(false) {
                 stored += 1;
@@ -1617,12 +1645,33 @@ impl<C: Clock> Service<C> {
         if self.rc_force_own.remove(&ev.event_id) {
             return Turn::Own; // decided already: a missing record counts for a person outside Projects sessions
         }
-        let Some(t) = ev.transcript.as_deref() else { return Turn::Other };
+        let copilot_log = if ev.transcript.is_none() { self.copilot_turn_log(ev) } else { None };
+        let path = match (ev.transcript.as_deref(), &copilot_log) {
+            (Some(t), _) => std::path::PathBuf::from(t),
+            (None, Some(p)) => p.clone(),
+            (None, None) => return Turn::Other,
+        };
         let at = parse_rfc3339_ms(&ev.ts).unwrap_or_else(|| self.clock.now().utc_ms);
         let started = std::time::Instant::now();
         let key = (ev.surface.clone(), ev.surface_session_id.clone());
         let taken = self.rc_matched.get(&key).map(Vec::as_slice).unwrap_or_default();
-        let (mut turn, matched, delivered) = turn_at(std::path::Path::new(t), at, taken, TAIL_BYTES);
+        let (mut turn, matched, delivered) = if copilot_log.is_some() {
+            let (turn, matched, words) = crate::copilot_log::turn_at(&path, at, taken, TAIL_BYTES);
+            // The person's words, when the hook sent them inside the tool's wrapper.
+            let hook_text = match &ev.body {
+                EventBody::Prompt(p) => p.text.as_deref().map(str::trim),
+                EventBody::Stop(_) => None,
+            };
+            if let Some(w) = words.filter(|w| Some(w.trim()) != hook_text) {
+                if self.copilot_words.len() >= 1024 {
+                    self.copilot_words.clear();
+                }
+                self.copilot_words.insert(ev.event_id.clone(), w);
+            }
+            (turn, matched, None)
+        } else {
+            turn_at(&path, at, taken, TAIL_BYTES)
+        };
         if let Some(m) = matched {
             if self.rc_matched.len() >= 4096 {
                 self.rc_matched.clear();
@@ -1760,7 +1809,16 @@ impl<C: Clock> Service<C> {
         // relayed brief, another session's message, a scheduled run or a turn the desktop app started does not
         // (829 transcripts on the laptop, 2026-11-09: 1 `scheduled`, 14 desktop `sdk` turns in sessions with no
         // Projects marker were counted). A session whose head is still unwritten waits below (`rc_unsettled`).
-        if (marker || (ev.transcript.is_some() && !self.rc_unsettled(ev)))
+        // Copilot's log says the same per turn (`copilot_log::turn_at`): a turn the tool wrote itself, such as autopilot's
+        // "You have not yet marked the task as complete" nudge, reached AIQ as a typed prompt through the hook (laptop
+        // store 2026-12-04: 21). A turn end goes the same way while the session has a prompt waiting for its message, or ends a turn the tool wrote.
+        let copilot = self.copilot_turn_log(ev).is_some() && {
+            let key = (ev.surface.clone(), ev.surface_session_id.clone());
+            matches!(ev.body, EventBody::Prompt(_))
+                || self.rc_held.contains_key(&key)
+                || self.rc_own.get(&key) == Some(&false)
+        };
+        if (marker || copilot || (ev.transcript.is_some() && !self.rc_unsettled(ev)))
             && !self.rc_included(ev)?
             && let Some(gate) = self.typed_gate(ev, marker)?
         {

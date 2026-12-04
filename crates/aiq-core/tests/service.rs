@@ -2171,3 +2171,103 @@ fn an_envelope_is_stored_as_the_persons_words_and_one_without_them_is_not_typed(
     h.send("rc1", "<task-notification> <task-id>b5</task-id> </task-notification>");
     assert_eq!(h.prompts(), 1, "envelopes with no message from a person are not typed");
 }
+
+// Imran 2026-12-04: two prompts in a Copilot CLI task were shown as his, but Copilot wrote them: autopilot's "You have
+// not yet marked the task as complete…" nudge, and `/fleet`'s instructions around his request. The hook sends the text
+// the model gets; Copilot's log says who wrote each turn (`source`) and keeps what the person typed in `content`.
+// Measured in the laptop store: 21 nudges, 40 fleet and 5 plan-mode prompts stored as typed.
+#[test]
+fn copilot_turns_the_tool_wrote_are_read_from_its_log_and_left_out() {
+    let mut h = H::new();
+    let home = TempDir::new().unwrap();
+    h.svc().set_copilot_home(home.path().to_owned());
+    let log = home.path().join("session-state").join("sess-a").join("events.jsonl");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "").unwrap();
+    let append = |v: serde_json::Value| {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+        writeln!(f, "{v}").unwrap();
+    };
+    let at = |h: &H, after: i64| format_rfc3339_ms(h.clock.now().utc_ms + MIN + after);
+    let typed = |ts: String, text: &str| {
+        serde_json::json!({"type":"user.message","timestamp":ts,"data":{"content":text,"delivery":"idle",
+            "transformedContent":format!("<current_datetime>x</current_datetime>\n\n{text}")}})
+    };
+    let memory = |ts: String| {
+        serde_json::json!({"type":"user.message","timestamp":ts,"data":{"content":"","source":"memory",
+            "transformedContent":"<memories>…</memories>"}})
+    };
+    let texts = |h: &mut H| -> Vec<String> {
+        h.svc()
+            .store()
+            .raw()
+            .prepare("SELECT c.text FROM event e JOIN content c USING (event_id) ORDER BY e.ts_utc_ms")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+
+    // A typed prompt, its memory message written 2 ms before its own: counted as typed.
+    append(memory(at(&h, 11)));
+    append(typed(at(&h, 13), "fix the flaky login test"));
+    h.cp_send("sess-a", "fix the flaky login test");
+    h.cp_stop("sess-a");
+    assert_eq!((h.prompts(), h.stops()), (1, 1));
+
+    // Autopilot's nudge: the log names its source and the person typed nothing. Left out, with its turn end.
+    let nudge = "You have not yet marked the task as complete using the task_complete tool. Keep working.";
+    append(serde_json::json!({"type":"user.message","timestamp":at(&h, 13),"data":{"content":"","source":"autopilot",
+        "isAutopilotContinuation":true,"delivery":"idle","transformedContent":nudge}}));
+    h.cp_send("sess-a", nudge);
+    h.cp_stop("sess-a");
+    assert_eq!((h.prompts(), h.stops()), (1, 1), "the tool's turn and its end are not the person's");
+
+    // Any other turn the tool marks as its own, whatever its words: left out the same way (no list of texts).
+    append(serde_json::json!({"type":"user.message","timestamp":at(&h, 9),"data":{"content":"","source":"reminder",
+        "delivery":"idle","transformedContent":"Remember to run the tests."}}));
+    h.cp_send("sess-a", "Remember to run the tests.");
+    assert_eq!(h.prompts(), 1);
+
+    // A mode's wrapper around the person's request: stored as the person's words, as the log keeps them.
+    let fleet = "You are now in fleet mode. Dispatch sub-agents (via the task tool) in parallel to do the work.\n\n\
+                 Now proceed with the user's request using fleet mode.\n\nUser request: resume the build";
+    append(typed(at(&h, 20), "/fleet resume the build"));
+    h.cp_send("sess-a", fleet);
+    assert_eq!(h.prompts(), 2);
+    assert_eq!(texts(&mut h).last().map(String::as_str), Some("/fleet resume the build"));
+
+    // The message is written just after the hook: the prompt waits for it, and counts once it shows.
+    h.cp_send("sess-a", "now run the whole suite");
+    assert_eq!(h.prompts(), 2, "waiting for its message");
+    assert!(h.svc().held_wait().is_some(), "the core re-reads soon");
+    append(typed(format_rfc3339_ms(h.clock.now().utc_ms + 30), "now run the whole suite"));
+    h.clock.advance(1_000);
+    h.svc().recheck_held();
+    assert_eq!(h.prompts(), 3, "counted on the re-read");
+
+    // A message that never shows is the person's after the wait: a typed turn is never lost to a slow write.
+    h.cp_send("sess-a", "and update the docs");
+    assert_eq!(h.prompts(), 3);
+    h.clock.advance(11_000);
+    h.svc().recheck_held();
+    assert_eq!(h.prompts(), 4);
+    assert_eq!(
+        texts(&mut h),
+        ["fix the flaky login test", "/fleet resume the build", "now run the whole suite", "and update the docs"]
+    );
+}
+
+// A Copilot session with no log (a sub-agent's, or a computer whose Copilot home AIQ can't see) keeps the rules it had:
+// its prompts are counted at once, with no wait.
+#[test]
+fn copilot_prompts_with_no_log_are_counted_at_once() {
+    let mut h = H::new();
+    let home = TempDir::new().unwrap();
+    h.svc().set_copilot_home(home.path().to_owned());
+    h.cp_send("sess-n", "fix the flaky login test");
+    assert_eq!(h.prompts(), 1);
+    assert!(h.svc().held_wait().is_none());
+}

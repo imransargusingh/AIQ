@@ -924,6 +924,37 @@ fn an_envelope_shows_the_persons_words_and_one_without_them_is_not_a_task() {
     assert_eq!(texts, vec![Some("why does it say \"Sign in\"?")]);
 }
 
+// Imran 2026-12-04: a Copilot CLI task listed two prompts as his that Copilot wrote: `/fleet`'s instructions around his
+// request, and autopilot's "You have not yet marked the task as complete…" nudge. Rows stored before the core read
+// Copilot's log (or synced from a computer running an older AIQ) show his request, and the nudge is not his.
+#[test]
+fn a_copilot_fleet_task_shows_the_request_and_not_the_tools_nudge() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    let mut s = Seed::new(&p);
+    let session = "3c061d5c-1111-4222-8333-944455556666";
+    let t0 = NOW - 10 * 3_600_000;
+    let fleet = "You are now in fleet mode. Dispatch sub-agents (via the task tool) in parallel to do the work.\n\n\
+                 Now proceed with the user's request using fleet mode.\n\nUser request: Resume the build and ship it.";
+    s.prompt("copilot-cli", session, t0, Some("c:\\repos\\work"), fleet);
+    s.prompt(
+        "copilot-cli",
+        session,
+        t0 + MIN,
+        Some("c:\\repos\\work"),
+        "You have not yet marked the task as complete using the task_complete tool. If you were planning changes \
+         the user asked for, stop planning and start implementing.",
+    );
+    s.prompt("copilot-cli", session, t0 + 2 * MIN, Some("c:\\repos\\work"), "keep going");
+    drop(s);
+    let snap = snap(&p);
+    assert_eq!(snap.tasks.len(), 1);
+    assert_eq!(snap.tasks[0].prompts, 2, "the nudge is not one of the person's prompts");
+    let det = aiq_home::task_detail(&p, &BundledPack.load().unwrap(), now(), &snap.tasks[0].task_id).unwrap();
+    let texts: Vec<Option<&str>> = det.prompts.iter().map(|p| p.text.as_deref()).collect();
+    assert_eq!(texts, vec![Some("Resume the build and ship it."), Some("keep going")]);
+}
+
 /// DC-073 (Imran 2026-11-13): a plan handed to an agent that worked two hours, then "keep going" 10 minutes after it
 /// finished, is one task, live and imported; a prompt over 30 minutes after the agent's last turn end is a new one.
 #[test]
