@@ -378,6 +378,11 @@ function Quiet(ctx: Ctx) {
           {title}
         </h2>
         {meta && <span className="meta num">{meta}</span>}
+        {!meta && (state === "idle" || state === "none") && (
+          <button className="btnlink meta" data-testid="prompt-check-open" onClick={ctx.openCheck}>
+            Prompts not showing?
+          </button>
+        )}
       </div>
       {state === "paused" && (
         <p className="rn-head">
@@ -433,8 +438,8 @@ function Quiet(ctx: Ctx) {
             <p className="meta rn-hint" data-testid="right-now-hint">
               Using {silent.map((t) => t.name).join(" or ")} with an agent right now? AIQ has had nothing from {silent.length > 1 ? "them" : "it"}{" "}
               {silent.length === 1 && silent[0].latest !== null ? `since ${when(silent[0].latest, snap.now_ms, snap.offset_min)}` : "lately"}.{" "}
-              <button className="btnlink" onClick={() => ctx.go("settings")}>
-                Check it in Settings
+              <button className="btnlink" onClick={ctx.openCheck}>
+                Check where your prompts are
               </button>
             </p>
           )}

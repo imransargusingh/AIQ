@@ -20,7 +20,7 @@ use std::time::Instant;
 
 mod detail;
 pub mod diagnostics;
-mod twins;
+pub mod twins;
 pub mod typed_check;
 pub use detail::{
     HeldTip, TRIES, TaskAnalysis, TaskDetail, TaskPromptText, TaskTips, judge_log_reply, task_analysis, task_detail,

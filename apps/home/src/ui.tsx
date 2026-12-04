@@ -36,6 +36,8 @@ export interface Ctx {
   update: { phase: UpdatePhase; msg: string | null; run: () => void };
   /** Start the tour (design home-tour): Ctrl K, Settings and the getting-started list. */
   startTour: () => void;
+  /** Open "Is AIQ getting your prompts?" (promptCheck.tsx). */
+  openCheck: () => void;
   /** The theme picked in Settings or Ctrl K (theme.ts); "system" follows Windows. */
   theme: Theme;
   setTheme: (t: Theme) => void;

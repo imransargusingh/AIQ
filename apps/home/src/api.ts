@@ -1,6 +1,6 @@
 // The bridge to the Tauri shell (apps/home/src-tauri). The shell's commands; nothing else leaves the page.
 // Outside Tauri (the UI tests) a fixture stands in, set on window by the test before the page loads.
-import type { Diagnostics, Outcome, Peek, SavedFile, Snapshot, TaskDetail, ToolFound } from "./types";
+import type { Diagnostics, Outcome, Peek, PromptCheck, PromptCheckRow, SavedFile, Snapshot, TaskDetail, ToolFound } from "./types";
 import type { TeamAction } from "./teamSource";
 
 export type SettingKey = "daily_cap" | "copilot_tip_stays" | "copilot_tip_in_chat" | "tip_popup" | "tip_highlight" | "live_trend" | "next_rung_tips" | "judge" | "judge_daily_tasks" | "copilot_mid_turn" | "agent_actions" | "update" | "sync" | `keep_on.${string}` | `project_name.${string}`;
@@ -10,7 +10,7 @@ export type FlagReason = "evidence_wrong" | "not_useful" | "blocked" | "other";
 declare global {
   interface Window {
     __TAURI_INTERNALS__?: unknown;
-    __AIQ_FIXTURE__?: { snapshot: Snapshot; task?: TaskDetail; peek?: Record<string, Peek>; calls: { cmd: string; args: unknown }[]; fail?: string[]; checkFinds?: string; checkDue?: boolean };
+    __AIQ_FIXTURE__?: { snapshot: Snapshot; task?: TaskDetail; peek?: Record<string, Peek>; check?: PromptCheck; calls: { cmd: string; args: unknown }[]; fail?: string[]; checkFinds?: string; checkDue?: boolean };
   }
 }
 
@@ -176,6 +176,18 @@ function fixture<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
       out = p ?? { folder: args.folder, total: 0, read: 0, cleared: 0, groups: [], runs: [], hours: Array(24).fill(0) };
       break;
     }
+    case "prompt_check":
+    case "prompt_check_fix": {
+      if (f.fail?.includes(cmd)) return Promise.reject(new Error("AIQ couldn't read the tools' history. (AIQ-STORE-OPEN: the store is locked)"));
+      if (!f.check) return Promise.reject(new Error("No check in this fixture."));
+      if (cmd === "prompt_check_fix") {
+        const r = f.check.rows.find((x) => x.tool === args.tool);
+        if (r) Object.assign(r, { state: "ok", connected: true, fix: null, say: "Your prompts are coming in.", missed: { sessions: 0, prompts: 0, first_ms: null, last_ms: null } });
+        if (!f.check.rows.some((x) => x.state === "missing" || x.state === "off")) Object.assign(f.check, { state: "ok", head: "Every connected tool is reaching AIQ", sub: "Nothing is missing from the tools' own history in the last 7 days." });
+      }
+      out = structuredClone(f.check);
+      break;
+    }
     case "judge_preview":
       out = { ok: true, text: "AIQ analyzes each task you finish with AI.\n\n1 task is waiting to be analyzed. Nothing was sent.\n\nThe next task would be sent to your Copilot CLI like this:\n\n<task>refactor the login handler</task>" };
       break;
@@ -250,6 +262,10 @@ export const api = {
   includeFolder: (folder: string) => invoke<Outcome>("include_folder", { folder }),
   /** Home's "Look inside": a set-aside folder's runs and their first prompts, read now with secrets removed. */
   setAsidePeek: (folder: string) => invoke<Peek>("set_aside_peek", { folder }),
+  /** "Is AIQ getting your prompts?": each tool against its own history (`aiq check --json`). Reads only. */
+  promptCheck: () => invoke<PromptCheck>("prompt_check"),
+  /** The check's Reconnect / Connect: `aiq check --fix <tool>`, then the check again. */
+  promptCheckFix: (tool: PromptCheckRow["tool"]) => invoke<PromptCheck>("prompt_check_fix", { tool }),
   /** What judging would send for the next task (`aiq judge --dry-run`). Nothing is sent. */
   judgePreview: () => invoke<{ ok: boolean; text: string }>("judge_preview"),
   /** The diagnostics file as it would be saved, for the dialog's preview. Nothing is saved or sent. */
