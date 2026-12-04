@@ -16,7 +16,7 @@
 #   6. asks Explorer to start AIQ home's windowless --first-import: it starts the core, connects the tools (a first
 #      install), starts the import of past sessions, then opens AIQ home
 # This script never starts an AIQ exe itself, except step 5's -NoLaunch case: Microsoft Defender's ransomware ASR rule
-# refuses a just-copied unsigned exe started by a script host and shows "Risky action blocked" (DC-041, DC-169).
+# refuses a just-copied unsigned exe started by a script host and shows "Risky action blocked" (DC-041, DC-170).
 # Undo: aiq uninstall --all (your data stays; aiq forget --all deletes it).
 [CmdletBinding()]
 # -AllowElevated exists only for CI runners, which run as administrator.
@@ -58,13 +58,13 @@ function Stamp-Now([string]$path) {
 }
 
 # The version Windows reads from the exe's own version details (crates/aiq/build.rs), or $null when it has none (an
-# aiq.exe from before 0.1.82). Starts nothing (DC-169).
+# aiq.exe from before 0.1.82). Starts nothing (DC-170).
 function Exe-Version([string]$exe) {
     $v = $null
     try { $v = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion } catch { }
     if ("$v".Trim() -match '^\d+(\.\d+)+$') { "$v".Trim() } else { $null }
 }
-# Start $target through Explorer, the parent the Start menu gives it, never from this script (DC-041, DC-169). A
+# Start $target through Explorer, the parent the Start menu gives it, never from this script (DC-041, DC-170). A
 # shortcut carries arguments, since Explorer passes none. Never throws; $true when Explorer took it.
 function Start-ViaExplorer([string]$target, [string]$arguments, [string]$name) {
     try {

@@ -12,7 +12,7 @@ on:
       - "Cargo.lock"
       - "rustfmt.toml"
       - "extensions/**"
-      # crates/aiq/tests/scripts_start_no_aiq_exe.rs reads the install and update scripts (DC-169).
+      # crates/aiq/tests/scripts_start_no_aiq_exe.rs reads the install and update scripts (DC-170).
       - "packaging/windows/**"
       - "site/install.ps1"
       # Every workflow: crates/aiq/tests/workflows_pinned.rs checks each takes its actions by commit (DC-111).

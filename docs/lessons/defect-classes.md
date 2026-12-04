@@ -2301,7 +2301,7 @@ summary: >-
   run programs on the laptop from here. `pick_working` logs each check (`copilot-check … works=`) in `judge.log`.
 - **Rule:** find a tool's program by every way the tool reaches the computer, and check each one before you call it.
 
-### DC-169 — A sweep that listed every instance of a class but fixed only some, leaving "left as is" lines live
+### DC-170 — A sweep that listed every instance of a class but fixed only some, leaving "left as is" lines live
 - **Signature:** 2026-12-04, an alpha user on Windows with Defender's ransomware ASR rule (C1DB55AB, set by IT) saw
   "Risky action blocked" again, after #170 and #182. Their upgrade-log.txt, measured: 18:16:16Z "the new aiq.exe did
   not answer 'version'". upgrade.ps1 started the just-swapped `aiq.exe` from PowerShell to learn its version, which is

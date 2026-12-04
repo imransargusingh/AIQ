@@ -79,7 +79,7 @@ fn start_core_only() {
 /// none runs, connects the AI tools it finds (`aiq install --yes`, as the installer itself did before) and waits for
 /// that, starts `aiq import` (past sessions) hidden, then opens AIQ home. In that order, so AIQ home's setup finds
 /// the tools connected and never writes their settings at the same time. install.ps1 never starts an AIQ exe
-/// itself: Defender's ransomware ASR rule refuses a just-copied exe started by a script host (DC-041, DC-169).
+/// itself: Defender's ransomware ASR rule refuses a just-copied exe started by a script host (DC-041, DC-170).
 fn first_import_only() {
     start_core_only();
     let paths = Paths::from_env();

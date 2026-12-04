@@ -266,7 +266,7 @@ function Start-Home {
 }
 # Read from aiq.exe's own version details (crates/aiq/build.rs): starts nothing. Starting the just-swapped exe from
 # PowerShell is what Defender's ransomware ASR rule refuses, with a "Risky action blocked" pop-up (alpha user,
-# 2026-12-04 18:16:16Z: "the new aiq.exe did not answer 'version'"; DC-169). Only an aiq.exe from before 0.1.82 has no
+# 2026-12-04 18:16:16Z: "the new aiq.exe did not answer 'version'"; DC-170). Only an aiq.exe from before 0.1.82 has no
 # version details; that one is asked, up to 3 times, 1 s apart (devbox, 2026-11-13 02:41:32Z: "AIQ updated itself
 # from 0.1.53 to unknown"), and it has been on disk since its own install. 'unknown' only when no answer is a version.
 function Installed-Version {

@@ -1,4 +1,4 @@
-//! DC-169: AIQ's install and update scripts never start an AIQ exe themselves. Microsoft Defender's ransomware ASR
+//! DC-170: AIQ's install and update scripts never start an AIQ exe themselves. Microsoft Defender's ransomware ASR
 //! rule (C1DB55AB, set by IT) refuses a just-copied unsigned exe started by a script host (powershell.exe, cmd.exe)
 //! and shows the person "Risky action blocked". DC-041's sweep listed every such start but fixed only some; the
 //! rest (`aiq.exe version` and `aiq.exe install --yes` in install.ps1, the version check in upgrade.ps1) reached an
@@ -52,7 +52,7 @@ fn install_and_update_scripts_start_no_aiq_exe_themselves() {
     assert!(
         bad.is_empty(),
         "A script starts an AIQ exe itself. Start it through Explorer, read the version from the exe's version \
-         details, or mark a start that must stay with `script-start-ok: <why>` (DC-169):\n{}",
+         details, or mark a start that must stay with `script-start-ok: <why>` (DC-170):\n{}",
         bad.join("\n")
     );
 }
