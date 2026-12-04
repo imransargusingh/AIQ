@@ -166,8 +166,9 @@ without opening AIQ home afterwards:
    (not administrator) window.
 
 The installer copies AIQ to `%USERPROFILE%\.aiq\bin`, adds it to your user PATH, adds an AIQ Start menu
-shortcut, connects every AI tool it finds (Claude Code, Copilot CLI, VS Code) and lists each file it changed.
-Then it adds your past sessions and opens AIQ home. The status bar shows what is connected, for example
+shortcut, then connects every AI tool it finds (Claude Code, Copilot CLI, VS Code), adds your past sessions and
+opens AIQ home. The installer never starts AIQ itself; Explorer does, so
+Windows security rules that refuse programs started by scripts don't show a warning. The status bar shows what is connected, for example
 **Connected: Claude Code, Copilot**.
 
 **Updates.** AIQ checks for a new release once a day (and Home every 15 minutes while open). By default it
