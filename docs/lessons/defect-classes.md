@@ -2400,3 +2400,22 @@ summary: >-
   checks that the analysis's job wins once it exists.
 - **Rule:** when two screens name the same thing, they read it through one function, and a test opens one record on
   both.
+
+### DC-172 — A promise of "never blank" kept only on the fast path, so a slow answer still shows nothing
+- **Signature:** 2026-12-04, 0.1.82 bump PR #363, Windows release run: `e2e_copilot_tip_stays_until_opened_setting`
+  got `""` from the Copilot status line right after `aiq show` opened the tip, where #361 promised "AIQ: connected".
+  Passed on main, on Linux and in the other Windows run. Read in the code: the core's connection thread waits 50 ms
+  (`RENDER_WAIT`) for the writer, then replied with an empty `TipLineReply` (and also when the queue was full), so the
+  status line printed nothing. Reproduced with a writer that answers after 200 ms (red test). Why the Windows writer
+  passed 50 ms on that refresh is Inferred, not measured (likeliest: a store write or a first build on a loaded runner).
+- **Why it survives:** #361 changed what the writer renders when nothing else shows, but the fallback for a late writer
+  sat one layer out, in `dispatch`, and still meant "blank". Before #361 the tests expected `""` there, so a late reply
+  and a correct one looked the same.
+- **Sweep:** every renderer that waits on the writer for `RENDER_WAIT`: the status line (fixed: last line, else
+  "connected"); VS Code's `take_card_any` poll (a late reply means "no tip this poll", the next poll gets it; it promises
+  no line); `take_card` at Stop (the card stays ready for the next Stop, by design). `aiq-statusline.exe`'s own 80 ms
+  budget still prints nothing (that exe must not change, design U5n); written down in docs/design/presence.md.
+- **Control (tests):** crates/aiq-core/tests/tip_line_late.rs: a writer later than the wait, or a full queue, still gets
+  "connected" or the session's last line, counted as `AIQ-TIP-LINE-LATE`; other surfaces unchanged. The e2e tests now
+  fail on any blank read while the line settles after a tip goes, and print the status line's own timings.
+- **Rule:** a "never X" promise is tested on the slow and failure paths too, not only on the path that renders it.

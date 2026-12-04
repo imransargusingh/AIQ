@@ -52,6 +52,15 @@ and the newest one's time. Counts and times only, never prompt text or folders. 
 a fixed gap clears at once. The status line ignores a file older than 3 hours (the check stopped running) and a
 missed prompt older than 24 hours (Home's check still lists it).
 
+## A busy core
+
+The core's connection thread waits 50 ms (`RENDER_WAIT`) for the writer to render the line. Past that, or with the
+writer's queue full, it used to send an empty reply, and Copilot's line went blank for that refresh (DC-172: Windows
+CI on 2026-12-04, right after `aiq show`). Now a late refresh gets the line that session last showed, so nothing
+flickers, or the "connected" line if it has shown none yet. Each late refresh counts `AIQ-TIP-LINE-LATE` and logs a
+warning. Only Copilot's status line gets this; other surfaces keep the empty reply. Still blank: the whole request
+missing `aiq-statusline.exe`'s own 80 ms budget (core not reachable in time), which only that exe can change.
+
 ## Not covered, on purpose
 
 - **AIQ not running / paused by flag on Copilot's line.** Both are decided in `aiq-statusline.exe` before it asks the

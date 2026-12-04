@@ -181,6 +181,21 @@ impl Env {
         assert!(o.status.success() && o.stderr.is_empty());
         String::from_utf8(o.stdout).unwrap()
     }
+    /// After a tip goes (opened, or the next prompt), the status line settles on "connected". A refresh the core
+    /// renders late keeps the last line (DC-172), so it may still show the tip once, but never a blank.
+    fn presence_settles(&self, session: &str, why: &str) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let line = self.statusline(Some(session));
+            let timings = || std::fs::read_to_string(self.home().join("hook-timings.log")).unwrap_or_default();
+            assert!(!line.is_empty(), "{why}: blank status line; hook timings:\n{}", timings());
+            if line.contains("AIQ: connected") || Instant::now() >= deadline {
+                assert_presence(&line, &format!("{why} (hook timings:\n{})", timings()));
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
     fn reprompt_run(&self, session: &str, already: usize) {
         for t in TEXTS {
             self.prompt(session, t);
@@ -265,7 +280,7 @@ fn e2e_copilot_reword_tip_in_status_line_after_turn_then_clears_on_next_prompt()
     assert_presence(&e.statusline(Some("c2")), "another session never sees it");
     e.prompt("c1", "thanks, now add a test for the empty case");
     e.wait_for("5 prompt");
-    assert_presence(&e.statusline(Some("c1")), "default: clears on the next prompt");
+    e.presence_settles("c1", "default: clears on the next prompt");
     let st = e.status();
     assert!(st.contains("1 shown (ok)") && st.contains("Copilot's own start-up"), "{st}");
 }
@@ -306,7 +321,7 @@ fn e2e_copilot_tip_stays_until_opened_setting() {
     // The line ends in `!aiq show` (Copilot CLI runs a `!` line in the shell), which opens this tip (the latest one).
     assert!(line.trim().ends_with("· more: !aiq show"), "{line}");
     assert!(String::from_utf8(e.run(&["show"], b"").stdout).unwrap().contains(TEXTS[0]));
-    assert_presence(&e.statusline(Some("c1")), "opened: gone");
+    e.presence_settles("c1", "opened: gone");
 }
 
 #[test]

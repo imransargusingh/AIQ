@@ -13,6 +13,9 @@ pub const SPOOL_UNREADABLE: &str = "AIQ-SPOOL-UNREADABLE";
 pub const API_AUTH: &str = "AIQ-API-AUTH";
 pub const INGEST_SHAPE: &str = "AIQ-INGEST-SHAPE";
 pub const INGEST_BACKPRESSURE: &str = "AIQ-INGEST-BACKPRESSURE";
+/// The writer did not render a status line within the renderers' wait (busy, or its channel full): the line the
+/// session last showed, or the "connected" line, went out instead of a blank (DC-172). A count; should stay rare.
+pub const TIP_LINE_LATE: &str = "AIQ-TIP-LINE-LATE";
 /// A prompt or stop of an automated session (import spec US-12): recorded nothing.
 pub const INGEST_AUTOMATED: &str = "AIQ-INGEST-AUTOMATED";
 /// A Copilot message typed while the agent was working, read from Copilot's own session log because no hook
@@ -92,6 +95,7 @@ pub const ALL: &[&str] = &[
     API_AUTH,
     INGEST_SHAPE,
     INGEST_BACKPRESSURE,
+    TIP_LINE_LATE,
     INGEST_AUTOMATED,
     INGEST_MID_TURN,
     INGEST_LOG_READ,
