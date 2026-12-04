@@ -2142,7 +2142,8 @@ fn a_sub_agents_brief_and_tool_written_prompts_are_not_counted() {
         MIN,
     );
     h.cp_in("C:\\Repos\\Work", parent, "[Scheduled prompt #2] Continue the plan in this session.", MIN);
-    assert_eq!(h.prompts(), 1, "notifications and scheduled prompts are not typed");
+    h.cp_in("C:\\Repos\\Work", parent, &format!("[Message from {child}]\nSlice done; tests pass. Waiting."), MIN);
+    assert_eq!(h.prompts(), 1, "notifications, scheduled prompts and messages between sessions are not typed");
     h.cp_in("C:\\Repos\\Work", parent, "keep going", MIN);
     assert_eq!(h.prompts(), 2, "the person's next typed prompt counts");
     h.cp_in("C:\\Repos\\Work", other, "why did session 0000aaaa-1111-4222-8333-944455556666 stall?", MIN);

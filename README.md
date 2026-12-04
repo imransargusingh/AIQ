@@ -180,6 +180,7 @@ deletes everything AIQ stored.
 
 ```
 aiq status                  # what AIQ is doing, tips today, store size, hook times
+aiq check                   # is AIQ getting your prompts? each tool against its own history (Home: Prompts not showing?)
 aiq show [card-id]          # a tip, why it showed, and the prompts it counted (no id: the latest)
 aiq progress                # each kind of task's typical rung now against before, and your milestones
 aiq tips                    # each next-step tip, whether it is on, and how often it would show
@@ -187,6 +188,7 @@ aiq pause | aiq resume
 aiq config set daily-cap 5  # most tips a day, all tools together (0-50)
 aiq include <folder>        # count a folder again that AIQ marked automated, not counted
 aiq aside <folder>          # look inside a folder AIQ marked automated: its runs' first prompts (Home: Look inside)
+aiq typed-check             # prompts AIQ counted as typed that look automated (they still count)
 aiq import --dry-run        # count your past Claude Code / Copilot CLI sessions; aiq import adds them
 aiq export [<folder>]       # copy everything AIQ stored to plain JSON files
 aiq export --diagnostics    # one file on how AIQ ran these 14 days, to share if you choose (--prompts adds them)

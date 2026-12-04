@@ -20,7 +20,8 @@ use std::time::Instant;
 
 mod detail;
 pub mod diagnostics;
-mod twins;
+pub mod twins;
+pub mod typed_check;
 pub use detail::{
     HeldTip, TRIES, TaskAnalysis, TaskDetail, TaskPromptText, TaskTips, judge_log_reply, task_analysis, task_detail,
 };
@@ -1483,20 +1484,16 @@ fn set_aside_rows(store: &Store, set_aside: &[(String, String, i64)], tasks: &[T
     Ok(rows)
 }
 
-/// A live prompt: event id, surface, session, time, folder, text, computer (None = this one).
-type LiveRow = (String, String, String, i64, Option<String>, Option<String>, Option<String>);
-/// An imported prompt: key, tool, session, folder key, time, text, computer (None = this one).
-type ImportRow = (String, String, String, String, i64, Option<String>, Option<String>);
+/// A live turn end: event id, surface, session, time, computer (None = this one).
+pub(crate) type LiveStop = (String, String, String, i64, Option<String>);
 
-fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&str>) -> R<Vec<TaskRow>> {
+/// The live prompts counted as typed from `from` on (every not-typed rule applied, `not_typed_out`), and the live turn
+/// ends from the same time. Shared by the task list and the typed-turn check (`typed_check`), so both read one set.
+pub(crate) fn counted_live(store: &Store, pack: &PackV1, from: i64) -> R<(Vec<LiveRow>, Vec<LiveStop>)> {
     let c = store.raw();
-    let gap = pack.idle_gap_min as i64 * 60_000;
-    let span = &pack.reprompt.span_surfaces;
-    // Live prompts. Read from one idle gap before the window so a Task that started just before it is whole.
     // A store from before sync (v12) has no `computer` column: every row is this computer's.
     let synced = store.has_column("event", "computer").map_err(|e| e.to_string())?;
     let e_computer = if synced { "e.computer" } else { "NULL" };
-    let s_computer = if synced { "s.computer" } else { "NULL" };
     let mut rows: Vec<LiveRow> = Vec::new();
     {
         let mut st = q(c.prepare(&format!(
@@ -1506,27 +1503,44 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
              WHERE e.kind = 'prompt' AND e.ts_utc_ms >= ?1 AND (t.text IS NULL OR trim(t.text) != '')
              ORDER BY e.ts_utc_ms, e.event_id"
         )))?;
-        let it = q(st.query_map([window_start - gap], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
-        }))?;
+        let it =
+            q(st.query_map([from], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?))
+            }))?;
         for row in it {
             rows.push(q(row)?);
         }
     }
-    // The agent's turn ends in the same window: they keep a Task open while its agent works (DC-073).
-    let mut live_stops: Vec<(String, String, String, i64, Option<String>)> = Vec::new();
+    let mut live_stops: Vec<LiveStop> = Vec::new();
     {
         let mut st = q(c.prepare(&format!(
             "SELECT e.event_id, e.surface, e.surface_session_id, e.ts_utc_ms, {e_computer}
              FROM event e WHERE e.kind = 'stop' AND e.ts_utc_ms >= ?1 ORDER BY e.ts_utc_ms, e.event_id"
         )))?;
-        let it =
-            q(st.query_map([window_start - gap], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))))?;
+        let it = q(st.query_map([from], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))))?;
         for row in it {
             live_stops.push(q(row)?);
         }
     }
     not_typed_out(store, pack, &live_stops, &mut rows)?;
+    Ok((rows, live_stops))
+}
+
+/// A live prompt: event id, surface, session, time, folder, text, computer (None = this one).
+pub(crate) type LiveRow = (String, String, String, i64, Option<String>, Option<String>, Option<String>);
+/// An imported prompt: key, tool, session, folder key, time, text, computer (None = this one).
+type ImportRow = (String, String, String, String, i64, Option<String>, Option<String>);
+
+fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&str>) -> R<Vec<TaskRow>> {
+    let c = store.raw();
+    let gap = pack.idle_gap_min as i64 * 60_000;
+    let span = &pack.reprompt.span_surfaces;
+    // A store from before sync (v12) has no `computer` column: every row is this computer's.
+    let synced = store.has_column("event", "computer").map_err(|e| e.to_string())?;
+    let s_computer = if synced { "s.computer" } else { "NULL" };
+    // Live prompts and turn ends. Read from one idle gap before the window so a Task that started just before it is
+    // whole. The turn ends keep a Task open while its agent works (DC-073).
+    let (rows, live_stops) = counted_live(store, pack, window_start - gap)?;
     // Imported prompts (`aiq import`, schema v4). A store from before v4 has no import tables.
     let mut imp: Vec<ImportRow> = Vec::new();
     // Imported agent turn ends: (key, tool, session, time).
@@ -1569,6 +1583,25 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
             let (tool, sid, folder, seq, ts, text, computer) = q(r)?;
             imp.push((format!("import:{tool}:{sid}:{seq}"), tool, sid, folder_key(&folder), ts, text, computer));
         }
+    }
+    // Imported prompts go through the same rules as live ones (DC-164): before, none did, and 546 imported prompts the
+    // tool wrote ("[Scheduled prompt #N]", `<task-notification>`) counted as typed on the laptop store (2026-12-04).
+    if !imp.is_empty() {
+        let known = known_sessions(store)?;
+        let view: Vec<TurnRow<'_>> =
+            imp.iter().map(|r| (r.1.as_str(), r.2.as_str(), r.4, r.6.as_deref(), r.5.as_deref())).collect();
+        let computer_of_session: std::collections::BTreeMap<(&str, &str), Option<&str>> =
+            imp.iter().map(|r| ((r.1.as_str(), r.2.as_str()), r.6.as_deref())).collect();
+        let ends: Vec<TurnRow<'_>> = imp_stops
+            .iter()
+            .map(|s| {
+                let who = computer_of_session.get(&(s.1.as_str(), s.2.as_str())).copied().flatten();
+                (s.1.as_str(), s.2.as_str(), s.3, who, None)
+            })
+            .collect();
+        let keep = typed_mask(pack, &known, &view, &ends);
+        let mut keep = keep.into_iter();
+        imp.retain(|_| keep.next().unwrap_or(true));
     }
     // A session both captured live and imported is one session: its imported prompts that have a live twin are
     // left out, and the rest join the live stream (twins.rs).
@@ -1697,59 +1730,85 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
     Ok(tasks)
 }
 
-/// Leaves out live prompts no person typed, with the core's ingest rules (`aiq_domain::automated`), so rows stored
-/// before those rules, or synced from a computer running an older AIQ, are not the person's tasks either: a prompt
-/// the tool wrote (rule TOOL), and every prompt of a session whose first prompt names another session AIQ has on the
-/// same tool (rule AGENT: a sub-agent's brief), and an envelope with no message from a person (rule WRAP). Measured 2026-11-12: 104 of 138 Devbox tasks were sub-agent briefs
-/// and 11 more opened with a notification or a scheduled prompt.
-/// Rule FAST too (DC-163), for rows stored before its window was widened: a long prompt a turn-end hook sent soon after
-/// its session's turn end, on a tool whose hook names no transcript (Claude Code's own record decided its rows).
-fn not_typed_out(
-    store: &Store,
-    pack: &PackV1,
-    stops: &[(String, String, String, i64, Option<String>)],
-    rows: &mut Vec<LiveRow>,
-) -> R<()> {
-    use aiq_domain::automated::{named_sessions, person_words, sent_by_turn_end_hook, written_by_tool};
-    let mut turn_ends: std::collections::BTreeMap<(&str, &str, Option<&str>), Vec<i64>> = Default::default();
-    for (_, surface, session, ts, computer) in stops.iter().filter(|s| s.1 != "claude-code") {
-        turn_ends.entry((surface, session, computer.as_deref())).or_default().push(*ts); // in time order
-    }
-    let hook_sent = |surface: &str, session: &str, ts: i64, computer: Option<&str>, text: &str| {
-        let gap = turn_ends
-            .get(&(surface, session, computer))
-            .and_then(|e| e[..e.partition_point(|t| *t <= ts)].last().map(|t| ts - t));
-        let pasted = aiq_domain::text::features(text, &pack.reprompt).pasted;
-        sent_by_turn_end_hook(gap, text.chars().count(), pasted)
-    };
+/// The sessions AIQ has, live and imported, lowercase: rule AGENT's "another session on the same tool".
+fn known_sessions(store: &Store) -> R<BTreeSet<(String, String)>> {
     let mut known: BTreeSet<(String, String)> = BTreeSet::new();
-    {
-        let mut st = q(store.raw().prepare("SELECT surface, lower(surface_session_id) FROM surface_session"))?;
+    let mut sql = vec!["SELECT surface, lower(surface_session_id) FROM surface_session"];
+    if store.has_table("import_session").map_err(|e| e.to_string())? {
+        sql.push("SELECT tool, lower(source_session_id) FROM import_session");
+    }
+    for q_ in sql {
+        let mut st = q(store.raw().prepare(q_))?;
         for r in q(st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))))? {
             known.insert(q(r)?);
         }
     }
-    // Rows come in time order, so the first one seen per session is its first prompt in range.
-    let mut first: BTreeSet<(String, String)> = BTreeSet::new();
-    let mut agent: BTreeSet<(String, String)> = BTreeSet::new();
-    for (_, surface, session, _, _, text, _) in rows.iter() {
-        if !first.insert((surface.clone(), session.clone())) {
-            continue;
-        }
-        let names = text.as_deref().map(|t| named_sessions(t, session)).unwrap_or_default();
-        if names.into_iter().any(|id| known.contains(&(surface.clone(), id))) {
-            agent.insert((surface.clone(), session.clone()));
+    Ok(known)
+}
+
+/// One prompt as the typed-turn rules read it: tool, session, time, computer (None = this one), text.
+type TurnRow<'a> = (&'a str, &'a str, i64, Option<&'a str>, Option<&'a str>);
+
+/// Which rows are turns the person typed, by the one shared answer (`automated::not_typed`): rows in time order, `stops`
+/// the same sessions' turn ends (tool, session, computer, time) in time order. Rule AGENT holds for every prompt of a
+/// session whose first prompt here names another known session; rule FAST only for tools whose hook names no transcript.
+fn typed_mask(
+    pack: &PackV1,
+    known: &BTreeSet<(String, String)>,
+    rows: &[TurnRow<'_>],
+    stops: &[TurnRow<'_>],
+) -> Vec<bool> {
+    use aiq_domain::automated::{PromptFacts, named_sessions, not_typed};
+    let mut ends: std::collections::BTreeMap<(&str, &str, Option<&str>), Vec<i64>> = Default::default();
+    for (tool, session, ts, computer, _) in stops.iter().filter(|s| s.0 != "claude-code") {
+        ends.entry((tool, session, *computer)).or_default().push(*ts);
+    }
+    let mut first: BTreeSet<(&str, &str)> = BTreeSet::new();
+    let mut agent: BTreeSet<(&str, &str)> = BTreeSet::new();
+    for (tool, session, _, _, text) in rows {
+        if first.insert((tool, session))
+            && text
+                .map(|t| named_sessions(t, session))
+                .unwrap_or_default()
+                .into_iter()
+                .any(|id| known.contains(&((*tool).to_owned(), id)))
+        {
+            agent.insert((tool, session));
         }
     }
-    rows.retain(|(_, surface, session, ts, _, text, computer)| {
-        !text.as_deref().is_some_and(|t| {
-            written_by_tool(t) || person_words(t).is_none() || hook_sent(surface, session, *ts, computer.as_deref(), t)
-        }) && !agent.contains(&(surface.clone(), session.clone()))
-    });
+    rows.iter()
+        .map(|(tool, session, ts, computer, text)| {
+            let gap_ms = ends
+                .get(&(*tool, *session, *computer))
+                .and_then(|e| e[..e.partition_point(|t| t <= ts)].last().map(|t| ts - t));
+            let facts = PromptFacts {
+                text: *text,
+                chars: text.map_or(0, |t| t.chars().count()),
+                pasted: text.is_some_and(|t| aiq_domain::text::features(t, &pack.reprompt).pasted),
+                gap_ms,
+                agent_session: agent.contains(&(*tool, *session)),
+            };
+            not_typed(&facts).is_none()
+        })
+        .collect()
+}
+
+/// Leaves out live prompts no person typed (`typed_mask`), so rows stored before a rule, or synced from a computer
+/// running an older AIQ, are not the person's tasks either. Measured 2026-11-12: 104 of 138 Devbox tasks were sub-agent
+/// briefs and 11 more opened with a notification or a scheduled prompt. A kept envelope shows as the person's words.
+fn not_typed_out(store: &Store, pack: &PackV1, stops: &[LiveStop], rows: &mut Vec<LiveRow>) -> R<()> {
+    let known = known_sessions(store)?;
+    let view: Vec<TurnRow<'_>> =
+        rows.iter().map(|r| (r.1.as_str(), r.2.as_str(), r.3, r.6.as_deref(), r.5.as_deref())).collect();
+    let ends: Vec<TurnRow<'_>> =
+        stops.iter().map(|s| (s.1.as_str(), s.2.as_str(), s.3, s.4.as_deref(), None)).collect();
+    let keep = typed_mask(pack, &known, &view, &ends);
+    let mut keep = keep.into_iter();
+    rows.retain(|_| keep.next().unwrap_or(true));
     // Rule WRAP: rows stored before it show and are read as the person's own words.
     for row in rows.iter_mut() {
         if let Some(t) = row.5.as_deref()
-            && let Some(std::borrow::Cow::Owned(w)) = person_words(t)
+            && let Some(std::borrow::Cow::Owned(w)) = aiq_domain::automated::person_words(t)
         {
             row.5 = Some(w);
         }

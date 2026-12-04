@@ -223,3 +223,27 @@ fn saving_never_overwrites() {
     assert_eq!(std::fs::read_to_string(a).unwrap(), "one");
     assert!(b.to_string_lossy().ends_with("-2.json"));
 }
+
+/// The typed-turn check goes in as counts and signs; its openings only when the person chose prompts.
+#[test]
+fn the_typed_check_carries_counts_and_shows_openings_only_with_prompts() {
+    let (_d, p) = seeded();
+    let msg = "Status from the nightly job: the slice is done and tested, carry on with the next one. ".repeat(2);
+    let mut s = Seed::new(&p);
+    s.skip_ids(10_000);
+    for (i, sid) in ["m1", "m2", "m3"].iter().enumerate() {
+        s.prompt("copilot-cli", sid, NOW - DAY + i as i64 * 3_600_000, None, &msg);
+    }
+    drop(s);
+    let (text, v) = make(&p, false);
+    let g = &v["typed_check"]["groups"][0];
+    assert_eq!(
+        (g["signal"].as_str(), g["prompts"].as_u64(), g["sessions"].as_u64()),
+        (Some("repeat"), Some(3), Some(3))
+    );
+    assert!(v["typed_check"]["flagged"].as_u64().unwrap() >= 3);
+    assert!(g["opening"].is_null());
+    assert!(!text.contains("the slice is done"), "no prompt text without prompts chosen");
+    let (_, v) = make(&p, true);
+    assert!(v["typed_check"]["groups"][0]["opening"].as_str().unwrap().starts_with("Status from the nightly job:"));
+}

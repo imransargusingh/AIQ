@@ -189,6 +189,10 @@ fn status_text(paths: &Paths) -> (String, Vec<String>) {
                 );
             }
             out += &left_out_lines(&s.aside);
+            if let Some(line) = typed_check_now(&paths, aiq_home::typed_check::DAYS).as_ref().and_then(typed_check_line)
+            {
+                out += &line;
+            }
             if let Some(c) = &s.coach {
                 let state = match (c.mode.as_str(), c.tips_on) {
                     ("off", _) => "off (you turned them off)".to_owned(),
@@ -1057,6 +1061,48 @@ mod tests {
         assert!(hook_budget_lines(text, &SetAside::default(), None).contains("no upgrade recorded"));
     }
 
+    /// The typed-turn check (DC-163 follow-up): `aiq status` names the count and the command, never prompt text;
+    /// `aiq typed-check` lists each group with its sign and opening.
+    #[test]
+    fn the_typed_check_shows_in_status_and_lists_its_groups() {
+        use aiq_home::typed_check::{Group, Signal, TypedCheck};
+        let none = TypedCheck { days: 30, counted: 933, flagged: 0, groups: vec![] };
+        assert_eq!(typed_check_line(&none), None);
+        assert_eq!(
+            render_typed_check(&none, &|_| String::new()),
+            "AIQ counted 933 prompts as typed in the last 30 days. None looks automated.\n"
+        );
+        let g = |signal, prompts, sessions, opening: &str| Group {
+            signal,
+            tool: "copilot-cli".into(),
+            opening: opening.into(),
+            prompts,
+            sessions,
+            last_ms: 0,
+        };
+        let c = TypedCheck {
+            days: 30,
+            counted: 933,
+            flagged: 17,
+            groups: vec![
+                g(Signal::Repeat, 16, 1, "Status from the nightly job: status"),
+                g(Signal::SoonAfterTurnEnd, 1, 1, "Parent update for this same task"),
+            ],
+        };
+        assert_eq!(
+            typed_check_line(&c).as_deref(),
+            Some("Counted as typed, but may be automated: 17 of 933 prompts in 30 days. List them: aiq typed-check\n")
+        );
+        let text = render_typed_check(&c, &|_| "2026-12-04".into());
+        assert!(
+            text.starts_with("AIQ counted 933 prompts as typed in the last 30 days. 17 may be automated:\n"),
+            "{text}"
+        );
+        assert!(text.contains("  16 Copilot CLI prompts in 1 session, the same opening, last 2026-12-04: \"Status from the nightly job: status…\"\n"), "{text}");
+        assert!(text.contains("  1 Copilot CLI prompt in 1 session, sent within a minute of the agent finishing, last 2026-12-04: \"Parent update"), "{text}");
+        assert!(text.ends_with("They still count. If you didn't type them, tell the AIQ team: their openings show what AIQ should leave out.\n"));
+    }
+
     #[test]
     fn status_says_when_most_of_a_tools_prompts_today_were_left_out() {
         let row = |left: u32, counted: u32, reason: &str| aiq_contracts::frames::AsideNow {
@@ -1232,6 +1278,95 @@ pub fn tips() -> ExitCode {
 
 /// `aiq progress`: each kind of task's typical rung in the last 14 days against the 14 before, read with
 /// the same snapshot AIQ home reads (read-only, no model call), so both show the same numbers; then the
+/// The typed-turn check over this computer's store (`aiq_home::typed_check`), read-only. None when there is no store
+/// or it can't be read (the check is a sign, never a reason for `aiq status` to fail).
+fn typed_check_now(paths: &Paths, days: i64) -> Option<aiq_home::typed_check::TypedCheck> {
+    let pack = aiq_domain::PackSource::load(&aiq_core::pack::BundledPack).ok()?;
+    let db = paths.db();
+    if !db.exists() {
+        return None;
+    }
+    let store = aiq_store::Store::open_read_only(&db).ok()?;
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    aiq_home::typed_check::from_store(&store, &pack, now, days).ok()
+}
+
+/// `aiq status`'s line when prompts counted as typed look automated. No prompt text: the help report carries it.
+fn typed_check_line(c: &aiq_home::typed_check::TypedCheck) -> Option<String> {
+    (c.flagged > 0).then(|| {
+        format!(
+            "Counted as typed, but may be automated: {} of {} prompts in {} days. List them: aiq typed-check\n",
+            c.flagged, c.counted, c.days
+        )
+    })
+}
+
+fn tool_name(surface: &str) -> &str {
+    match surface {
+        "claude-code" => "Claude Code",
+        "copilot-cli" => "Copilot CLI",
+        "vscode" => "VS Code",
+        other => other,
+    }
+}
+
+/// `aiq typed-check` as text: each group of flagged prompts with its sign and opening.
+fn render_typed_check(c: &aiq_home::typed_check::TypedCheck, day: &dyn Fn(i64) -> String) -> String {
+    use aiq_home::typed_check::Signal;
+    let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    if c.flagged == 0 {
+        return format!(
+            "AIQ counted {} as typed in the last {} days. None looks automated.\n",
+            plural(c.counted, "prompt", "prompts"),
+            c.days
+        );
+    }
+    let mut out = format!(
+        "AIQ counted {} as typed in the last {} days. {} may be automated:\n",
+        plural(c.counted, "prompt", "prompts"),
+        c.days,
+        c.flagged
+    );
+    for g in &c.groups {
+        let why = match g.signal {
+            Signal::Repeat => "the same opening",
+            Signal::SoonAfterTurnEnd => "sent within a minute of the agent finishing",
+        };
+        out += &format!(
+            "  {} {} {} in {}, {why}, last {}: \"{}…\"\n",
+            g.prompts,
+            tool_name(&g.tool),
+            if g.prompts == 1 { "prompt" } else { "prompts" },
+            plural(g.sessions, "session", "sessions"),
+            day(g.last_ms),
+            g.opening
+        );
+    }
+    out += "They still count. If you didn't type them, tell the AIQ team: their openings show what AIQ should leave out.\n";
+    out
+}
+
+/// `aiq typed-check [--days <n>]`.
+pub fn typed_check(rest: &[&str]) -> ExitCode {
+    let days = rest
+        .iter()
+        .position(|a| *a == "--days")
+        .and_then(|i| rest.get(i + 1))
+        .and_then(|d| d.parse::<i64>().ok())
+        .filter(|d| (1..=365).contains(d))
+        .unwrap_or(aiq_home::typed_check::DAYS);
+    match typed_check_now(&Paths::from_env(), days) {
+        Some(c) => {
+            print!("{}", render_typed_check(&c, &local_day));
+            ExitCode::SUCCESS
+        }
+        None => {
+            eprintln!("Could not read AIQ's store.");
+            ExitCode::from(1)
+        }
+    }
+}
+
 /// Milestones record.
 pub fn progress() -> ExitCode {
     let paths = Paths::from_env();

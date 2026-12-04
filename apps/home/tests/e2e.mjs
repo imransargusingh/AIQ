@@ -40,7 +40,7 @@ async function test(name, fn) {
   }
 }
 
-async function open(fixture, { theme, hash = "", width = 1280, height = 800, forced = false, edit, editTask, fail = [], clock = false, peek } = {}) {
+async function open(fixture, { theme, hash = "", width = 1280, height = 800, forced = false, edit, editTask, fail = [], clock = false, peek, check } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, forcedColors: forced ? "active" : "none" });
   const page = await ctx.newPage();
   const errors = [];
@@ -50,9 +50,9 @@ async function open(fixture, { theme, hash = "", width = 1280, height = 800, for
   const task = JSON.parse(readFileSync(join(fixtures, "task.json"), "utf8"));
   if (edit) edit(snapshot);
   if (editTask) editTask(task);
-  await page.addInitScript(([s, t, f, p]) => {
-    window.__AIQ_FIXTURE__ = { snapshot: s, task: t, calls: [], fail: f, peek: p };
-  }, [snapshot, task, fail, peek ?? null]);
+  await page.addInitScript(([s, t, f, p, c]) => {
+    window.__AIQ_FIXTURE__ = { snapshot: s, task: t, calls: [], fail: f, peek: p, check: c };
+  }, [snapshot, task, fail, peek ?? null, check ?? null]);
   if (clock) await page.clock.install();
   await page.goto(base + hash);
   if (theme) await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
@@ -1163,8 +1163,9 @@ for (const theme of ["light", "dark", "contrast"]) {
     assert.deepEqual(await axe(page), []);
     if (shots) await page.screenshot({ path: join(shots, `right-now-idle-${theme}.png`) });
     if (theme === "light") {
-      await page.getByTestId("right-now-hint").getByRole("button", { name: "Check it in Settings" }).click();
-      await page.waitForFunction(() => location.hash === "#settings");
+      // The hint opens "Is AIQ getting your prompts?" (design prompt-check), not Settings.
+      await page.getByTestId("right-now-hint").getByRole("button", { name: "Check where your prompts are" }).click();
+      await page.getByRole("dialog", { name: "Is AIQ getting your prompts?" }).waitFor();
     }
     assert.deepEqual(page.errors, []);
     await page.context().close();
@@ -1878,7 +1879,7 @@ await test("progress Home: kinds that moved up or down beyond chance, counts beh
     // Habit changes are one line under the map; the habits themselves live in Habits and tips.
     assert.match(t, /1 habit is growing: the steps that move a kind of task up\. See them in Habits and tips/);
     assert.match(t, /1 more kind of task: too few to say if it moved\. Each needs at least 3 analyzed tasks in both halves\. Show/);
-    await page.getByRole("button", { name: "Show" }).click();
+    await page.getByRole("button", { name: "Show", exact: true }).click();
     assert.equal(await page.getByRole("list", { name: "Kinds of task with too few tasks to say" }).getByRole("button").count(), 1);
     const v = await axe(page);
     assert.deepEqual(v, [], v.join("; "));
@@ -2907,6 +2908,80 @@ await test("tip history: a row opens the task the tip came from", async () => {
   const gone = await open("full", { hash: "#tips", edit: (s) => s.tips.forEach((t) => (t.task_id = "not-in-the-list")) });
   assert.equal(await gone.getByRole("button", { name: "Open its task" }).count(), 0);
   await gone.context().close();
+});
+
+// "Is AIQ getting your prompts?" (design prompt-check): the rows `aiq check --json` writes, made up here.
+const CHECK = (now) => ({
+  checked_ms: now,
+  days: 7,
+  state: "warn",
+  head: "GitHub Copilot isn't reaching AIQ",
+  sub: "AIQ found 6 prompts in the tools' own history that never arrived. Reconnect and AIQ adds them.",
+  rows: [
+    { tool: "copilot", name: "GitHub Copilot", state: "missing", say: "6 prompts in its own history since Thu 29 Oct never reached AIQ.", installed: true, connected: true, last_ms: now - 80 * H, missed: { sessions: 2, prompts: 6, first_ms: now - 80 * H, last_ms: now - H }, left_out_today: 0, maybe_automated: 2, fix: "reconnect" },
+    { tool: "claude-code", name: "Claude Code", state: "ok", say: "Your prompts are coming in. 14 runs an app started today aren't counted.", installed: true, connected: true, last_ms: now - 240_000, missed: { sessions: 0, prompts: 0, first_ms: null, last_ms: null }, left_out_today: 14, maybe_automated: 0, fix: null },
+    { tool: "vscode", name: "VS Code", state: "ok", say: "Tips show in VS Code. Its prompts come through GitHub Copilot.", installed: true, connected: true, last_ms: now - 3 * H, missed: { sessions: 0, prompts: 0, first_ms: null, last_ms: null }, left_out_today: 0, maybe_automated: 0, fix: null },
+  ],
+  not_read: ["GitHub Copilot app", "Claude on the web and phone", "cloud agents"],
+  defender_blocks: null,
+  save_errors: 0,
+});
+const quietHome = (s) => {
+  s.live = [];
+  s.starting = [];
+  s.setup.tools = s.setup.tools.map((t) => ({ ...t, present: true, hooked: true }));
+};
+
+await test("prompt check: says which tool's prompts never arrived, fixes it in one press, and names what AIQ can't read", async () => {
+  for (const theme of ["light", "dark"]) {
+    const now = JSON.parse(readFileSync(join(fixtures, "full.json"), "utf8")).now_ms;
+    const home = await open("full", { theme, edit: quietHome, check: CHECK(now), height: 1000 });
+    await home.getByTestId("prompt-check-open").click();
+    const dlg = home.getByRole("dialog", { name: "Is AIQ getting your prompts?" });
+    await dlg.getByTestId("pc-copilot").waitFor();
+    if (shots) await home.screenshot({ path: join(shots, `prompt-check-${theme}.png`) });
+    const t = await dlg.innerText();
+    assert.match(t, /GitHub Copilot isn't reaching AIQ\s+AIQ found 6 prompts in the tools' own history that never arrived\. Reconnect and AIQ adds them\./);
+    assert.match(await dlg.getByTestId("pc-copilot").innerText(), /GitHub Copilot\s+Missing prompts\s+6 prompts in its own history since Thu 29 Oct never reached AIQ\.\s+✓Installed\s+✓Connected\s+Last prompt /);
+    assert.match(await dlg.getByTestId("pc-claude-code").innerText(), /Coming in[\s\S]*Last prompt 4 min ago/);
+    assert.match(t, /Not read\s+GitHub Copilot app · Claude on the web and phone · cloud agents\. AIQ can't see these yet, so work there won't show\./);
+    assert.match(t, /Nothing was sent anywhere\./);
+    assert.ok(!/judge|watch|monitor/i.test(t), "wording rules");
+    assert.deepEqual(await axe(home), []);
+    if (theme === "light") {
+      await dlg.getByRole("button", { name: "Reconnect and add them" }).click();
+      await dlg.getByText("Every connected tool is reaching AIQ").waitFor();
+      const calls = await home.evaluate(() => window.__AIQ_FIXTURE__.calls.filter((c) => c.cmd.startsWith("prompt_check")).map((c) => [c.cmd, c.args]));
+      assert.deepEqual(calls, [["prompt_check", {}], ["prompt_check_fix", { tool: "copilot" }]]);
+      assert.equal(await dlg.getByRole("button", { name: "Reconnect and add them" }).count(), 0);
+      // See what's not counted closes the check and goes to the list on Home.
+      await dlg.getByRole("button", { name: "See what's not counted" }).click();
+      assert.equal(await home.getByRole("dialog", { name: "Is AIQ getting your prompts?" }).count(), 0);
+    }
+    assert.deepEqual(home.errors, []);
+    await home.context().close();
+  }
+});
+
+await test("prompt check: opens from the sidebar's Connected line and Ctrl K on any page, says when it can't read, and saves a diagnostics file", async () => {
+  const now = JSON.parse(readFileSync(join(fixtures, "full.json"), "utf8")).now_ms;
+  const page = await open("full", { hash: "#tasks", edit: quietHome, check: CHECK(now), fail: ["prompt_check"] });
+  await page.locator("nav.side .sidecheck").click();
+  const dlg = page.getByRole("dialog", { name: "Is AIQ getting your prompts?" });
+  await dlg.getByRole("button", { name: "Try again" }).waitFor();
+  assert.match(await dlg.innerText(), /AIQ couldn't finish the check/);
+  await page.evaluate(() => (window.__AIQ_FIXTURE__.fail = []));
+  await dlg.getByRole("button", { name: "Try again" }).click();
+  await dlg.getByTestId("pc-copilot").waitFor();
+  await dlg.getByRole("button", { name: "Save a diagnostics file…" }).click();
+  await page.getByRole("dialog", { name: "Save a diagnostics file" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+k");
+  await page.keyboard.type("getting your prompts");
+  await page.keyboard.press("Enter");
+  await page.getByRole("dialog", { name: "Is AIQ getting your prompts?" }).getByTestId("pc-copilot").waitFor();
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
 });
 
 await browser.close();

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prompt Check</title><style>
+:root { color-scheme: light dark; --bg:#f7f5ef; --panel:#fff; --text:#20201d;
+  --muted:#66645f; --line:#d9d5ca; --accent:#3157a4; --code:#f0eee7; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#171816; --panel:#20221f; --text:#f2f1eb; --muted:#b8b6ae;
+    --line:#3d403a; --accent:#8fb0ff; --code:#292c27; }
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text);
+  font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { width:min(920px,calc(100% - 32px)); margin:32px auto; padding:40px;
+  background:var(--panel); border:1px solid var(--line); border-radius:12px; }
+h1,h2,h3,h4,h5,h6 { line-height:1.2; margin:1.5em 0 .55em; }
+h1 { margin-top:0; font-size:2.2rem; } h2 { border-bottom:1px solid var(--line); padding-bottom:.3em; }
+a { color:var(--accent); } code { background:var(--code); padding:.12em .35em; border-radius:4px; }
+pre { overflow:auto; padding:16px; background:var(--code); border-radius:8px; }
+pre code { padding:0; } blockquote { margin:1em 0; padding:.2em 1em; color:var(--muted);
+  border-left:4px solid var(--line); }
+table { width:100%; border-collapse:collapse; margin:1em 0; display:block; overflow:auto; }
+th,td { padding:.55em .75em; border:1px solid var(--line); text-align:left; vertical-align:top; }
+th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); }
+.source { color:var(--muted); font-size:.9rem; margin-bottom:2rem; }
+@media (max-width:640px) { main { width:100%; margin:0; padding:24px 18px; border:0; border-radius:0; } }
+</style></head><body><main><div class="source">Rendered from prompt-check.md</div><h1>Is AIQ getting your prompts?</h1>
+<p><strong>Why.</strong> When prompts stop arriving, nothing in AIQ says so. The Right now card says a tool has been quiet, but quiet can mean &quot;not used&quot; or &quot;not reaching AIQ&quot;. Silent prompt loss is the top-priority bug class, and every cause so far (a tool update that changed hooks, Windows Defender blocking <code>aiq.exe</code>, a spool race, a set-aside rule) was found by the person, not by AIQ. Imran approved this design on 2026-12-04 from rendered mockups.</p>
+<h2>Where it opens</h2>
+<p>Nothing appears or disappears on its own. It opens from:</p>
+<ul><li>the Right now card: a &quot;Prompts not showing?&quot; link that is always there when no task is open, and the quiet-tool</li></ul>
+<p>hint, which now says &quot;Check where your prompts are&quot; (it used to send people to Settings);</p>
+<ul><li>the sidebar&#x27;s &quot;Connected: …&quot; line;</li><li>Ctrl K: &quot;Is AIQ getting your prompts?&quot;;</li><li>the CLI: <code>aiq check</code> (text) and <code>aiq check --json</code> (what Home reads).</li></ul>
+<h2>What it shows</h2>
+<ol><li><strong>A headline</strong> naming the one problem (paused, not running, missing prompts, a tool not connected), or green</li></ol>
+<p>&quot;Every connected tool is reaching AIQ&quot;.</p>
+<ol><li><strong>One row per connected tool</strong> (Claude Code, GitHub Copilot, VS Code): a coloured state, one sentence, small facts</li></ol>
+<p>(Installed, Connected, Last prompt) and at most one button.</p>
+<ol><li><strong>A &quot;Not read&quot; strip</strong>: GitHub Copilot app, Claude on the web and phone, cloud agents. AIQ can&#x27;t see these, and says</li></ol>
+<p>so instead of leaving people guessing.</p>
+<ol><li><strong>Check again</strong> and <strong>Save a diagnostics file…</strong> (the existing file).</li></ol>
+<p>The sentences are built once in Rust (<code>crates/aiq/src/check.rs</code>, <code>rows</code>), so Home and the CLI say the same thing. Home adds only times in its own words.</p>
+<h2>The history compare</h2>
+<p>Claude Code (<code>~/.claude/projects</code>) and Copilot CLI / VS Code agent mode (<code>~/.copilot/session-state</code>) keep their own history, the files <code>aiq import</code> already reads. Over the last 7 days, a session in that history is <strong>missed</strong> when it holds a typed prompt and AIQ&#x27;s hooks never delivered it, counted or set aside (<code>Store::live_session_ids</code>). Left out, because AIQ would leave them out anyway or could not have seen them:</p>
+<ul><li>AIQ&#x27;s own analysis sessions (<code>judge-sessions.txt</code>);</li><li>sessions the automated rule sets aside (<code>import::automated</code>) and folders set aside now;</li><li>prompts typed while AIQ was paused (the <code>paused</code> setting&#x27;s append-only history);</li><li>prompts from before the tool was connected (the mtime of AIQ&#x27;s hook file or install record);</li><li>the last 5 minutes (the hook&#x27;s spool drains on a 30 s tick).</li></ul>
+<p>Only whole sessions count. A prompt missing inside a delivered session (a steering message typed while the agent works) is filled by <code>aiq import</code> (<code>twins.rs</code>) and does not mean the connection is broken.</p>
+<table><thead><tr><th>Finding</th><th>Row says</th><th>Button</th></tr></thead><tbody><tr><td>Whole sessions in the history never reached AIQ</td><td>&quot;N prompts in its own history since &lt;day&gt; never reached AIQ.&quot;</td><td>Reconnect and add them (<code>aiq check --fix &lt;tool&gt;</code>: the tool&#x27;s own install with its backup, then <code>aiq import</code>)</td></tr><tr><td>Same, and Windows Defender blocked AIQ in that time (event 1121 naming <code>.aiq</code>)</td><td>adds &quot;Windows Defender blocked AIQ N times in that time.&quot;</td><td>Save a diagnostics file (users never change Defender settings)</td></tr><tr><td>Installed, not connected</td><td>&quot;AIQ isn&#x27;t connected to it, so its prompts don&#x27;t reach AIQ.&quot;</td><td>Connect</td></tr><tr><td>Prompts arrive</td><td>&quot;Your prompts are coming in.&quot; plus runs left out today and prompts that look automated (DC-164)</td><td>See what&#x27;s not counted</td></tr><tr><td>Hook reached AIQ but the prompt couldn&#x27;t be saved (API_AUTH, SPOOL_UNREADABLE, HOOK_TOO_LARGE)</td><td>headline adds &quot;N prompts couldn&#x27;t be saved; a diagnostics file shows why.&quot;</td><td>Save a diagnostics file</td></tr></tbody></table>
+<h2>Assumptions (marked in code)</h2>
+<ul><li><code>assume:</code> a tool&#x27;s history holds every session its hooks would have fired for. Confirm: <code>aiq check</code> on the laptop</li></ul>
+<p>shows nothing missed while prompts arrive. If false: a row says prompts are missing when they are not; the fix (reconnect, import) does no harm.</p>
+<ul><li><code>assume:</code> only Copilot CLI and VS Code agent mode write <code>~/.copilot/session-state</code>. If the GitHub Copilot app writes</li></ul>
+<p>there too, its chats count as missed Copilot prompts.</p>
+<ul><li><code>assume:</code> a person&#x27;s own account can read Defender&#x27;s Operational log. If not, the Defender count stays empty and the</li></ul>
+<p>row names no cause.</p>
+<h2>Cost and limits</h2>
+<p>Reads at most 500 history files changed in the last 7 days, newest first, on each open and each &quot;Check again&quot;. Nothing is stored or sent. Home logs each run&#x27;s time to <code>home.log</code> (<code>prompt_check</code>, <code>prompt_check_fix</code>). Follow-ups: a Home list for the prompts that look automated (today only <code>aiq typed-check</code> lists them), and a real row for the GitHub Copilot app if a way to read it is found.</p></main></body></html>

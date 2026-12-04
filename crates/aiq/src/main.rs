@@ -6,6 +6,7 @@
 //!   aiq install|uninstall claude-code, status, show <id>, pause, resume, config set daily-cap <n>, forget --all
 //!   aiq import, forget --imported                   history import (docs/specs/history-import.md)
 mod aside;
+mod check;
 mod cli;
 mod export;
 mod hook;
@@ -34,6 +35,10 @@ Usage:
   aiq status                          What AIQ is doing, tips today, store size, hook times
   aiq status --report                 Write that to a file you can send for help (no prompt text,
                                       folders shown as folder-1, folder-2)
+  aiq check [--json]                  Is AIQ getting your prompts? Each tool, against its own history (last 7 days)
+  aiq check --fix <tool>              Connect the tool again and add the prompts AIQ missed (claude-code, copilot, vscode)
+  aiq typed-check [--days <n>]        Prompts AIQ counted as typed that look automated (default: last 30 days);
+                                      they still count, the list shows what AIQ should leave out
   aiq show [card-id]                  A tip, why it showed, and the prompts behind it (no id: the latest)
   aiq pause | aiq resume              Pause or resume AIQ (saving and tips)
   aiq endpoint                        Where the core listens (used by the VS Code extension)
@@ -170,6 +175,8 @@ fn main() -> ExitCode {
         [verb @ ("helpful" | "not" | "snooze" | "off" | "on"), id, ..] => cli::tip_feedback(verb, id),
         ["tips", ..] => cli::tips(),
         ["progress", ..] => cli::progress(),
+        ["typed-check", rest @ ..] => cli::typed_check(rest),
+        ["check", rest @ ..] => check::cli(rest),
         ["flag", rest @ ..] => cli::flag(rest, false),
         ["unflag", rest @ ..] => cli::flag(rest, true),
         ["statusline", "copilot", ..] => statusline::run(),
