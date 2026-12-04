@@ -76,24 +76,37 @@ fn start_core_only() {
 }
 
 /// `aiq-home.exe --first-import`: what install.ps1 asks Explorer to run after a first install. Starts the core when
-/// none runs, then `aiq import` (past sessions) hidden, and exits without a window. install.ps1 never starts an AIQ
-/// exe itself: Defender's ransomware ASR rule refuses a just-copied exe started by a script host (DC-041, DC-165).
+/// none runs, connects the AI tools it finds (`aiq install --yes`, as the installer itself did before) and waits for
+/// that, starts `aiq import` (past sessions) hidden, then opens AIQ home. In that order, so AIQ home's setup finds
+/// the tools connected and never writes their settings at the same time. install.ps1 never starts an AIQ exe
+/// itself: Defender's ransomware ASR rule refuses a just-copied exe started by a script host (DC-041, DC-165).
 fn first_import_only() {
     start_core_only();
-    let t = Instant::now();
     let paths = Paths::from_env();
-    let mut c = std::process::Command::new(aiq_exe());
-    c.arg("import")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    let hidden = |args: &[&str]| {
+        let mut c = std::process::Command::new(aiq_exe());
+        c.args(args)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        c
+    };
+    if !aiq_core::control::setup_done(&paths) {
+        let t = Instant::now();
+        let r = hidden(&["install", "--yes"]).status();
+        log(&paths, "first_connect", t, &r.map_or_else(|e| format!("error {e}"), |s| format!("exit={:?}", s.code())));
     }
-    let r = c.spawn();
+    let t = Instant::now();
+    let r = hidden(&["import"]).spawn();
     log(&paths, "first_import", t, if r.is_ok() { "ok" } else { "error" });
+    let t = Instant::now();
+    let r = std::env::current_exe().and_then(|me| std::process::Command::new(me).spawn());
+    log(&paths, "first_open", t, if r.is_ok() { "ok" } else { "error" });
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
