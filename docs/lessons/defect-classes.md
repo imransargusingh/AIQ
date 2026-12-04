@@ -2301,6 +2301,38 @@ summary: >-
   run programs on the laptop from here. `pick_working` logs each check (`copilot-check … works=`) in `judge.log`.
 - **Rule:** find a tool's program by every way the tool reaches the computer, and check each one before you call it.
 
+### DC-168 — A surface that runs through another surface's hooks, read with that surface's name and text shape
+- **Signature:** 2026-12-04. Users of the GitHub Copilot app reported that AIQ did not seem to count their work.
+  Measured on the laptop (app 1.1.35, 2026-11-10): the app runs the Copilot runtime, which fires `~/.copilot/hooks`, so
+  AIQ did store its chat, but as **Copilot CLI**, and the prompt it stored was the app's context blocks
+  (`<copilot_tauri_workspace>` and three more, 2,032 characters of branch names, paths and instructions) with the
+  person's 250-character request last. The prompt counted as pasted with 11 file mentions, the analysis read the
+  blocks as the request, and Home never named the app.
+- **Why it survives:** a collector is named by the hook that fires, not by the program the person used. A new app on a
+  shared runtime raises no error: its turns arrive, are counted under the old name, and carry its own wrapper. Every
+  wrapper rule so far (DC-062 envelopes, DC-162 Copilot modes) was written for one shape after the person saw it.
+- **Sweep:** every reader of prompt text: live ingest (stored text, length, pasted, file mentions: `text::own_words`
+  via `person_words`), the live template rule (it read the hook's raw text: every app session opens the same way, so
+  eleven app sessions in one folder in a day would set the folder aside), Home's display of stored rows (its unwrap
+  loop only replaced envelope copies, so a wrapper's slice was shown whole), the analysis (reads through
+  `person_words`), import (reads Copilot's `data.content`: already the person's words). Clients: every Copilot session
+  names its client in `workspace.yaml` (`client_name`): 6,202 `github/cli`, 150 `vscode-agent-host`,
+  60 `github/autopilot`, 1 `vscode` of 6,725 on the laptop.
+- **Control (data):** schema v14 records the client on `surface_session` (live, read once from `workspace.yaml`) and
+  `import_session` (`aiq import`, reader 4, which re-reads every Copilot session once). Home carries it on each task
+  (`TaskRow.client`) and names the app from it (`taskTool`): "Copilot app".
+- **Control (tests):** `own_words_takes_the_request_out_of_the_copilot_apps_blocks`,
+  `copilot_app_prompts_are_stored_as_the_persons_words_with_their_client` (red without the unwrap, and red without the
+  template rule reading the person's words), `copilot_sessions_record_the_client_that_ran_them`,
+  `a_copilot_app_task_shows_the_request_and_names_its_client`,
+  `app_tasks_analyzed_with_the_apps_blocks_are_analyzed_again_once`, `client_name_reads_the_top_level_line_only`,
+  `session_client_reads_the_sessions_workspace_file`, and Home's `taskTool` unit test.
+- **Not covered:** chats the app runs in GitHub's cloud leave nothing on the computer. Analysis still runs through
+  Copilot CLI: a person with only the app sees "can't run Copilot CLI". The current app version is unmeasured (the
+  laptop last ran 1.1.35).
+- **Rule:** name a surface by the client the tool records, not by the hook that fired; read every tool's text through
+  the one `own_words`, rules included.
+
 ### DC-170 — A sweep that listed every instance of a class but fixed only some, leaving "left as is" lines live
 - **Signature:** 2026-12-04, an alpha user on Windows with Defender's ransomware ASR rule (C1DB55AB, set by IT) saw
   "Risky action blocked" again, after #170 and #182. Their upgrade-log.txt, measured: 18:16:16Z "the new aiq.exe did

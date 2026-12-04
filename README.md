@@ -1,7 +1,8 @@
 # AIQ
 
 A private coach for how you work with AI agents. AIQ learns from how you work in Claude Code, GitHub
-Copilot CLI and VS Code, on your own computer. It shows where each kind of task sits on a five-rung ladder,
+Copilot CLI, the GitHub Copilot app and VS Code, on your own computer. (The Copilot app's chats reach AIQ through
+Copilot's own connection; chats it runs in GitHub's cloud stay out of reach.) It shows where each kind of task sits on a five-rung ladder,
 which habits would move it up, and, at a natural pause, one short tip. Your prompts stay on your own computers.
 What does go out (analysis calls through your own Copilot or Claude Code, and update checks to GitHub) is in
 [AIQ privacy and terms](docs/privacy-and-terms.md).
