@@ -29,7 +29,7 @@ pub fn typed_message(e: &Value) -> Option<Typed> {
     let d = &e["data"];
     // Autopilot mode sends follow-up turns itself and marks them (measured 2026-11-15: a program's `copilot -p`
     // sessions passed as multi-prompt work because AIQ counted these). Only the person's own turns count.
-    if d["isAutopilotContinuation"].as_bool() == Some(true) {
+    if d["isAutopilotContinuation"].as_bool() == Some(true) || tool_sourced(d) {
         return None;
     }
     Some(Typed {
@@ -37,6 +37,74 @@ pub fn typed_message(e: &Value) -> Option<Typed> {
         ts_ms: ts_ms(&e["timestamp"]),
         text: d["content"].as_str().unwrap_or("").to_owned(),
     })
+}
+
+/// A message Copilot wrote into the session itself, not the person. Copilot names its source on these and on no typed
+/// message: `"autopilot"` (the "You have not yet marked the task as complete…" nudge) and `"memory"` (stored memories
+/// read in before a turn). Measured on the laptop 2026-12-04 over 55 main-line messages in 5 sessions: 8 `memory`, 5
+/// `autopilot`, 42 typed with no source. A message whose own `content` is empty carries the tool's text only in
+/// `transformedContent`: also the tool's (all 13 above).
+/// assume: Copilot never names a source on a message the person typed. Confirm: Home's Your data still lists typed
+/// Copilot prompts after this. If false: those turns are left out as "not typed" (Home's left-out line shows the count).
+fn tool_sourced(d: &Value) -> bool {
+    d["source"].as_str().is_some_and(|s| !s.eq_ignore_ascii_case("user"))
+        || d["content"].as_str().is_none_or(|c| c.trim().is_empty())
+}
+
+/// How far after a prompt's hook its log message may be stamped and still be that prompt's. Measured on the laptop
+/// 2026-12-04 over 56 live Copilot prompts: the message was stamped 0 to 66 ms after the hook, never before it.
+pub const MATCH_AFTER_MS: i64 = 5_000;
+/// How far before the hook a message may be stamped (clock steps between the two writers).
+pub const MATCH_BEFORE_MS: i64 = 250;
+
+/// The turn of the live prompt whose hook ran at `prompt_ms`, from the session's own log, read from its last `max_bytes`.
+/// Copilot's hook sends the text the model gets, which can be the tool's own: an autopilot nudge, or the person's words
+/// inside a mode's wrapper (`/fleet`: "You are now in fleet mode… User request: …"; plan mode: "[[PLAN]] I want to create
+/// an implementation plan… My request: …"). The log says who wrote the turn and keeps what the person typed apart, in
+/// `data.content`. Returns `Own` with the person's words, `Other` for a message the tool wrote (`typed_message` None),
+/// or `Unknown` when no message is stamped near the hook yet (Copilot writes it just after the hook runs), and the
+/// matched message's time. A memory message (no `delivery`) is never a turn's message: it is written just before the
+/// person's, 2 ms apart. A steering message fires no hook. `taken`: times already matched to the session's earlier
+/// prompts, so one message never matches two prompts.
+pub fn turn_at(
+    path: &Path,
+    prompt_ms: i64,
+    taken: &[i64],
+    max_bytes: u64,
+) -> (crate::projects::Turn, Option<i64>, Option<String>) {
+    use crate::projects::Turn;
+    use std::io::{Read, Seek, SeekFrom};
+    let unknown = (Turn::Unknown, None, None);
+    let Ok(mut f) = std::fs::File::open(path) else { return unknown };
+    let Ok(len) = f.metadata().map(|m| m.len()) else { return unknown };
+    let start = len.saturating_sub(max_bytes);
+    let mut buf = Vec::new();
+    if f.seek(SeekFrom::Start(start)).is_err() || f.take(max_bytes).read_to_end(&mut buf).is_err() {
+        return unknown;
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let mut best: Option<(i64, Value)> = None;
+    for l in text.lines().skip(usize::from(start > 0)).filter(|l| l.contains("\"user.message\"")) {
+        let Ok(v) = serde_json::from_str::<Value>(l) else { continue };
+        let d = &v["data"];
+        let turn_message = v.get("type").and_then(Value::as_str) == Some("user.message")
+            && v.get("agentId").is_none_or(Value::is_null)
+            && d["delivery"].as_str().is_some_and(|x| x != "steering");
+        let Some(ts) = ts_ms(&v["timestamp"]).filter(|_| turn_message) else { continue };
+        if taken.contains(&ts) || ts < prompt_ms - MATCH_BEFORE_MS || ts > prompt_ms + MATCH_AFTER_MS {
+            continue;
+        }
+        if best.as_ref().is_none_or(|(b, _)| ts < *b) {
+            best = Some((ts, v));
+        }
+    }
+    match best {
+        None => unknown,
+        Some((ts, v)) => match typed_message(&v) {
+            Some(t) => (Turn::Own, Some(ts), Some(t.text)),
+            None => (Turn::Other, Some(ts), None),
+        },
+    }
 }
 
 pub fn ts_ms(v: &Value) -> Option<i64> {
@@ -104,6 +172,42 @@ mod tests {
         // A replaced, shorter file is read from the start.
         std::fs::write(&p, format!("{}\n", msg("steering", "new", "2026-11-03T00:01:00Z"))).unwrap();
         assert_eq!(steering_since(&p, 10_000).unwrap().0.len(), 1);
+    }
+
+    #[test]
+    fn turn_at_reads_who_wrote_the_turn_near_the_hook() {
+        use crate::projects::Turn;
+        let d = tempfile::TempDir::new().unwrap();
+        let p = d.path().join("events.jsonl");
+        let hook = 1_796_152_150_019; // 2026-12-01T19:09:10.019Z
+        let at = |ms: i64| crate::sysclock::format_rfc3339_ms(ms);
+        let lines = [
+            // An earlier autopilot turn that fired no hook (most don't): never a later prompt's message.
+            json!({"type":"user.message","timestamp":at(hook - 30_000),"data":{"content":"","source":"autopilot",
+                "isAutopilotContinuation":true,"delivery":"idle"}}),
+            json!({"type":"user.message","timestamp":at(hook + 11),"data":{"content":"","source":"memory"}}),
+            json!({"type":"user.message","timestamp":at(hook + 13),"data":{"content":"fix it","delivery":"idle",
+                "transformedContent":"[[PLAN]] … My request: fix it"}}),
+            json!({"type":"user.message","agentId":"a1","timestamp":at(hook + 14),"data":{"content":"brief","delivery":"idle"}}),
+            json!({"type":"user.message","timestamp":at(hook + 15),"data":{"content":"also","delivery":"steering"}}),
+            json!({"type":"user.message","timestamp":at(hook + 9_000),"data":{"content":"","source":"autopilot",
+                "isAutopilotContinuation":true,"delivery":"idle"}}),
+        ];
+        std::fs::write(&p, lines.iter().map(|l| format!("{l}\n")).collect::<String>()).unwrap();
+        assert_eq!(turn_at(&p, hook, &[], 1 << 20), (Turn::Own, Some(hook + 13), Some("fix it".into())));
+        // Already matched to an earlier prompt: nothing else near the hook yet.
+        assert_eq!(turn_at(&p, hook, &[hook + 13], 1 << 20).0, Turn::Unknown);
+        assert_eq!(turn_at(&p, hook + 8_990, &[], 1 << 20), (Turn::Other, Some(hook + 9_000), None));
+        assert_eq!(turn_at(&d.path().join("none.jsonl"), hook, &[], 1 << 20).0, Turn::Unknown);
+    }
+
+    #[test]
+    fn typed_message_leaves_out_what_the_tool_wrote() {
+        let m = |data: Value| json!({"type":"user.message","timestamp":"2026-12-01T00:00:00Z","data":data});
+        assert!(typed_message(&m(json!({"content":"go","delivery":"idle"}))).is_some());
+        assert!(typed_message(&m(json!({"content":"go","delivery":"idle","source":"user"}))).is_some());
+        assert!(typed_message(&m(json!({"content":"x","delivery":"idle","source":"autopilot"}))).is_none());
+        assert!(typed_message(&m(json!({"content":"","delivery":"idle","transformedContent":"nudge"}))).is_none());
     }
 
     #[test]

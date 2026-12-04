@@ -2138,3 +2138,32 @@ summary: >-
   `a_copilot_that_fails_at_once_gives_its_shape_and_cause_word`, `a_cause_keeps_its_shape_and_nothing_else`,
   `failures_wait_out_a_back_off_and_a_missing_tool_stops_its_provider` (health file, no tool words).
 - **Rule:** when one computer can fail in a way only it can see, the reason travels with the data it already syncs.
+
+### DC-162 — A tool's own turn read as the person's, because the hook sends the text the model gets
+- **Signature:** 2026-12-04. Imran found two prompts in a Copilot CLI task shown as his that Copilot wrote: autopilot's
+  "You have not yet marked the task as complete using the task_complete tool…" nudge, and `/fleet`'s instructions
+  ("You are now in fleet mode…") around his request. The laptop store held 21 nudges, 40 fleet prompts and 5 plan-mode
+  prompts ("[[PLAN]] I want to create an implementation plan… My request: …") as typed. Copilot's
+  `userPromptSubmitted` hook sends the text the model gets, which can be the tool's own words; AIQ read only that text.
+- **Why it survives:** AIQ's per-turn "who typed this" rule read Claude Code's transcript only. Copilot's own log says
+  who wrote each turn (`data.source`, `isAutopilotContinuation`) and keeps what the person typed apart
+  (`data.content`, beside `transformedContent`), but the live core never asked it; import already read `content`.
+  Each text rule (TOOL, WRAP) listed openings seen so far, so every new nudge or mode was a new miss.
+- **Sweep:** Copilot CLI and VS Code live prompts (fixed: read from the session log, `copilot_log::turn_at`). Import
+  (already `content`; `typed_message` now also leaves out any message with a `source` or no words of the person's).
+  Rows stored before this or synced from an older AIQ: Home, analysis, labels and tips read them through
+  `text::own_words` (`MODE_WRAPPERS`) and rule TOOL (the nudge's opening). Not covered: a Stop hook's text that
+  Copilot logs as a queued message with no source (a Devbox hook's lines; rule FAST catches those sent within 5 s).
+- **Control (build):** `copilot_log::turn_at` matches a live prompt to the main-line message Copilot stamps 0 to 66 ms
+  after its hook (memory messages and steering messages never match); `Other` when the tool wrote it, the person's
+  `content` stored when the hook sent a wrapper. A prompt whose message is not written yet waits, like Claude Code's
+  (`typed_gate`), and counts as the person's after `TURN_WAIT_MS`: a typed turn is never lost to a slow write.
+- **Control (tests):** `copilot_turns_the_tool_wrote_are_read_from_its_log_and_left_out`,
+  `copilot_prompts_with_no_log_are_counted_at_once`, `turn_at_reads_who_wrote_the_turn_near_the_hook`,
+  `typed_message_leaves_out_what_the_tool_wrote`, `own_words_takes_the_request_out_of_a_copilot_mode_wrapper`,
+  `a_copilot_fleet_task_shows_the_request_and_not_the_tools_nudge`.
+- **Measured (laptop, 2026-12-04, 307 live Copilot prompts):** 274 the person's (6 now stored as his words without
+  plan mode's wrapper), 5 the tool's (all autopilot nudges), 0 typed prompts left out; 3 hook prompts whose message
+  came 5 to 23 s late wait 10 s, then count.
+- **Rule:** when a tool's own record says who wrote a turn, read it there; a list of known texts is only the backstop
+  for rows stored before.

@@ -127,6 +127,9 @@ pub fn stem(w: &str) -> String {
 /// of a new Projects task is no longer `other`. If false: the prompt is passed on whole, as before this.
 pub fn own_words(prompt: &str) -> std::borrow::Cow<'_, str> {
     let t = prompt.trim_start();
+    if let Some(words) = mode_request(t) {
+        return words.into();
+    }
     if !t.starts_with("<wake") {
         return prompt.into();
     }
@@ -149,6 +152,26 @@ pub fn own_words(prompt: &str) -> std::borrow::Cow<'_, str> {
         None if !all.is_empty() => all.join("\n").into(),
         None => prompt.into(),
     }
+}
+
+/// Copilot CLI modes that send the person's request inside the tool's own instructions, as (opening, the line the
+/// request follows). The live core reads the person's words from Copilot's log (`aiq_core::copilot_log::turn_at`);
+/// this is for prompts stored before that, or synced from a computer running an older AIQ. Measured in the laptop
+/// store 2026-12-04: 40 `/fleet` prompts ("You are now in fleet mode… User request: …") and 5 plan-mode prompts
+/// ("[[PLAN]] I want to create an implementation plan… My request: …"); Copilot's log held the person's words alone.
+pub const MODE_WRAPPERS: [(&str, &str); 2] = [
+    ("You are now in fleet mode.", "\nUser request:"),
+    ("[[PLAN]] I want to create an implementation plan.", "\nMy request:"),
+];
+
+/// The person's request inside a Copilot mode's wrapper (`MODE_WRAPPERS`), trimmed; None for any other prompt, or a
+/// wrapper with no request line (left whole).
+/// assume: Copilot puts the request last, after that line. Confirm: a new `/fleet` task's prompt reads as typed. If
+/// false: the prompt shows from that line on, still the person's words but with whatever Copilot added after it.
+fn mode_request(t: &str) -> Option<&str> {
+    let (_, line) = MODE_WRAPPERS.iter().find(|(open, _)| t.starts_with(open))?;
+    let at = t.find(line)?;
+    Some(t[at + line.len()..].trim()).filter(|w| !w.is_empty())
 }
 
 fn unescape(s: &str) -> String {
@@ -208,6 +231,21 @@ mod tests {
             "a typed prompt about XML is not an envelope"
         );
         assert_eq!(own_words("fix the login test"), "fix the login test");
+    }
+
+    #[test]
+    fn own_words_takes_the_request_out_of_a_copilot_mode_wrapper() {
+        let fleet = "You are now in fleet mode. Dispatch sub-agents (via the task tool) in parallel to do the work.\n\n\
+                     **Parallel Execution**\n- Dispatch independent work simultaneously\n\n\
+                     Now proceed with the user's request using fleet mode.\n\nUser request: Resume the build.\n Ship it.";
+        assert_eq!(own_words(fleet), "Resume the build.\n Ship it.");
+        let plan = "[[PLAN]] I want to create an implementation plan. Please:\n1. Analyze the codebase\n\n\
+                    My request: Let's plan the review";
+        assert_eq!(own_words(plan), "Let's plan the review");
+        let no_request = "You are now in fleet mode. Dispatch sub-agents.";
+        assert_eq!(own_words(no_request), no_request, "no request line: left whole");
+        let quoted = "why does it say \"You are now in fleet mode.\nUser request: x\"?";
+        assert_eq!(own_words(quoted), quoted, "only a prompt that opens with the wrapper");
     }
 
     #[test]

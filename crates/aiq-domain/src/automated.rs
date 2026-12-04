@@ -132,14 +132,21 @@ pub fn sent_by_turn_end_hook(gap_ms: Option<i64>, chars: usize, pasted: bool) ->
 /// Rule TOOL: openings the tool itself writes into a session as a prompt. Copilot CLI sends a background agent's or
 /// shell's end as `<system_notification> Agent "…" has finished…` and a scheduled run as `[Scheduled prompt #N] …`.
 /// Measured 2026-11-12 over the laptop store with the Devbox's synced rows: 31 notifications and 26 scheduled prompts,
-/// none typed (each followed a background run or a schedule the person had set).
+/// none typed (each followed a background run or a schedule the person had set). Autopilot's nudge when a turn ends
+/// without `task_complete`: the live core reads it as the tool's from Copilot's log (`aiq_core::copilot_log::turn_at`,
+/// `source = "autopilot"`); this opening covers the 21 stored before that (laptop store 2026-12-04, 15 sessions).
 /// assume: nobody types a prompt that opens with these exact marks. If false: that prompt is left out as "not typed"
 /// (Home's left-out line shows the count).
-pub const TOOL_OPENINGS: [&str; 2] = ["<system_notification>", "[scheduled prompt #"];
+pub const TOOL_OPENINGS: [&str; 3] = [
+    "<system_notification>",
+    "[scheduled prompt #",
+    "you have not yet marked the task as complete using the task_complete tool",
+];
 
 /// Rule TOOL for one prompt: it opens with one of `TOOL_OPENINGS` (case and leading space ignored).
 pub fn written_by_tool(prompt: &str) -> bool {
-    let head: String = prompt.trim_start().chars().take(24).collect::<String>().to_lowercase();
+    let n = TOOL_OPENINGS.iter().map(|o| o.chars().count()).max().unwrap_or(0);
+    let head: String = prompt.trim_start().chars().take(n).collect::<String>().to_lowercase();
     TOOL_OPENINGS.iter().any(|o| head.starts_with(o))
 }
 
@@ -150,12 +157,12 @@ pub fn written_by_tool(prompt: &str) -> bool {
 pub const ENVELOPE_OPENINGS: [&str; 6] =
     ["<wake ", "<relay ", "<coordinator-relay", "<task-notification", "<scheduled-task", "<project_claude_message"];
 
-/// What a prompt says the person typed: the prompt itself; for a `<wake …>` envelope, the person's own message in it
+/// What a prompt says the person typed: the prompt itself (a Copilot mode's wrapper taken off); for a `<wake …>` envelope, the person's own message in it
 /// (`text::own_words`, the one definition); None for an envelope with no message from a person (not typed).
 pub fn person_words(prompt: &str) -> Option<std::borrow::Cow<'_, str>> {
     let t = prompt.trim_start();
     if !ENVELOPE_OPENINGS.iter().any(|o| t.starts_with(o)) {
-        return Some(std::borrow::Cow::Borrowed(prompt));
+        return Some(crate::text::own_words(prompt)); // the prompt, or a Copilot mode's request (`text::MODE_WRAPPERS`)
     }
     match crate::text::own_words(prompt) {
         w @ std::borrow::Cow::Owned(_) => Some(w),
@@ -369,6 +376,10 @@ mod tests {
         assert!(!written_by_tool("keep going"));
         assert!(!written_by_tool("why did the scheduled prompt #3 fail?"), "only the opening counts");
         assert!(!written_by_tool("what does <system_notification> mean here?"));
+        assert!(written_by_tool(
+            "You have not yet marked the task as complete using the task_complete tool. If you were planning, stop."
+        ));
+        assert!(!written_by_tool("You have not yet marked the PR as ready, do that now"), "a person's own sentence");
     }
 
     #[test]
