@@ -693,3 +693,30 @@ button.tf-more:hover{filter:brightness(1.15)}
 p .gd-team{margin-right:4px}
 .gd-teambox{display:flex;flex-direction:column;gap:2px}
 .gd-teamname{font-size:20px;line-height:1.3}
+
+/* "Is AIQ getting your prompts?" (promptCheck.tsx): a green or amber head, one row per tool with its own colour edge. */
+dialog.pc-dlg{width:min(680px,calc(100% - 32px))}
+.dialog.pc{max-width:none;gap:var(--s5)}
+.pc-top{display:flex;justify-content:space-between;align-items:baseline}
+.pc-top h2{margin:0;font:var(--t-heading)}
+.pc-head{display:flex;gap:var(--s4);align-items:flex-start;padding:var(--s4) var(--s5);border-radius:var(--r-md);border:1px solid}
+.pc-head p{margin:var(--s1) 0 var(--s2)}
+.pc-head.ok{border-color:color-mix(in srgb,var(--success) 45%,transparent);background:color-mix(in srgb,var(--success) 9%,var(--surface))}
+.pc-head.warn{border-color:color-mix(in srgb,var(--warning) 45%,transparent);background:color-mix(in srgb,var(--warning) 10%,var(--surface))}
+.pc-mark{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font-weight:700;color:var(--surface)}
+.pc-mark.ok{background:var(--success)}.pc-mark.warn{background:var(--warning)}
+.pc-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--s3)}
+.pc-row{border:1px solid var(--hairline);border-left:4px solid var(--hairline);border-radius:var(--r-sm);padding:var(--s3) var(--s4);display:flex;flex-direction:column;gap:var(--s2)}
+.pc-row p{margin:0}
+.pc-row.ok{border-left-color:var(--success)}
+.pc-row.missing,.pc-row.off{border-left-color:var(--warning);background:color-mix(in srgb,var(--warning) 5%,var(--surface))}
+.pc-name{display:flex;justify-content:space-between;align-items:center;gap:var(--s3)}
+.pc-facts{display:flex;flex-wrap:wrap;gap:var(--s4)}
+.pc-facts i{font-style:normal;margin-right:var(--s1)}
+.pc-facts .yes i{color:var(--success)}
+.pc-acts{display:flex;gap:var(--s4);align-items:center}
+.pc-none{display:flex;gap:var(--s3);align-items:center;padding:var(--s3) var(--s4);border:1px dashed var(--hairline);border-radius:var(--r-sm)}
+.pc-foot{display:flex;justify-content:space-between;align-items:center;gap:var(--s4);border-top:1px solid var(--hairline);padding-top:var(--s4)}
+.pc-foot .row{flex-wrap:nowrap;white-space:nowrap}
+.sidecheck{color:inherit;text-align:left;text-decoration:underline dotted;padding:0}
+@media (max-width:560px){.pc-foot{flex-direction:column;align-items:flex-start}}

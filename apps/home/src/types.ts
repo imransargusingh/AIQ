@@ -730,3 +730,32 @@ export interface SavedFile {
   folder: string;
   message: string | null;
 }
+
+/** "Is AIQ getting your prompts?" (`aiq check --json`, crates/aiq/src/check.rs `Check`): each connected tool against
+ *  its own history on this computer. The sentences are written in Rust once, so Home and the CLI say the same. */
+export interface PromptCheck {
+  checked_ms: number;
+  days: number;
+  state: "ok" | "warn" | "paused" | "stopped";
+  head: string;
+  sub: string;
+  rows: PromptCheckRow[];
+  not_read: string[];
+  /** Windows Defender blocks naming AIQ in the window; null when not read. */
+  defender_blocks: number | null;
+  save_errors: number;
+}
+
+export interface PromptCheckRow {
+  tool: "claude-code" | "copilot" | "vscode";
+  name: string;
+  state: "ok" | "quiet" | "missing" | "off" | "absent";
+  say: string;
+  installed: boolean;
+  connected: boolean;
+  last_ms: number | null;
+  missed: { sessions: number; prompts: number; first_ms: number | null; last_ms: number | null };
+  left_out_today: number;
+  maybe_automated: number;
+  fix: "reconnect" | "connect" | "diagnostics" | null;
+}

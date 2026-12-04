@@ -5,7 +5,7 @@
 use aiq_contracts::codes;
 use aiq_domain::clock::{Now, local_day};
 use rusqlite::{Connection, OptionalExtension, params};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 pub mod forget;
@@ -1482,6 +1482,47 @@ impl Store {
             .map_err(err(codes::STORE_OPEN))?;
         let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err(codes::STORE_OPEN))?;
         rows.collect::<std::result::Result<_, _>>().map_err(err(codes::STORE_OPEN))
+    }
+
+    /// Every live session id this computer's hooks delivered, counted or set aside, as (surface, id in lower case).
+    /// The prompt check (`aiq check`) reads it to tell which sessions in a tool's own history never reached AIQ.
+    /// Sessions synced from another computer carry that computer's ids, which a local history never holds.
+    pub fn live_session_ids(&self) -> Result<HashSet<(String, String)>> {
+        let aside = if self.has_table("set_aside_session")? {
+            " UNION SELECT surface, lower(surface_session_id) FROM set_aside_session"
+        } else {
+            ""
+        };
+        let mut st = self
+            .conn
+            .prepare(&format!("SELECT surface, lower(surface_session_id) FROM surface_session{aside}"))
+            .map_err(err(codes::STORE_OPEN))?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err(codes::STORE_OPEN))?;
+        rows.collect::<rusqlite::Result<HashSet<_>>>().map_err(err(codes::STORE_OPEN))
+    }
+
+    /// Each surface's newest prompt typed on this computer (synced rows from other computers left out), newest first.
+    pub fn newest_prompt_by_surface(&self) -> Result<Vec<(String, i64)>> {
+        let here = if self.has_column("event", "computer")? { " AND computer IS NULL" } else { "" };
+        let mut st = self
+            .conn
+            .prepare(&format!(
+                "SELECT surface, max(ts_utc_ms) FROM event WHERE kind = 'prompt'{here} GROUP BY surface ORDER BY 2 DESC"
+            ))
+            .map_err(err(codes::STORE_OPEN))?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err(codes::STORE_OPEN))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err(codes::STORE_OPEN))
+    }
+
+    /// Every change of one setting, oldest first, as (utc_ms, value). `setting_change` is append-only, so this is
+    /// the setting's whole history (the prompt check reads when AIQ was paused).
+    pub fn setting_history(&self, key: &str) -> Result<Vec<(i64, String)>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT utc_ms, value FROM setting_change WHERE key = ?1 ORDER BY utc_ms, rowid")
+            .map_err(err(codes::STORE_OPEN))?;
+        let rows = st.query_map([key], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err(codes::STORE_OPEN))?;
+        rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err(codes::STORE_OPEN))
     }
 
     /// The store already holds events for this session.

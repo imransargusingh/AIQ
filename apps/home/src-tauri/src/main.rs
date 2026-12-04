@@ -507,6 +507,52 @@ async fn set_aside_peek(folder: String) -> Result<serde_json::Value, String> {
     .await?
 }
 
+/// "Is AIQ getting your prompts?": `aiq check --json`, each tool against its own history on this computer. Reads
+/// only; nothing is stored or sent. Its time is logged (home.log), so a slow history read shows.
+#[tauri::command]
+async fn prompt_check() -> Result<serde_json::Value, String> {
+    blocking(|| {
+        let t = Instant::now();
+        let r = check_json(&["check", "--json"]);
+        log(&Paths::from_env(), "prompt_check", t, if r.is_ok() { "ok" } else { "error" });
+        r
+    })
+    .await?
+}
+
+/// The check's Reconnect / Connect button: `aiq check --fix <tool>` (the tool's settings change the way setup
+/// changes them, with AIQ's backup, then `aiq import` adds the prompts AIQ missed), then the check again.
+#[tauri::command]
+async fn prompt_check_fix(tool: String) -> Result<serde_json::Value, String> {
+    blocking(move || {
+        let t = Instant::now();
+        let paths = Paths::from_env();
+        if !disconnectable(&tool) {
+            return Err("Not changed: AIQ doesn't know that tool.".to_string());
+        }
+        let r = match run_aiq(&["check", "--fix", &tool]) {
+            Ok((true, _, _)) => check_json(&["check", "--json"]),
+            Ok((false, out, err)) => {
+                Err(if err.is_empty() { out.trim().lines().last().unwrap_or("").to_string() } else { err })
+            }
+            Err(m) => Err(m),
+        };
+        log(&paths, "prompt_check_fix", t, &format!("{tool} {}", if r.is_ok() { "ok" } else { "error" }));
+        r
+    })
+    .await?
+}
+
+fn check_json(args: &[&str]) -> Result<serde_json::Value, String> {
+    match run_aiq(args) {
+        Ok((true, out, _)) => {
+            serde_json::from_str(out.trim()).map_err(|_| "AIQ answered in a way Home can't read.".to_string())
+        }
+        Ok((false, out, err)) => Err(if out.trim().is_empty() { err } else { out.trim().to_string() }),
+        Err(m) => Err(m),
+    }
+}
+
 /// The task page's "Try now": analyze this one task now (`aiq judge --task <id>`), whatever its retry wait says.
 /// Waits for the run (one or two calls, each at most 2 minutes) so the page can show the result. The id goes to
 /// AIQ's own binary as one argument, never through a shell.
@@ -889,6 +935,8 @@ fn main() {
             disconnect_tool,
             include_folder,
             set_aside_peek,
+            prompt_check,
+            prompt_check_fix,
             judge_preview,
             open_privacy,
             open_sign_in,
