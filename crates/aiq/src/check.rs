@@ -17,7 +17,9 @@
 //! assume: only Copilot CLI and VS Code agent mode write `~/.copilot/session-state` (the GitHub Copilot app keeps
 //! its own folders). If false: the app's chats count as missed Copilot prompts. Asked the GitHub app thread 12-04.
 //!
-//! Reads only on this computer, stores nothing, sends nothing. `--fix` changes the tool's settings the way
+//! Reads only on this computer and sends nothing. It keeps one small file, `prompt-check.json` (counts and times per
+//! tool, never a prompt or a folder), so the Copilot status line and Claude Code can say "prompts didn't arrive"
+//! between checks (`aiq_core::presence`); the core reruns the check every hour to keep it current. `--fix` changes the tool's settings the way
 //! `aiq install <tool> --yes` does (with its backup) and then runs `aiq import`.
 use crate::import::{self, COPILOT, Parsed, RuleInput, judge_ids, tool_home};
 use aiq_contracts::pack::AutomatedParams;
@@ -449,6 +451,12 @@ fn mtime_ms(p: &std::path::Path) -> Option<i64> {
 /// Read every fact the rows need. Best-effort per fact: one that can't be read is left at its "nothing found"
 /// value, so the check never fails because one source is missing.
 pub fn gather(paths: &Paths) -> Facts {
+    gather_with(paths, true)
+}
+
+/// `gather`, and Defender's log only when `why` (the hourly background check needs only the counts, so it starts no
+/// `wevtutil`).
+fn gather_with(paths: &Paths, why: bool) -> Facts {
     let local = chrono::Local::now();
     let now = local.timestamp_millis();
     let offset_min = local.offset().local_minus_utc() / 60;
@@ -522,7 +530,7 @@ pub fn gather(paths: &Paths) -> Facts {
         f.missed = missed(&history, &c);
     }
     // Why, when something is missing: only then is Defender's log read.
-    if f.missed.values().any(|m| m.sessions > 0) {
+    if why && f.missed.values().any(|m| m.sessions > 0) {
         f.defender_blocks = defender_blocks(DAYS);
     }
     if f.core
@@ -572,7 +580,7 @@ pub fn cli(args: &[&str]) -> ExitCode {
     let paths = Paths::from_env();
     match args {
         [] => {
-            let f = gather(&paths);
+            let f = gather_and_record(&paths);
             let off = f.offset_min;
             let nowv = f.now_ms;
             let c = rows(&f);
@@ -580,7 +588,7 @@ pub fn cli(args: &[&str]) -> ExitCode {
             ExitCode::SUCCESS
         }
         ["--json"] => {
-            let c = rows(&gather(&paths));
+            let c = rows(&gather_and_record(&paths));
             println!("{}", serde_json::to_string(&c).unwrap_or_else(|_| "{}".into()));
             ExitCode::SUCCESS
         }
@@ -608,7 +616,56 @@ fn fix(tool: &str) -> ExitCode {
     if code != ExitCode::SUCCESS || tool == "vscode" {
         return code;
     }
-    crate::import::cli(&[])
+    let code = crate::import::cli(&[]);
+    // The import added the missed sessions: say so on the status line now, not at the next hourly check.
+    gather_and_record(&Paths::from_env());
+    code
+}
+
+/// What the status line reads: per tool family, the prompts that never arrived and the newest one's time.
+pub fn gaps(f: &Facts) -> aiq_core::presence::Gaps {
+    let missing = f
+        .missed
+        .iter()
+        .filter_map(|(fam, m)| {
+            Some(((*fam).to_owned(), aiq_core::presence::Gap { prompts: m.prompts, last_ms: m.last_ms? }))
+        })
+        .filter(|(_, g)| g.prompts > 0)
+        .collect();
+    aiq_core::presence::Gaps { checked_ms: f.now_ms, missing }
+}
+
+/// Run the check and keep its result for the status line. Best-effort: a file that can't be written leaves the
+/// last one, which goes stale and is then ignored (`presence::GAPS_STALE_MS`).
+pub fn gather_and_record(paths: &Paths) -> Facts {
+    record(paths, gather(paths))
+}
+
+fn record(paths: &Paths, f: Facts) -> Facts {
+    if let Err(e) = aiq_core::presence::write_gaps(paths, &gaps(&f)) {
+        tracing::warn!(error = %e, "prompt check result not kept");
+    }
+    f
+}
+
+/// First check this long after the core starts (its own start work goes first), then every [`RECHECK_EVERY`].
+const RECHECK_FIRST: Duration = Duration::from_secs(10 * 60);
+/// simplify: a fixed hour. Ceiling: a gap shows up to an hour late on the status line (Home's check is live).
+/// Upgrade trigger: a person reports a gap the line said nothing about for over an hour.
+const RECHECK_EVERY: Duration = Duration::from_secs(3600);
+
+/// The core's hourly prompt check, so "prompts didn't arrive" reaches the status line without anyone opening Home.
+pub fn start_background(paths: Paths) {
+    std::thread::spawn(move || {
+        std::thread::sleep(RECHECK_FIRST);
+        loop {
+            let started = std::time::Instant::now();
+            let f = record(&paths, gather_with(&paths, false));
+            let missing: u32 = f.missed.values().map(|m| m.prompts).sum();
+            tracing::info!(ms = started.elapsed().as_millis() as u64, missing, "core.prompt_check");
+            std::thread::sleep(RECHECK_EVERY);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -652,6 +709,25 @@ mod tests {
         p: &'a AutomatedParams,
     ) -> Compare<'a> {
         Compare { live, set_aside: empty, include: empty, window, paused, params: p }
+    }
+
+    #[test]
+    fn the_status_line_file_keeps_only_tools_with_missed_prompts_and_no_text() {
+        let mut f = Facts { now_ms: NOW, ..Default::default() };
+        f.missed.insert(
+            import::COPILOT,
+            Missed { sessions: 1, prompts: 3, first_ms: Some(NOW - 2 * H), last_ms: Some(NOW - H) },
+        );
+        f.missed.insert(import::CLAUDE, Missed::default());
+        let g = gaps(&f);
+        assert_eq!(g.checked_ms, NOW);
+        assert_eq!(g.missing.len(), 1);
+        assert_eq!(g.missing["copilot-cli"], aiq_core::presence::Gap { prompts: 3, last_ms: NOW - H });
+        let json = serde_json::to_string(&g).unwrap();
+        assert_eq!(
+            json,
+            format!(r#"{{"checked_ms":{NOW},"missing":{{"copilot-cli":{{"prompts":3,"last_ms":{}}}}}}}"#, NOW - H)
+        );
     }
 
     #[test]

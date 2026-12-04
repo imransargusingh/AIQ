@@ -5,7 +5,10 @@
 //! `additionalContext`, `decision` or `continue`. Copilot: stderr is always empty; stdout is empty, or on
 //! a Copilot CLI `agentStop` exactly one display-only `{"type":"progress",…}` line with the tip (setting
 //! `copilot_tip_in_chat`, default on); never `decision`, `additionalContext` or exit code 2.
-use aiq_contracts::card::{claude_code_note_message, claude_code_system_message, copilot_progress_message_with_tool};
+use aiq_contracts::card::{
+    claude_code_attention_message, claude_code_note_message, claude_code_system_message,
+    copilot_progress_message_with_tool,
+};
 use aiq_contracts::codes;
 use aiq_contracts::event::{EventBody, EventV1, MAX_PROMPT_BYTES, PromptPayload, SCHEMA, StopPayload, cap_text};
 use aiq_contracts::frames::{Request, SpoolLine, TakeCardReply};
@@ -298,8 +301,16 @@ fn inner_outcome(paths: &Paths, host: &str, event: &str, start: Instant, marks: 
                     // No tip: a milestone just earned, said once in the conversation (Claude Code only).
                     // simplify: printed without a "shown" confirmation; a note lost here is still on the Milestones
                     // page. Upgrade trigger: a note reported missing from a turn end that printed nothing.
-                    Ok(TakeCardReply { card: None, note: Some(note), plain, .. }) if host != "copilot" => {
-                        let text = claude_code_note_message(&note, color_allowed() && !plain);
+                    // Or, at a session's first turn end, the line that says AIQ is here (`presence`).
+                    Ok(TakeCardReply { card: None, note: Some(note), plain, note_attention, .. })
+                        if host != "copilot" =>
+                    {
+                        let color = color_allowed() && !plain;
+                        let text = if note_attention {
+                            claude_code_attention_message(&note, color)
+                        } else {
+                            claude_code_note_message(&note, color)
+                        };
                         let mut out = std::io::stdout().lock();
                         if writeln!(out, "{text}").and_then(|_| out.flush()).is_err() {
                             "note-unprinted"

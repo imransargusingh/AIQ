@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Presence</title><style>
+:root { color-scheme: light dark; --bg:#f7f5ef; --panel:#fff; --text:#20201d;
+  --muted:#66645f; --line:#d9d5ca; --accent:#3157a4; --code:#f0eee7; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#171816; --panel:#20221f; --text:#f2f1eb; --muted:#b8b6ae;
+    --line:#3d403a; --accent:#8fb0ff; --code:#292c27; }
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text);
+  font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { width:min(920px,calc(100% - 32px)); margin:32px auto; padding:40px;
+  background:var(--panel); border:1px solid var(--line); border-radius:12px; }
+h1,h2,h3,h4,h5,h6 { line-height:1.2; margin:1.5em 0 .55em; }
+h1 { margin-top:0; font-size:2.2rem; } h2 { border-bottom:1px solid var(--line); padding-bottom:.3em; }
+a { color:var(--accent); } code { background:var(--code); padding:.12em .35em; border-radius:4px; }
+pre { overflow:auto; padding:16px; background:var(--code); border-radius:8px; }
+pre code { padding:0; } blockquote { margin:1em 0; padding:.2em 1em; color:var(--muted);
+  border-left:4px solid var(--line); }
+table { width:100%; border-collapse:collapse; margin:1em 0; display:block; overflow:auto; }
+th,td { padding:.55em .75em; border:1px solid var(--line); text-align:left; vertical-align:top; }
+th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); }
+.source { color:var(--muted); font-size:.9rem; margin-bottom:2rem; }
+@media (max-width:640px) { main { width:100%; margin:0; padding:24px 18px; border:0; border-radius:0; } }
+</style></head><body><main><div class="source">Rendered from presence.md</div><h1>AIQ is here</h1>
+<p><strong>Why.</strong> Imran (2026-12-04): &quot;in the CLI, should we provide some indication that AIQ is running (even before tips are shown) so there isn&#x27;t any guessing involved as to whether it&#x27;s running/configured for that environment?&quot; Until now Copilot CLI&#x27;s status line printed nothing when there was no tip and no open task, and Claude Code showed nothing from AIQ until a tip came, which can be days.</p>
+<p><strong>Decision.</strong> Imran chose &quot;Build both, CLI lines first&quot; on the mockup card (<code>/mnt/project-files/tray-icon/tray-mockup.html</code>, 2026-12-04 20:05Z).</p>
+<h2>States, most important first</h2>
+<table><thead><tr><th>State</th><th>When</th><th>Copilot status line</th><th>Colour</th></tr></thead><tbody><tr><td>Prompts missing</td><td>The prompt check found a tool&#x27;s prompts that never arrived, newest within 24 h</td><td><code>AIQ: some prompts from Copilot didn&#x27;t arrive, latest 10:42 · check: !aiq check · more: !aiq show</code></td><td>orange (256-colour 208)</td></tr><tr><td>Paused</td><td><code>paused</code> setting on</td><td><code>AIQ: paused, no tips or prompts kept · turn back on: !aiq resume</code></td><td>cyan</td></tr><tr><td>Update waiting</td><td><code>update.json</code> state <code>waiting</code></td><td><code>AIQ: connected · 0.1.82 installs when you step away · more: !aiq show</code> (ask mode: <code>install: !aiq update --now</code>)</td><td>cyan</td></tr><tr><td>Connected</td><td>otherwise</td><td><code>AIQ: connected · prompt received 4 min ago · more: !aiq show</code></td><td>cyan</td></tr></tbody></table>
+<p>A tip, the &quot;1 tip waiting&quot; marker, a milestone and the analysis-stuck notice always win. A fresh gap comes before the trend line; otherwise the trend shows as before and the &quot;AIQ is here&quot; line takes only the blank case. Yellow stays tips-only. Every line fits 104 characters (unit test <code>every_line_fits_the_status_line_and_names_a_command</code>).</p>
+<p>Claude Code: at a session&#x27;s first turn end that has no tip and no milestone, one <code>systemMessage</code> line: <code>AIQ: connected for this session · tips show here when there&#x27;s a next step · more: aiq show</code> (or the gap line in orange, or the update line). Once per session; a tip or milestone at that turn end counts as the session&#x27;s sign. No new hook: it rides the Stop hook AIQ already runs, so no extra exe start.</p>
+<h2>How &quot;prompts missing&quot; stays current</h2>
+<p><code>aiq check</code> (Home&#x27;s dialog and the CLI) now writes <code>prompt-check.json</code>: per tool family, the count of missed prompts and the newest one&#x27;s time. Counts and times only, never prompt text or folders. The core reruns the check every hour (first 10 minutes after start) without reading Defender&#x27;s log, and <code>aiq check --fix</code> rewrites it after its import, so a fixed gap clears at once. The status line ignores a file older than 3 hours (the check stopped running) and a missed prompt older than 24 hours (Home&#x27;s check still lists it).</p>
+<h2>Not covered, on purpose</h2>
+<ul><li><strong>AIQ not running / paused by flag on Copilot&#x27;s line.</strong> Both are decided in <code>aiq-statusline.exe</code> before it asks the</li></ul>
+<p>core. Printing there changes that exe, which Copilot starts through cmd.exe: a fresh unsigned file on the path the Defender thread names as the likeliest &quot;Risky action blocked&quot; trigger (U5n). The tray icon covers &quot;not running&quot;. Revisit when the status-line program changes for another reason, or when the exe-free status line lands.</p>
+<ul><li><strong>VS Code.</strong> The extension has its own surface; unchanged.</li></ul>
+<h2>Measurement</h2>
+<ul><li>Core log: <code>core.prompt_check</code> with <code>ms</code> and <code>missing</code> each hour; <code>presence line</code> with <code>attention</code> per Claude Code</li></ul>
+<p>greeting.</p>
+<ul><li>Status-line timing log keeps its outcome words; the presence line counts as <code>trend</code> there (no exe change).</li></ul>
+<h2>Next: tray icon</h2>
+<p>In <code>aiq-home.exe</code>, which Windows already starts at sign-in (<code>--start-core</code>), so no new file ships. Same four states (teal, teal with the yellow tip dot, amber with a warning mark, grey dashed for not running), a right-click menu (Open AIQ Home, Today&#x27;s tip, Is AIQ getting your prompts?, Check for updates, Pause tips for 1 hour, Settings, Hide this icon) and a one-time &quot;Keep AIQ next to the clock?&quot; ask in setup. Separate PR.</p></main></body></html>

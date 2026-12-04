@@ -136,6 +136,9 @@ pub struct TakeCardReply {
     /// cores omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The note asks the person to look (prompts missing, `presence`): its own orange, never the tips' yellow.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub note_attention: bool,
 }
 
 /// Status-line reply: the full card, or only the id of a card that is waiting to be opened, or neither.
@@ -153,6 +156,10 @@ pub struct TipLineReply {
     /// omit it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notice: Option<String>,
+    /// Nothing else to say: AIQ's own state ("connected", paused, an update waiting, prompts missing), so the line
+    /// is never blank while AIQ runs (`presence`). Older cores omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub presence: Option<String>,
     /// As `TakeCardReply::plain`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub plain: bool,

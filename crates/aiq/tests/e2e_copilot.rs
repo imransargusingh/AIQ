@@ -207,6 +207,27 @@ fn spooled(home: &std::path::Path) -> Vec<String> {
     v.iter().map(|p| std::fs::read_to_string(p).unwrap()).collect()
 }
 
+/// No tip on the line, and the line still says AIQ is here (presence, Imran 2026-12-04): never blank while the core
+/// answers, never yellow, never "tip".
+#[track_caller]
+fn assert_presence(line: &str, why: &str) {
+    let plain: String = {
+        let mut out = String::new();
+        let mut esc = false;
+        for c in line.chars() {
+            match (esc, c) {
+                (false, '\u{1b}') => esc = true,
+                (true, 'm') => esc = false,
+                (true, _) => {}
+                (false, c) => out.push(c),
+            }
+        }
+        out
+    };
+    assert!(plain.starts_with("AIQ: connected · ") && plain.trim_end().ends_with("!aiq show"), "{why}: {line:?}");
+    assert!(!line.contains("\u{1b}[33m") && !plain.contains("tip waiting"), "{why}: {line:?}");
+}
+
 fn chrono_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
 }
@@ -216,7 +237,7 @@ fn e2e_copilot_reword_tip_in_status_line_after_turn_then_clears_on_next_prompt()
     let mut e = Env::new();
     e.start_core();
     e.reprompt_run("c1", 0);
-    assert_eq!(e.statusline(Some("c1")), "", "no tip while the agent works");
+    assert_presence(&e.statusline(Some("c1")), "no tip while the agent works");
     let (out, stops) = e.stop_until_card(|| e.agent_stop("c1"));
     assert_eq!(out.lines().count(), 1, "one progress line: {out}");
     let v: Value = serde_json::from_str(&out).unwrap();
@@ -241,10 +262,10 @@ fn e2e_copilot_reword_tip_in_status_line_after_turn_then_clears_on_next_prompt()
         assert!(!line.contains(t), "the tip never quotes prompt text");
     }
     assert_eq!(e.tip_line("c1", false), line, "refresh keeps it");
-    assert_eq!(e.statusline(Some("c2")), "", "another session never sees it");
+    assert_presence(&e.statusline(Some("c2")), "another session never sees it");
     e.prompt("c1", "thanks, now add a test for the empty case");
     e.wait_for("5 prompt");
-    assert_eq!(e.statusline(Some("c1")), "", "default: clears on the next prompt");
+    assert_presence(&e.statusline(Some("c1")), "default: clears on the next prompt");
     let st = e.status();
     assert!(st.contains("1 shown (ok)") && st.contains("Copilot's own start-up"), "{st}");
 }
@@ -264,8 +285,8 @@ fn e2e_copilot_vscode_turn_never_reaches_the_cli_status_line() {
     c.env("COPILOT_CLI_RUN_AS_NODE", "1").env_remove("COPILOT_LOADER_PID");
     e.run_with(c, json!({"sessionId": "v1", "stopReason": "end_turn"}).to_string().as_bytes());
     e.wait_for("1 stop");
-    assert_eq!(e.statusline(Some("v1")), "", "tagged vscode: the extension shows it, not the CLI");
-    assert_eq!(e.statusline(None), "", "nor the newest CLI session");
+    assert_presence(&e.statusline(Some("v1")), "tagged vscode: the extension shows it, not the CLI");
+    assert_presence(&e.statusline(None), "nor the newest CLI session");
 }
 
 #[test]
@@ -285,7 +306,7 @@ fn e2e_copilot_tip_stays_until_opened_setting() {
     // The line ends in `!aiq show` (Copilot CLI runs a `!` line in the shell), which opens this tip (the latest one).
     assert!(line.trim().ends_with("· more: !aiq show"), "{line}");
     assert!(String::from_utf8(e.run(&["show"], b"").stdout).unwrap().contains(TEXTS[0]));
-    assert_eq!(e.statusline(Some("c1")), "", "opened: gone");
+    assert_presence(&e.statusline(Some("c1")), "opened: gone");
 }
 
 #[test]
@@ -340,7 +361,7 @@ fn e2e_claude_code_card_then_copilot_run_held_by_quiet_period() {
     e.reprompt_run("c1", 4);
     e.agent_stop("c1");
     e.wait_for(&format!("{} stop", stops + 1));
-    assert_eq!(e.statusline(Some("c1")), "");
+    assert_presence(&e.statusline(Some("c1")), "held by the quiet period");
     assert!(e.status().contains("1 hold (quiet_period)"), "{}", e.status());
 }
 
@@ -353,6 +374,9 @@ fn e2e_copilot_paused_nothing_captured() {
         e.prompt("c1", t);
     }
     e.agent_stop("c1");
+    // simplify: the pause flag ends the status-line program before it asks the core, so paused stays blank there.
+    // Saying "paused" would change aiq-statusline.exe, a fresh file for Defender (U5n). Upgrade trigger: the
+    // status-line program changes for another reason.
     assert_eq!(e.statusline(Some("c1")), "");
     assert!(e.status().contains("Events stored: none"));
 }

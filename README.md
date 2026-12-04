@@ -116,6 +116,14 @@ tips. Tips start with a yellow **AIQ tip:** label.
   Copilot prompt to see the full tip: Copilot CLI runs a line that starts with `!` as a command, without
   sending it to the model.
 
+  With no tip and no open task, the line still says AIQ is here, so you never have to guess whether it's
+  running. If some of your prompts didn't reach AIQ, it says that first, in orange:
+
+  ```
+  AIQ: connected · prompt received 4 min ago · more: !aiq show
+  AIQ: some prompts from Copilot didn't arrive, latest 10:42 · check: !aiq check · more: !aiq show
+  ```
+
   If the tool AIQ analyzes through is signed out or missing, the status line says so at each turn end, and AIQ
   home shows a banner with one button, until analysis runs again:
 
@@ -129,6 +137,12 @@ tips. Tips start with a yellow **AIQ tip:** label.
   AIQ tip: this looks like fixing a bug, test or build error. The goal and limits up front help the agent.
   Try this: paste the exact error or failing test, name the files it touches, and say what must not change.
   Details: aiq show  ·  Turn off tips for now: aiq pause
+  ```
+
+  At the first turn end of each session with no tip, one line says AIQ is here:
+
+  ```
+  AIQ: connected for this session · tips show here when there's a next step · more: aiq show
   ```
 
 - **VS Code**: a notification after a Copilot agent-mode turn, only while the window has focus, with

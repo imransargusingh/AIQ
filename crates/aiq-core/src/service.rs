@@ -3,6 +3,7 @@
 //! delivery index in the store backs it up.
 use crate::coaching;
 use crate::counters::Counters;
+use crate::presence;
 use crate::sysclock::{format_rfc3339_ms, parse_rfc3339_ms};
 use aiq_contracts::card::CardV1;
 use aiq_contracts::codes;
@@ -130,6 +131,9 @@ pub struct Service<C: Clock> {
     fast_turn: std::collections::HashSet<(String, String)>,
     /// Sessions another session's agent started (rule AGENT): every event is left out.
     agent_sessions: std::collections::HashSet<(String, String)>,
+    /// Claude Code sessions that were already told AIQ is here (`greet_note`). In memory: a core restart says it
+    /// once more. Bounded by [`GREETED_MAX`].
+    greeted: std::collections::HashSet<(String, String)>,
     /// Per surface, when `note_aside` last wrote and for which rule.
     aside_noted: std::collections::HashMap<String, AsideNoted>,
     /// Held prompts whose record never showed outside a Projects session: counted as the person's (`typed_gate`).
@@ -404,6 +408,10 @@ pub fn milestone_note_text(words: &str) -> String {
 pub struct NoteClaim {
     pub text: String,
     pub prev_seen: Option<String>,
+    /// The session's "AIQ is here" line (`greet_note`), not a milestone: putting it back forgets the session.
+    pub greeted: Option<(String, String)>,
+    /// Said in orange: it asks the person to look.
+    pub attention: bool,
 }
 /// How many hashes `DELIVERED_KEY` keeps (236 person records in 848 transcripts, measured 2026-11-09).
 const DELIVERED_KEEP: usize = 1_024;
@@ -440,7 +448,14 @@ pub enum TipLineOut {
     Milestone(String),
     /// No tip to show and analysis can't run because its tool is signed out or missing (`stuck_note_text`).
     Notice(String),
+    /// The prompt check found prompts that never arrived (`presence::gap_line`): said before the trend.
+    Gap(String),
+    /// Nothing else to say: AIQ's own state, so the line is never blank while AIQ runs (`presence::line`).
+    Presence(String),
 }
+
+/// Sessions `greeted` holds before it starts over.
+const GREETED_MAX: usize = 4_096;
 
 fn new_id() -> String {
     uuid::Uuid::now_v7().to_string()
@@ -466,6 +481,7 @@ impl<C: Clock> Service<C> {
             last_stop: Default::default(),
             fast_turn: Default::default(),
             agent_sessions: Default::default(),
+            greeted: Default::default(),
             aside_noted: Default::default(),
             rc_force_own: Default::default(),
             rc_matched: Default::default(),
@@ -554,6 +570,15 @@ impl<C: Clock> Service<C> {
     }
 
     /// An on/off switch from `SWITCH_SETTINGS`; anything but "off" (including unset) is on.
+    /// A stored setting's value; None when unset or the store can't be read.
+    pub fn setting_value(&self, key: &str) -> Option<String> {
+        self.store.setting(key).ok().flatten()
+    }
+
+    pub fn now_ms(&self) -> i64 {
+        self.clock.now().utc_ms
+    }
+
     pub fn switch_on(&self, key: &str) -> bool {
         self.store.setting(key).ok().flatten().as_deref() != Some("off")
     }
@@ -2413,7 +2438,7 @@ impl<C: Clock> Service<C> {
             && let (Some(at), Some(text)) = (n["at_ms"].as_i64(), n["text"].as_str())
             && self.store.prompts_after(surface, session, at)? == 0
         {
-            return Ok(Some(NoteClaim { text: text.to_owned(), prev_seen: None }));
+            return Ok(Some(NoteClaim { text: text.to_owned(), prev_seen: None, greeted: None, attention: false }));
         }
         let now = self.clock.now().utc_ms;
         let prev_seen = self.store.setting(MILESTONE_SEEN_KEY)?;
@@ -2428,12 +2453,16 @@ impl<C: Clock> Service<C> {
         self.store.set_setting(MILESTONE_SEEN_KEY, &earned.to_string(), now)?;
         self.store.set_setting(MILESTONE_NOTE_KEY, &note.to_string(), now)?;
         info!(aiq.surface = surface, aiq.outcome = "milestone_note", "milestone note claimed");
-        Ok(Some(NoteClaim { text, prev_seen }))
+        Ok(Some(NoteClaim { text, prev_seen, greeted: None, attention: false }))
     }
 
     /// A claimed note never reached the person (the hook's wait ran out): put the seen mark back so the next
     /// turn end says it. A note the session already held stays as it was.
     pub fn unclaim_note(&mut self, n: &NoteClaim) {
+        if let Some(key) = &n.greeted {
+            self.greeted.remove(key);
+            return;
+        }
         let now = self.clock.now().utc_ms;
         let back = n.prev_seen.clone().unwrap_or_else(|| "0".into());
         if let Err(e) = self
@@ -2456,6 +2485,89 @@ impl<C: Clock> Service<C> {
             self.fail(e);
             None
         })
+    }
+
+    /// Claude Code's first turn end in a session with no tip and no milestone: one line that says AIQ is here
+    /// (connected, an update waiting, or prompts missing), so nobody has to guess (`presence`). Once per session.
+    pub fn greet_note(
+        &mut self,
+        ev: &EventV1,
+        waiting: Option<presence::Waiting>,
+        gaps: &presence::Gaps,
+    ) -> Option<NoteClaim> {
+        let EventBody::Stop(stop) = &ev.body else { return None };
+        if ev.surface != CLAUDE_CODE || stop.stop_hook_active || self.paused() {
+            return None;
+        }
+        let key = (ev.surface.clone(), ev.surface_session_id.clone());
+        if !self.mark_greeted(ev) {
+            return None;
+        }
+        let f = presence::Facts {
+            family: CLAUDE_CODE,
+            paused: false,
+            last_prompt_ms: None,
+            waiting,
+            gaps,
+            now: self.clock.now(),
+        };
+        let (text, tone) = presence::line(&f, presence::Place::ClaudeCodeTurnEnd);
+        info!(
+            aiq.surface = CLAUDE_CODE,
+            aiq.outcome = "greet_note",
+            attention = tone == presence::Tone::Attention,
+            "presence line"
+        );
+        Some(NoteClaim { text, prev_seen: None, greeted: Some(key), attention: tone == presence::Tone::Attention })
+    }
+
+    /// A Claude Code session's turn end said something from AIQ (a tip, a milestone, or the line itself), so the
+    /// person can see AIQ is here: later turn ends need no line. True when the session was not marked before.
+    pub fn mark_greeted(&mut self, ev: &EventV1) -> bool {
+        if ev.surface != CLAUDE_CODE {
+            return false;
+        }
+        let key = (ev.surface.clone(), ev.surface_session_id.clone());
+        if self.greeted.contains(&key) {
+            return false;
+        }
+        if self.greeted.len() >= GREETED_MAX {
+            self.greeted.clear();
+        }
+        self.greeted.insert(key)
+    }
+
+    /// The status line has no tip, milestone or notice to show: a fresh prompt gap comes before the trend, and with
+    /// no trend AIQ still says its state (`presence`). Copilot CLI only (the only status line AIQ draws).
+    pub fn with_presence(
+        &mut self,
+        out: Option<TipLineOut>,
+        surface: &str,
+        session: Option<&str>,
+        waiting: Option<presence::Waiting>,
+        gaps: &presence::Gaps,
+    ) -> Option<TipLineOut> {
+        if surface != COPILOT_CLI {
+            return out;
+        }
+        let now = self.clock.now();
+        match out {
+            Some(TipLineOut::Trend(_)) | None => {}
+            other => return other,
+        }
+        if let Some((g, _)) = presence::gap_line(COPILOT_CLI, gaps, now, presence::Place::CopilotStatusLine) {
+            return Some(TipLineOut::Gap(g));
+        }
+        if out.is_some() {
+            return out;
+        }
+        let session = match session.filter(|s| !s.is_empty() && s.len() <= MAX_SESSION_ID) {
+            Some(s) => Some(s.to_owned()),
+            None => self.store.latest_session(surface).ok().flatten(),
+        };
+        let last_prompt_ms = session.and_then(|s| self.store.last_prompt_ms(surface, &s).ok().flatten());
+        let f = presence::Facts { family: COPILOT_CLI, paused: self.paused(), last_prompt_ms, waiting, gaps, now };
+        Some(TipLineOut::Presence(presence::line(&f, presence::Place::CopilotStatusLine).0))
     }
 
     /// VS Code polls with no tip waiting: the milestone note, once its newest session's turn has ended.

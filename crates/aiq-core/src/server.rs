@@ -258,10 +258,22 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
                 let card = svc.take_card(&event, trace_id.as_deref(), fresh);
                 let id = card.as_ref().map(|c| c.card_id.clone());
                 // No tip this turn: a milestone just earned is said once instead (Claude Code only).
-                let note = if card.is_none() && fresh { svc.stop_note(&event) } else { None };
+                // Else, at a Claude Code session's first turn end, one line that says AIQ is here (`presence`).
+                let note = if card.is_none() && fresh {
+                    svc.stop_note(&event).or_else(|| {
+                        let (waiting, gaps) = presence_facts(paths, &svc);
+                        svc.greet_note(&event, waiting, &gaps)
+                    })
+                } else {
+                    None
+                };
+                if card.is_some() || note.is_some() {
+                    svc.mark_greeted(&event);
+                }
                 let plain = !svc.switch_on(SETTING_TIP_HIGHLIGHT);
                 let text = note.as_ref().map(|n| n.text.clone());
-                let sent = reply.send(TakeCardReply { card, plain, team_tool: None, note: text });
+                let note_attention = note.as_ref().is_some_and(|n| n.attention);
+                let sent = reply.send(TakeCardReply { card, plain, team_tool: None, note: text, note_attention });
                 if sent.is_err() {
                     // The hook's wait ended before the reply: it will never print this tip or note.
                     if let Some(id) = id {
@@ -288,6 +300,8 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
             Cmd::TipLine { surface, session, reply } => {
                 let plain = !svc.switch_on(SETTING_TIP_HIGHLIGHT);
                 let out = svc.tip_line(&surface, session.as_deref());
+                let (waiting, gaps) = presence_facts(paths, &svc);
+                let out = svc.with_presence(out, &surface, session.as_deref(), waiting, &gaps);
                 // Copilot CLI may name the team's tool (team tips file); it shows only when the line still fits.
                 let tool = match &out {
                     Some(TipLineOut::Full(c)) => crate::team_tips::load(paths)
@@ -306,7 +320,7 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
                 let note = if card.is_none() && waiting && surface == VSCODE { svc.vscode_note() } else { None };
                 let text = note.as_ref().map(|n| n.text.clone());
                 let plain = !svc.switch_on(SETTING_TIP_HIGHLIGHT);
-                if reply.send(TakeCardReply { card, plain, team_tool, note: text }).is_err()
+                if reply.send(TakeCardReply { card, plain, team_tool, note: text, note_attention: false }).is_err()
                     && let Some(n) = &note
                 {
                     svc.unclaim_note(n);
@@ -563,10 +577,23 @@ pub fn forget_files(paths: &Paths) -> std::io::Result<()> {
     Ok(())
 }
 
+/// What the "AIQ is here" line reads from files beside the store: an update waiting (`update.json`) and the prompt
+/// check's last result (`prompt-check.json`). Two small reads per status-line refresh.
+fn presence_facts<C: aiq_domain::clock::Clock>(
+    paths: &Paths,
+    svc: &Service<C>,
+) -> (Option<crate::presence::Waiting>, crate::presence::Gaps) {
+    let mode = svc.setting_value(crate::update::SETTING_UPDATE);
+    let waiting = crate::presence::waiting_update(&crate::update::read_state(paths), mode.as_deref());
+    (waiting, crate::presence::read_gaps(paths, svc.now_ms()))
+}
+
 /// The status line's reply: what to show, plus the line itself rendered here, with and without colour, so the
 /// status-line program only prints it (design auto-update U5n). `plain`: the person turned the highlight off.
 pub fn tip_line_reply(out: Option<TipLineOut>, plain: bool, tool: Option<&str>) -> TipLineReply {
-    use aiq_contracts::card::{render_status_line_with_tool, render_trend_line, render_waiting_marker};
+    use aiq_contracts::card::{
+        render_attention_line, render_status_line_with_tool, render_trend_line, render_waiting_marker,
+    };
     let lines = |f: &dyn Fn(bool) -> String| (Some(f(!plain)), Some(f(false)));
     match out {
         Some(TipLineOut::Full(c)) => {
@@ -591,6 +618,15 @@ pub fn tip_line_reply(out: Option<TipLineOut>, plain: bool, tool: Option<&str>) 
         Some(TipLineOut::Notice(n)) => {
             let (line, line_plain) = lines(&|color| render_trend_line(&n, color));
             TipLineReply { notice: Some(n), plain, line, line_plain, ..Default::default() }
+        }
+        // Prompts missing asks the person to look: orange, never the tips' yellow.
+        Some(TipLineOut::Gap(g)) => {
+            let (line, line_plain) = lines(&|color| render_attention_line(&g, color));
+            TipLineReply { presence: Some(g), plain, line, line_plain, ..Default::default() }
+        }
+        Some(TipLineOut::Presence(p)) => {
+            let (line, line_plain) = lines(&|color| render_trend_line(&p, color));
+            TipLineReply { presence: Some(p), plain, line, line_plain, ..Default::default() }
         }
         None => TipLineReply::default(),
     }
