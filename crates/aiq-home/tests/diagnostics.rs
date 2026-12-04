@@ -242,6 +242,7 @@ fn the_typed_check_carries_counts_and_shows_openings_only_with_prompts() {
         (Some("repeat"), Some(3), Some(3))
     );
     assert!(v["typed_check"]["flagged"].as_u64().unwrap() >= 3);
+    assert_eq!(v["typed_check"]["through_mode"], 0, "a count, written whether or not prompts are included");
     assert!(g["opening"].is_null());
     assert!(!text.contains("the slice is done"), "no prompt text without prompts chosen");
     let (_, v) = make(&p, true);

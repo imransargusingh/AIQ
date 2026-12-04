@@ -51,3 +51,34 @@ fn the_check_reads_counted_prompts_and_their_turn_ends() {
     assert_eq!((got.groups[0].signal, got.groups[0].prompts), (Signal::SoonAfterTurnEnd, 1));
     assert!(got.groups[0].opening.starts_with("Parent update"));
 }
+
+/// Imran 2026-12-04: the requests he reuses in `/fleet` runs are his. The check knows a mode from the stored mode
+/// (`payload_meta.mode`, DC-165) or from the wrapper an older row kept, and an opening sent through a mode once covers
+/// the rows that kept neither (stored after DC-162 took the wrapper off and before DC-165 wrote the mode).
+#[test]
+fn requests_the_person_sent_through_fleet_are_never_flagged() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    let mut s = Seed::new(&p);
+    let t0 = NOW - 3 * DAY;
+    let hour = 3_600_000;
+    let request =
+        "Resume implementation in the repo. Use the plan file so you have all the context, then finish the slice.";
+    let request = format!("{request} {request}");
+    let wrapped =
+        format!("You are now in fleet mode. Dispatch sub-agents to finish the request.\nUser request: {request}");
+    s.prompt("copilot-cli", "old", t0, None, &wrapped); // before DC-162: the wrapper kept as text
+    s.prompt("copilot-cli", "between", t0 + hour, None, &request); // DC-162 to DC-165: neither
+    s.prompt_in_mode("copilot-cli", "new", t0 + 2 * hour, None, &request, Some("fleet")); // since DC-165
+    let job = "Status from the nightly job: the slice is done and tested; carry on with the next one. ".repeat(2);
+    for (i, sid) in ["j1", "j2", "j3"].iter().enumerate() {
+        s.prompt("copilot-cli", sid, t0 + (3 + i as i64) * hour, None, &job);
+    }
+    drop(s);
+    let store = aiq_store::Store::open_read_only(&p.db()).unwrap();
+    let pack = BundledPack.load().unwrap();
+    let got = from_store(&store, &pack, NOW, 30).unwrap();
+    assert_eq!((got.counted, got.flagged, got.through_mode), (6, 3, 3), "{got:?}");
+    assert_eq!(got.groups.len(), 1);
+    assert!(got.groups[0].opening.starts_with("Status from the nightly job"), "{got:?}");
+}

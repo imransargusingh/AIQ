@@ -22,8 +22,15 @@
 //!   session, and one of the `/fleet` requests. A person's follow-up 30 s after a turn end is in the store too, which
 //!   is why this stays a sign and not a rule.
 //!
-//! assume: a person rarely sends the same 150-character opening three times, or 150 characters within a minute of a
-//! turn end. If false: the check lists prompts the person typed (a prompt they reuse). Nothing is left out because of it.
+//! Neither sign flags an opening the person sent through a mode they chose (`/fleet`, plan mode, `/goal`) at least once
+//! (DC-167). Imran 2026-12-04: the two `/fleet` requests are his; he reuses them. Measured on the same store: 54 prompts
+//! flagged before, 8 after (4 runs of an app, one text a parent agent sent into 3 sessions, one status message); 49
+//! long prompts share an opening with one of the 44 sent through `/fleet`. `TypedCheck::through_mode` counts them and
+//! `aiq typed-check` names the count.
+//!
+//! assume: a person rarely sends the same 150-character opening three times outside a mode, or 150 characters within a
+//! minute of a turn end. If false: the check lists prompts the person typed (a prompt they reuse). Nothing is left out
+//! because of it.
 use aiq_domain::automated::{FAST_AFTER_STOP_MS, FAST_MIN_CHARS};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -73,6 +80,9 @@ pub struct TypedCheck {
     pub counted: usize,
     /// Of those, how many carry a sign (each prompt once, whatever its signs).
     pub flagged: usize,
+    /// Long prompts never flagged because the same opening came, at least once, through a mode the person chose
+    /// (`Counted::through_mode`): their own reused request.
+    pub through_mode: usize,
     /// Largest first, at most [`MAX_GROUPS`].
     pub groups: Vec<Group>,
 }
@@ -84,11 +94,14 @@ pub struct Counted<'a> {
     pub tool: &'a str,
     pub session: &'a str,
     pub utc_ms: i64,
-    /// The person's words (a wrapper or envelope already taken off).
+    /// The person's words (a mode's wrapper or an envelope taken off, `text::own_words`).
     pub words: &'a str,
     /// Time since the same session's last turn end on the same computer; None when there was none.
     pub gap_ms: Option<i64>,
     pub pasted: bool,
+    /// The person sent it through a mode they chose (`/fleet`, plan mode, `/goal`): `payload_meta.mode`, or the mode's
+    /// wrapper an older row kept (`text::mode_of`).
+    pub through_mode: bool,
 }
 
 fn collapsed(t: &str) -> String {
@@ -98,9 +111,25 @@ fn collapsed(t: &str) -> String {
 /// The signs over counted prompts.
 pub fn check(rows: &[Counted<'_>], days: i64) -> TypedCheck {
     type Key = (Signal, String, String);
+    let long: Vec<(&Counted<'_>, String)> = rows
+        .iter()
+        .filter(|r| r.words.trim().chars().count() >= MIN_CHARS)
+        .map(|r| (r, collapsed(r.words).to_lowercase().chars().take(OPENING_CHARS).collect()))
+        .collect();
+    // Imran 2026-12-04: the requests he reuses in `/fleet` runs are his (44 prompts in 30 days, 40 of them through
+    // `/fleet`). An opening the person sent through a mode at least once is theirs wherever it appears.
+    // assume: a tool, an app or another agent does not send its text through `/fleet`, plan mode or `/goal`. If false:
+    // that text is never flagged (`through_mode` counts it), and it still counts as typed, as before.
+    let mine: BTreeSet<(&str, &str)> =
+        long.iter().filter(|(r, _)| r.through_mode).map(|(r, o)| (r.tool, o.as_str())).collect();
+    let mut through_mode = 0;
     let mut by: BTreeMap<Key, Vec<&Counted<'_>>> = BTreeMap::new();
-    for r in rows.iter().filter(|r| r.words.trim().chars().count() >= MIN_CHARS) {
-        let open: String = collapsed(r.words).to_lowercase().chars().take(OPENING_CHARS).collect();
+    for (r, open) in &long {
+        if mine.contains(&(r.tool, open.as_str())) {
+            through_mode += 1;
+            continue;
+        }
+        let open = open.clone();
         by.entry((Signal::Repeat, r.tool.to_owned(), open.clone())).or_default().push(r);
         let soon =
             r.tool != "claude-code" && !r.pasted && r.gap_ms.is_some_and(|g| (SOON_FROM_MS..SOON_TO_MS).contains(&g));
@@ -126,7 +155,7 @@ pub fn check(rows: &[Counted<'_>], days: i64) -> TypedCheck {
         .collect();
     groups.sort_by(|a, b| b.prompts.cmp(&a.prompts).then(b.last_ms.cmp(&a.last_ms)).then(a.signal.cmp(&b.signal)));
     groups.truncate(MAX_GROUPS);
-    TypedCheck { days, counted: rows.len(), flagged: flagged.len(), groups }
+    TypedCheck { days, counted: rows.len(), flagged: flagged.len(), through_mode, groups }
 }
 
 /// The check over the store's live prompts counted as typed in the last `days` days before `now_ms`.
@@ -139,15 +168,21 @@ pub fn from_store(
     let since = now_ms - days * aiq_domain::clock::DAY_MS;
     // From a minute earlier, so the first prompts in the window have their turn end.
     let (rows, stops) = crate::counted_live(store, pack, since - SOON_TO_MS)?;
+    let modes = through_mode_since(store, since)?;
     let mut ends: BTreeMap<(&str, &str, Option<&str>), Vec<i64>> = BTreeMap::new();
     for (_, surface, session, ts, computer) in &stops {
         ends.entry((surface, session, computer.as_deref())).or_default().push(*ts); // in time order
     }
+    let rows: Vec<_> = rows.iter().filter(|r| r.3 >= since).collect();
+    // The person's words: a row stored before DC-162 still holds a mode's wrapper (`counted_live` takes off only an
+    // envelope), so the same request reads the same with or without it.
+    let words: Vec<std::borrow::Cow<'_, str>> =
+        rows.iter().map(|r| aiq_domain::text::own_words(r.5.as_deref().unwrap_or(""))).collect();
     let counted: Vec<Counted<'_>> = rows
         .iter()
-        .filter(|r| r.3 >= since)
-        .map(|(id, surface, session, ts, _, text, computer)| {
-            let words = text.as_deref().unwrap_or("");
+        .zip(&words)
+        .map(|((id, surface, session, ts, _, _, computer), words)| {
+            let words = words.as_ref();
             let gap_ms = ends
                 .get(&(surface.as_str(), session.as_str(), computer.as_deref()))
                 .and_then(|e| e[..e.partition_point(|t| t <= ts)].last().map(|t| ts - t));
@@ -159,10 +194,34 @@ pub fn from_store(
                 words,
                 gap_ms,
                 pasted: aiq_domain::text::features(words, &pack.reprompt).pasted,
+                through_mode: modes.contains(id.as_str()),
             }
         })
         .collect();
     Ok(check(&counted, days))
+}
+
+/// The live prompts from `since` on that the person sent through a mode: `payload_meta.mode` (stored since DC-165), or
+/// the mode's wrapper an older row kept as its text (`text::mode_of`). Rows stored between DC-162 and DC-165 kept neither
+/// for `/fleet` (the wrapper was taken off, no mode written); an opening the person sent through a mode once, before or
+/// after, still covers them (`check`).
+fn through_mode_since(store: &aiq_store::Store, since: i64) -> Result<BTreeSet<String>, String> {
+    let mut st = crate::q(store.raw().prepare(
+        "SELECT e.event_id, json_extract(e.payload_meta, '$.mode'), t.text
+         FROM event e LEFT JOIN content t ON t.event_id = e.event_id
+         WHERE e.kind = 'prompt' AND e.ts_utc_ms >= ?1",
+    ))?;
+    let it = crate::q(st.query_map([since], |r| {
+        Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, Option<String>>(2)?))
+    }))?;
+    let mut out = BTreeSet::new();
+    for row in it {
+        let (id, mode, text) = crate::q(row)?;
+        if mode.is_some() || text.as_deref().and_then(aiq_domain::text::mode_of).is_some() {
+            out.insert(id);
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -170,7 +229,30 @@ mod tests {
     use super::*;
 
     fn row<'a>(id: &'a str, tool: &'a str, session: &'a str, words: &'a str, gap_ms: Option<i64>) -> Counted<'a> {
-        Counted { id, tool, session, utc_ms: 1_000, words, gap_ms, pasted: false }
+        Counted { id, tool, session, utc_ms: 1_000, words, gap_ms, pasted: false, through_mode: false }
+    }
+
+    #[test]
+    fn an_opening_the_person_sent_through_a_mode_is_theirs_and_never_flagged() {
+        // Imran 2026-12-04: the request he reuses in `/fleet` runs is his. Once any prompt with an opening came through
+        // a mode he chose, neither sign flags that opening, with or without the mode on the other prompts.
+        let mine =
+            "Review the plan we were implementing so you have all the context, then carry on with the next slice. "
+                .repeat(2);
+        let job = "Status from the nightly job: the slice is done and tested; carry on with the next one. ".repeat(2);
+        let rows = [
+            Counted { through_mode: true, ..row("1", "copilot-cli", "s1", &mine, None) },
+            row("2", "copilot-cli", "s2", &mine, None),
+            row("3", "copilot-cli", "s3", &mine, Some(51_834)), // would be soon after a turn end, too
+            row("4", "copilot-cli", "s4", &job, None),
+            row("5", "copilot-cli", "s5", &job, None),
+            row("6", "copilot-cli", "s6", &job, None),
+            Counted { through_mode: true, ..row("7", "vscode", "s7", &job, None) }, // another tool: its own opening
+        ];
+        let got = check(&rows, 30);
+        assert_eq!((got.counted, got.flagged, got.through_mode), (7, 3, 4), "{got:?}");
+        assert_eq!(got.groups.len(), 1);
+        assert!(got.groups[0].opening.starts_with("Status from the nightly job"), "{got:?}");
     }
 
     #[test]
@@ -227,6 +309,6 @@ mod tests {
                 Some(90_000),
             ),
         ];
-        assert_eq!(check(&rows, 30), TypedCheck { days: 30, counted: 2, flagged: 0, groups: vec![] });
+        assert_eq!(check(&rows, 30), TypedCheck { days: 30, counted: 2, flagged: 0, through_mode: 0, groups: vec![] });
     }
 }

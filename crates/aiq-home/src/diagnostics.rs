@@ -336,6 +336,7 @@ fn from_store(
         json!({
             "counted": check.counted,
             "flagged": check.flagged,
+            "through_mode": check.through_mode,
             "groups": check.groups.iter().map(|g| json!({
                 "signal": g.signal,
                 "tool": g.tool,

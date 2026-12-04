@@ -1066,11 +1066,17 @@ mod tests {
     #[test]
     fn the_typed_check_shows_in_status_and_lists_its_groups() {
         use aiq_home::typed_check::{Group, Signal, TypedCheck};
-        let none = TypedCheck { days: 30, counted: 933, flagged: 0, groups: vec![] };
+        let none = TypedCheck { days: 30, counted: 933, flagged: 0, through_mode: 0, groups: vec![] };
         assert_eq!(typed_check_line(&none), None);
         assert_eq!(
             render_typed_check(&none, &|_| String::new()),
             "AIQ counted 933 prompts as typed in the last 30 days. None looks automated.\n"
+        );
+        let yours = TypedCheck { through_mode: 1, ..none };
+        assert_eq!(typed_check_line(&yours), None, "the person's own reused requests never reach status");
+        assert_eq!(
+            render_typed_check(&yours, &|_| String::new()),
+            "AIQ counted 933 prompts as typed in the last 30 days. None looks automated.\nNot listed: 1 prompt you sent through /fleet, plan mode or /goal, or that open the same way.\n"
         );
         let g = |signal, prompts, sessions, opening: &str| Group {
             signal,
@@ -1084,6 +1090,7 @@ mod tests {
             days: 30,
             counted: 933,
             flagged: 17,
+            through_mode: 44,
             groups: vec![
                 g(Signal::Repeat, 16, 1, "Status from the nightly job: status"),
                 g(Signal::SoonAfterTurnEnd, 1, 1, "Parent update for this same task"),
@@ -1100,6 +1107,7 @@ mod tests {
         );
         assert!(text.contains("  16 Copilot CLI prompts in 1 session, the same opening, last 2026-12-04: \"Status from the nightly job: status…\"\n"), "{text}");
         assert!(text.contains("  1 Copilot CLI prompt in 1 session, sent within a minute of the agent finishing, last 2026-12-04: \"Parent update"), "{text}");
+        assert!(text.contains("\nNot listed: 44 prompts you sent through /fleet, plan mode or /goal, or that open the same way.\nThey still count."), "{text}");
         assert!(text.ends_with("They still count. If you didn't type them, tell the AIQ team: their openings show what AIQ should leave out.\n"));
     }
 
@@ -1314,11 +1322,19 @@ fn tool_name(surface: &str) -> &str {
 fn render_typed_check(c: &aiq_home::typed_check::TypedCheck, day: &dyn Fn(i64) -> String) -> String {
     use aiq_home::typed_check::Signal;
     let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    // The person's own reused requests: never flagged, named so the count adds up.
+    let yours = (c.through_mode > 0).then(|| {
+        format!(
+            "Not listed: {} you sent through /fleet, plan mode or /goal, or that open the same way.\n",
+            plural(c.through_mode, "prompt", "prompts")
+        )
+    });
     if c.flagged == 0 {
         return format!(
-            "AIQ counted {} as typed in the last {} days. None looks automated.\n",
+            "AIQ counted {} as typed in the last {} days. None looks automated.\n{}",
             plural(c.counted, "prompt", "prompts"),
-            c.days
+            c.days,
+            yours.unwrap_or_default()
         );
     }
     let mut out = format!(
@@ -1342,6 +1358,7 @@ fn render_typed_check(c: &aiq_home::typed_check::TypedCheck, day: &dyn Fn(i64) -
             g.opening
         );
     }
+    out += &yours.unwrap_or_default();
     out += "They still count. If you didn't type them, tell the AIQ team: their openings show what AIQ should leave out.\n";
     out
 }
