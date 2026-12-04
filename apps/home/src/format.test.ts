@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytes, folderName, jobName, jobOf, jobOptions, leftOut, plural, rungLabel, sentence, sortTasks, stateLabel, when } from "./format";
+import { bytes, folderName, jobName, jobOf, jobOptions, leftOut, plural, rungLabel, sentence, sortTasks, stateLabel, taskTool, when } from "./format";
 import type { TaskRow } from "./types";
 
 const t = (over: Partial<TaskRow>): TaskRow => ({
@@ -64,5 +64,15 @@ describe("format", () => {
   it("capitalises tip text shown on its own", () => {
     expect(sentence("you've reworded this")).toBe("You've reworded this");
     expect(sentence("")).toBe("");
+  });
+});
+
+describe("taskTool", () => {
+  it("names the GitHub Copilot app by its own name, else the surface's", () => {
+    expect(taskTool({ tool: "copilot-cli", client: "github/autopilot" })).toBe("Copilot app");
+    expect(taskTool({ tool: "copilot-cli", client: "github/cli" })).toBe("Copilot CLI");
+    expect(taskTool({ tool: "copilot-cli" })).toBe("Copilot CLI");
+    expect(taskTool({ tool: "vscode", client: "vscode-agent-host" })).toBe("VS Code");
+    expect(taskTool({ tool: "claude-code" })).toBe("Claude Code");
   });
 });

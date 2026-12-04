@@ -667,6 +667,10 @@ pub struct TaskRow {
     /// The computer the task ran on when it is another of the person's computers (sync id); None = this one. Only
     /// this computer analyzes its own tasks, so a task is never analyzed (or paid for) twice.
     pub computer: Option<String>,
+    /// The Copilot client that ran the task's session, as Copilot names it (`github/autopilot` is the GitHub Copilot
+    /// app, schema v14); None when not recorded. The page names the tool from it (`taskTool`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client: Option<String>,
 }
 
 /// One task's current judgment as the views show it. Model-written text is plain text (TR-5).
@@ -1726,8 +1730,31 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
 
     tasks.retain(|t| t.first_ms >= window_start);
     tasks.sort_by(|a, b| b.first_ms.cmp(&a.first_ms).then_with(|| a.task_id.cmp(&b.task_id)));
+    let clients = session_clients(store)?;
+    for t in tasks.iter_mut() {
+        t.client = clients.get(&t.session.to_lowercase()).cloned();
+    }
 
     Ok(tasks)
+}
+
+/// Which Copilot client ran each session (schema v14), by session id in lower case: recorded live when the session was
+/// first stored, else by `aiq import` (which re-reads every Copilot session once, so sessions stored before v14 are
+/// named too). Empty on a store from before v14.
+fn session_clients(store: &Store) -> R<std::collections::HashMap<String, String>> {
+    let mut out = std::collections::HashMap::new();
+    for (table, id) in [("import_session", "source_session_id"), ("surface_session", "surface_session_id")] {
+        if !store.has_column(table, "client").map_err(|e| e.to_string())? {
+            continue;
+        }
+        let mut st =
+            q(store.raw().prepare(&format!("SELECT lower({id}), client FROM {table} WHERE client IS NOT NULL")))?;
+        for r in q(st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))))? {
+            let (k, v) = q(r)?;
+            out.insert(k, v); // the live record wins: it is read last
+        }
+    }
+    Ok(out)
 }
 
 /// The sessions AIQ has, live and imported, lowercase: rule AGENT's "another session on the same tool".
@@ -1806,11 +1833,13 @@ fn not_typed_out(store: &Store, pack: &PackV1, stops: &[LiveStop], rows: &mut Ve
     let mut keep = keep.into_iter();
     rows.retain(|_| keep.next().unwrap_or(true));
     // Rule WRAP: rows stored before it show and are read as the person's own words.
+    // A wrapper's request is a slice of the text (Copilot's modes, the Copilot app), an envelope's message a copy: both differ in length.
     for row in rows.iter_mut() {
-        if let Some(t) = row.5.as_deref()
-            && let Some(std::borrow::Cow::Owned(w)) = aiq_domain::automated::person_words(t)
-        {
-            row.5 = Some(w);
+        let words = row.5.as_deref().and_then(|t| {
+            aiq_domain::automated::person_words(t).filter(|w| w.len() != t.len()).map(|w| w.into_owned())
+        });
+        if words.is_some() {
+            row.5 = words;
         }
     }
     Ok(())
@@ -1832,6 +1861,7 @@ fn row(t: TaskSpan, folder: Option<String>, origin: &'static str, computer: Opti
         session: t.session,
         members: t.members,
         computer,
+        client: None,
     }
 }
 

@@ -688,6 +688,18 @@ fn check_assumed(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
             || rung::split_check_may_change(&j.rubric_version, &j.facts, &j.placement))
 }
 
+/// When AIQ began reading the GitHub Copilot app's prompts as the person's words (DC-168, 2026-12-05 00:00 UTC).
+pub const APP_WORDS_FROM_MS: i64 = 1_796_428_800_000;
+
+/// DC-168: a GitHub Copilot app task analyzed before AIQ took the app's context blocks off its prompts. That analysis
+/// read 2,000 characters of the app's branch and path details as the person's request (laptop 2026-11-10), so the task
+/// is analyzed again, once: the new analysis is stamped after the cutoff.
+/// simplify: a cutoff time rather than a record of what each analysis read; ceiling: the few app tasks analyzed before
+/// it. Upgrade trigger: a second reader change that needs the same re-analysis.
+fn read_app_blocks(t: &TaskRow, j: &JudgmentRow) -> bool {
+    t.client.as_deref() == Some(aiq_core::copilot_log::APP_CLIENT) && j.judged_utc_ms < APP_WORDS_FROM_MS
+}
+
 /// The task has a prompt its analysis did not read: it grew after it was analyzed (DC-073, a turn end now keeps a
 /// task open, so a continuation joins the task it continues). A judgment with no `keys` (none stored today) is kept.
 fn grew(t: &TaskRow, j: &JudgmentRow) -> bool {
@@ -717,7 +729,9 @@ pub fn queue<'a>(
         .filter(|t| t.computer.is_none())
         .filter(|t| provider_for(&t.tool).is_some_and(|p| only.is_none_or(|o| o == p)))
         .filter(|t| {
-            judged.get(&t.task_id).is_none_or(|j| !current_version(j) || grew(t, j) || check_assumed(t, j, now_ms))
+            judged.get(&t.task_id).is_none_or(|j| {
+                !current_version(j) || grew(t, j) || check_assumed(t, j, now_ms) || read_app_blocks(t, j)
+            })
         })
         .filter(|t| fails.get(t.task_id.as_str()).is_none_or(|r| r.next_try_ms().is_some_and(|at| now_ms >= at)))
         .map(|t| {
@@ -2917,6 +2931,7 @@ mod tests {
                 prompt_chars: Some(text.len() as i64),
                 payload_meta: "{}",
                 text: Some(text),
+                client: None,
             },
             at,
         )
@@ -2957,7 +2972,8 @@ mod tests {
                     template_key: None,
                     outcome: "imported".into(),
                     why: String::new(),
-                    events: vec![
+                    client: None,
+                events: vec![
                         ImportedEvent {
                             kind: "prompt".into(),
                             ts_utc_ms: Some(NOW - 10 * DAY_MS),
@@ -3023,6 +3039,7 @@ mod tests {
             template_key: None,
             outcome: "imported".into(),
             why: String::new(),
+            client: None,
             events: vec![ev(at + 2_000, "refactor the parser"), ev(at + 5 * MIN, "keep the old API")],
         };
         store.put_import_session("run2", &session).unwrap();
@@ -3115,6 +3132,7 @@ mod tests {
             template_key: None,
             outcome: "imported".into(),
             why: String::new(),
+            client: None,
             events: vec![
                 ev("prompt", at, Some("what does the loader do?")),
                 ev("stop", at + MIN, None),
@@ -3166,6 +3184,7 @@ mod tests {
             template_key: None,
             outcome: "imported".into(),
             why: String::new(),
+            client: None,
             events: vec![
                 ev("prompt", at, Some("plan the parser rewrite")),
                 ev("stop", at + MIN, None),
@@ -3196,6 +3215,7 @@ mod tests {
                     prompt_chars: Some(10),
                     payload_meta: r#"{"mode":"fleet"}"#,
                     text: Some("ship it"),
+                    client: None,
                 },
                 NOW - 7 * DAY_MS,
             )
@@ -3440,6 +3460,7 @@ mod tests {
             session: "s".into(),
             members: vec![],
             computer: None,
+            client: None,
         };
         let tasks = vec![row("old", 1_000), row("new", 2_000), row("open", NOW - MIN), row("gone", 3_000)];
         let fail = |at: i64| CallOutcome {
@@ -3460,6 +3481,74 @@ mod tests {
         assert!(q.iter().any(|t| t.task_id == "gone"));
     }
 
+    /// DC-168: a GitHub Copilot app task analyzed before AIQ read the app's prompts as the person's words is analyzed
+    /// again, once; Copilot CLI tasks and app tasks analyzed after it keep their analysis.
+    #[test]
+    fn app_tasks_analyzed_with_the_apps_blocks_are_analyzed_again_once() {
+        let task = |id: &str, client: Option<&str>| TaskRow {
+            task_id: id.into(),
+            tool: "copilot-cli".into(),
+            folder: None,
+            first_ms: 1_000,
+            last_ms: 1_000,
+            prompts: 1,
+            origin: "live",
+            job: None,
+            rung: None,
+            judgment: None,
+            session: id.into(),
+            members: vec![],
+            computer: None,
+            client: client.map(str::to_owned),
+        };
+        let judged = |id: &str, at: i64| JudgmentRow {
+            judgment_id: format!("j-{id}"),
+            task_id: id.into(),
+            origin: "live".into(),
+            provider: "copilot".into(),
+            model: None,
+            judged_utc_ms: at,
+            job: "run_ship".into(),
+            job_confidence: 0.9,
+            model_rung: 3,
+            current_rung: 3,
+            current_confidence: 0.9,
+            potential_rung: 3,
+            potential_confidence: 0.9,
+            ceiling_rung: 3,
+            state: "judged".into(),
+            coachable: false,
+            facts: "{}".into(),
+            evidence: "[]".into(),
+            gap: String::new(),
+            blockers: "[]".into(),
+            placement: "[]".into(),
+            read: "{}".into(),
+            call_ids: "[]".into(),
+            fact_set_version: rung::FACT_SET_VERSION.into(),
+            rubric_version: rung::RUBRIC_VERSION.into(),
+            judge_version: rung::JUDGE_VERSION.into(),
+            task_type: Some("setup".into()),
+            task_type_confidence: Some(0.9),
+        };
+        let before = APP_WORDS_FROM_MS - DAY_MS;
+        let tasks = vec![
+            task("app-old", Some(aiq_core::copilot_log::APP_CLIENT)),
+            task("app-new", Some(aiq_core::copilot_log::APP_CLIENT)),
+            task("cli-old", Some("github/cli")),
+            task("none-old", None),
+        ];
+        let done: HashMap<String, JudgmentRow> =
+            [("app-old", before), ("app-new", APP_WORDS_FROM_MS + 1), ("cli-old", before), ("none-old", before)]
+                .into_iter()
+                .map(|(id, at)| (id.to_owned(), judged(id, at)))
+                .collect();
+        assert!(done.values().all(current_version), "only the app's blocks send a task back");
+        let q = queue(&tasks, &done, &[], APP_WORDS_FROM_MS + DAY_MS, 30 * MIN, None);
+        let ids: Vec<&str> = q.iter().map(|t| t.task_id.as_str()).collect();
+        assert_eq!(ids, ["app-old"]);
+    }
+
     /// DC-055: a try is two calls, and the first failed try waits 1 hour (the call count skipped to 6 hours). A
     /// missing tool never counts against a task.
     #[test]
@@ -3478,6 +3567,7 @@ mod tests {
             session: "s".into(),
             members: vec![],
             computer: None,
+            client: None,
         };
         let call = |run: i64, at: i64, outcome: &str| CallOutcome {
             task_id: "t".into(),
@@ -3662,6 +3752,7 @@ mod tests {
             session: "s".into(),
             members: vec![],
             computer: None,
+            client: None,
         };
         let tasks = vec![
             row("new", 3_000),

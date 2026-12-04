@@ -33,6 +33,7 @@ fn prompt(c: &mut Computer, id: &str, text: &str, ts: i64) {
                 prompt_chars: Some(text.len() as i64),
                 payload_meta: "{}",
                 text: Some(text),
+                client: None,
             },
             ts,
         )

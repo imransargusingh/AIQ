@@ -1191,3 +1191,48 @@ fn home_shows_every_habit_with_its_check_filled_never_a_slot() {
     assert!(split.starter.contains(aiq_contracts::pack::DEFAULT_CHECK.1), "{}", split.starter);
     assert!(!s.coaching.kinds.is_empty());
 }
+
+// DC-168: users of the GitHub Copilot app saw no sign AIQ counted its work: its tasks showed as Copilot CLI, and the
+// prompt was the app's context blocks. A row stored before the core took them off shows the person's request, and
+// the task carries the client Copilot named (live, else from the imported copy) so the page names the app.
+#[test]
+fn a_copilot_app_task_shows_the_request_and_names_its_client() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    let mut s = Seed::new(&p);
+    let (app, imported, cli) = (
+        "a7e9292a-1111-4222-8333-944455556666",
+        "b7e9292a-1111-4222-8333-944455556666",
+        "c7e9292a-1111-4222-8333-944455556666",
+    );
+    let t0 = NOW - 10 * 3_600_000;
+    let blocks = "<copilot_tauri_workspace>\nBranch fields are JSON strings.\nproject_session_id: \
+                  11111111-2222-3333-4444-555555555555\n</copilot_tauri_workspace>\n\n<copilot_artifacts>\n\
+                  artifacts_dir: C:\\Users\\u\\.copilot\\session-state\\x\\files\n</copilot_artifacts>\n\n";
+    s.client_session("copilot-cli", app, "github/autopilot", t0);
+    s.prompt("copilot-cli", app, t0, Some("c:\\repos\\work"), &format!("{blocks}Install and open the latest tools"));
+    s.prompt("copilot-cli", imported, t0 + 3 * 3_600_000, Some("c:\\repos\\work"), "fix the flaky test");
+    s.imported_session(
+        "copilot-cli",
+        imported,
+        "c:\\repos\\work",
+        "imported",
+        &[(t0 + 3 * 3_600_000, "fix the flaky test")],
+    );
+    s.store
+        .raw()
+        .execute("UPDATE import_session SET client = 'github/autopilot' WHERE source_session_id = ?1", [imported])
+        .unwrap();
+    s.client_session("copilot-cli", cli, "github/cli", t0 + 6 * 3_600_000);
+    s.prompt("copilot-cli", cli, t0 + 6 * 3_600_000, Some("c:\\repos\\work"), "add a flag");
+    drop(s);
+    let snap = snap(&p);
+    let mut by: Vec<(&str, Option<&str>)> =
+        snap.tasks.iter().map(|t| (t.session.as_str(), t.client.as_deref())).collect();
+    by.sort();
+    assert_eq!(by, [(app, Some("github/autopilot")), (imported, Some("github/autopilot")), (cli, Some("github/cli"))]);
+    let task = snap.tasks.iter().find(|t| t.session == app).unwrap();
+    let det = aiq_home::task_detail(&p, &BundledPack.load().unwrap(), now(), &task.task_id).unwrap();
+    let texts: Vec<Option<&str>> = det.prompts.iter().map(|p| p.text.as_deref()).collect();
+    assert_eq!(texts, vec![Some("Install and open the latest tools")]);
+}

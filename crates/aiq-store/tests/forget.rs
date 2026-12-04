@@ -28,6 +28,7 @@ fn live(s: &mut Store, id: &str, session: &str, text: &str, ts: i64) {
             prompt_chars: Some(text.len() as i64),
             payload_meta: "{}",
             text: Some(text),
+            client: None,
         },
         ts,
     )
@@ -47,6 +48,7 @@ fn imported(session: &str, mtime: i64, prompts: &[(&str, i64)]) -> ImportedSessi
         template_key: None,
         outcome: "imported".into(),
         why: String::new(),
+        client: None,
         events: prompts
             .iter()
             .map(|(t, ts)| ImportedEvent {
