@@ -7,16 +7,20 @@
 //! automated sign. It changes nothing: a flagged prompt still counts. `aiq status` says how many, `aiq typed-check`
 //! lists them, and the diagnostics file carries the counts, so a new shape shows up in a check, not in a task list.
 //!
-//! Two signs, both measured on the laptop store with the Devbox's synced rows (2026-12-04, last 30 days, every current
-//! rule applied, 933 prompts counted):
+//! Two signs, both measured on the laptop store with the Devbox's synced rows (2026-12-04, last 30 days, rules TOOL,
+//! WRAP, AGENT and FAST applied by a read-only script, 583 prompts counted; DC-166 corrected a first count that left
+//! rule AGENT out):
 //! - `Repeat`: the same opening on [`REPEAT_MIN_PROMPTS`] or more long prompts. A tool, an app or a scheduler sends
 //!   its text again and again; before the rules, every not-typed class so far repeated (41 fleet wrappers, 22 autopilot
-//!   nudges, 12 turn-end hook texts, 9 relays). After them: 8 openings, 72 prompts, among them 16 "[Message from
-//!   <session>]" messages between Copilot sessions and 4 runs of an app, and two requests repeated inside `/fleet`
-//!   runs that only the person can say are theirs.
+//!   nudges, 12 turn-end hook texts, 9 relays). After them: 5 openings, 53 prompts: two requests repeated inside
+//!   `/fleet` runs that only the person can say are theirs, 4 runs of an app, one request reused in one session, and
+//!   one text a parent agent sent into 3 sessions within 10 s. The 16 "[Message from <session>]" messages it also
+//!   found are rule TOOL's since DC-166.
 //! - `SoonAfterTurnEnd`: a long, unpasted prompt 15 to 60 s after its session's turn end, on a tool whose hook names
 //!   no transcript (Claude Code's own record decides its turns). Past rule FAST's window, a person may have typed it,
-//!   so it is only a sign: 18 such prompts, nearly all status messages from other agents on the Devbox.
+//!   so it is only a sign: 2 such prompts, a parent agent's status message in a worker session whose brief names no
+//!   session, and one of the `/fleet` requests. A person's follow-up 30 s after a turn end is in the store too, which
+//!   is why this stays a sign and not a rule.
 //!
 //! assume: a person rarely sends the same 150-character opening three times, or 150 characters within a minute of a
 //! turn end. If false: the check lists prompts the person typed (a prompt they reuse). Nothing is left out because of it.
@@ -172,7 +176,7 @@ mod tests {
     #[test]
     fn a_long_opening_seen_three_times_is_flagged_and_two_times_is_not() {
         let msg =
-            |n: &str| format!("[Message from 9b2d1e40-1111] status: the slice {n} is done. {}", "Tested. ".repeat(20));
+            |n: &str| format!("Status from the nightly job: status: the slice {n} is done. {}", "Tested. ".repeat(20));
         let (a, b, c) = (msg("a"), msg("b"), msg("c"));
         let mine =
             "Review the plan and tell me what is left, then pick the next slice and build it with tests. ".repeat(2);
@@ -182,14 +186,14 @@ mod tests {
             row("3", "copilot-cli", "s2", &c, None),
             row("4", "copilot-cli", "s3", &mine, None),
             row("5", "copilot-cli", "s4", &mine, None),
-            row("6", "copilot-cli", "s4", "[Message from 9b2d1e40-1111] ok", None), // short: never a sign
+            row("6", "copilot-cli", "s4", "Status from the nightly job: ok", None), // short: never a sign
         ];
         let got = check(&rows, 30);
         assert_eq!((got.counted, got.flagged), (6, 3));
         assert_eq!(got.groups.len(), 1);
         let g = &got.groups[0];
         assert_eq!((g.signal, g.prompts, g.sessions), (Signal::Repeat, 3, 2));
-        assert!(g.opening.starts_with("[Message from 9b2d1e40-1111] status: the slice a"), "{}", g.opening);
+        assert!(g.opening.starts_with("Status from the nightly job: status: the slice a"), "{}", g.opening);
     }
 
     #[test]
