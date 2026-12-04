@@ -3,6 +3,7 @@
 //! facts into one judgment: merge → floor (log facts only) → guardrails lower → potential → Uncertain.
 //! The same input always gives the same judgment. No I/O.
 use crate::secrets;
+use crate::text::Mode;
 use aiq_contracts::judge::{ActionSummary, Fact, Response};
 
 /// Stamped on every judgment. Bump on any change to the fact set, the rules below, or the prompt.
@@ -14,11 +15,13 @@ use aiq_contracts::judge::{ActionSummary, Fact, Response};
 /// fs5: F7's log reading names plan files (`plan.md`, `/plan/`, `/plans/`) and never says "no": a path match can
 /// see a brief but cannot rule one out, so the model reads the prompt for it (DC-074; Imran 2026-11-13: a Fleet launch
 /// naming `…IMPLEMENTATION_PLAN.md` was told "no brief" and placed Directed).
-pub const FACT_SET_VERSION: &str = "fs5";
+/// fs6: F7's log reading also says yes when a plan-mode turn is followed by another prompt in the task (DC-165).
+pub const FACT_SET_VERSION: &str = "fs6";
 /// Judgments of these fact sets stay current unless `fact_set_may_change`: fs2 and fs4 only widen the agent's
 /// checks (F3 `nobody` or `person` can change, and F8 with it) and fs3 only turns a log fact's "no" into unknown.
 /// fs5 only lets the model read F7 where the log said "no": `brief_may_change` names the judgments that changes.
-pub const FACT_SET_VERSIONS_KEPT: [&str; 4] = ["fs1", "fs2", "fs3", "fs4"];
+/// fs6 only widens F7's log yes, which fs5 never stored as "no", so an fs5 judgment stays current.
+pub const FACT_SET_VERSIONS_KEPT: [&str; 5] = ["fs1", "fs2", "fs3", "fs4", "fs5"];
 /// The log facts as stored on a judgment (`Merged::log`, plus F3's checker).
 const LOG_FACT_IDS: [&str; 4] = ["F1", "F8", "F14", "F15"];
 
@@ -92,13 +95,16 @@ fn unknown_twice(placement_json: &str) -> bool {
 /// (Imran's card 2026-12-01, "Rule + analysis, test first"): the model's own rung, not only the rule, held most
 /// rung-1 code tasks with no sign of a check. A j9 or older analysis whose F6 was not told is analyzed again
 /// only inside `CHECK_ASSUMED_WINDOW_MS` (`check_assumed_may_change`).
-pub const JUDGE_VERSION: &str = "j10";
+/// j11 shows the mode a prompt was sent in (`mode: plan` / `fleet` / `goal`, `text::Mode`) and says what each means (the MODES
+/// section of `SYSTEM`; DC-165, Imran 2026-12-04). A j10 analysis stays current: tasks stored before 0.1.79 still show
+/// the mode's own wrapper text, which told the model the same thing (laptop store 2026-12-04: 5 plan, 41 fleet).
+pub const JUDGE_VERSION: &str = "j11";
 /// An analysis of one of these versions stays current only when it names a kind today's list offers (Imran
 /// 2026-11-14, the Kinds re-cut card: "New list, re-analyze all unnamed"). A task with no job, the kind
 /// `other`, no kind recorded or a retired kind is analyzed again, once, because j7's list may now name it
 /// (trial 2026-11-14 on 103 past tasks with no sure rung, most of them with no job: j7 named a kind for 54).
 /// A named kind the list kept is not worth a model call.
-pub const JUDGE_VERSIONS_KEPT: [&str; 8] = ["j2", "j3", "j4", "j5", "j6", "j7", "j8", "j9"];
+pub const JUDGE_VERSIONS_KEPT: [&str; 9] = ["j2", "j3", "j4", "j5", "j6", "j7", "j8", "j9", "j10"];
 /// Kinds whose wording changed, with the version that changed it: an analysis from an earlier kept version that
 /// named one is analyzed again, once, because the new wording may name another kind (Imran's card 2026-11-15:
 /// "Sharpen the three definitions"). Only the kind that lost tasks is listed: research and progress gained words,
@@ -615,6 +621,8 @@ pub struct Turn {
     pub at_ms: i64,
     pub prompt: String,
     pub actions: Option<ActionSummary>,
+    /// The mode the person put the agent in for this turn, read from the tool's log or the prompt's wrapper (DC-165).
+    pub mode: Option<Mode>,
 }
 
 /// The log facts of a task. A turn whose `actions` is `None` was not recorded (no log, a turn AIQ could not match
@@ -651,7 +659,13 @@ pub fn log_facts(turns: &[Turn]) -> LogFacts {
     } else {
         found(false).map(|_| Checker::Nobody)
     };
-    let spec = prompt_names_spec || acts.iter().any(|a| a.files.iter().any(|f| names_spec(f)));
+    // fs6 (DC-165): a plan the agent wrote in plan mode, then carried out at a later prompt of the same task, is a written
+    // plan the agent worked from (Copilot keeps it as the session's plan.md, outside the person's work, so no path shows it).
+    // assume: a prompt after a plan-mode turn in the same task carries the plan out. Measured on the laptop 2026-12-04: the
+    // 3 plan-mode sessions read went on with "implement the plan" / "execute the plan" in autopilot. If false: F7 reads yes
+    // for a plan that was dropped, and the model's own F7 no longer has a say on that task.
+    let plan_carried_out = turns.iter().rev().skip(1).any(|t| t.mode == Some(Mode::Plan));
+    let spec = prompt_names_spec || plan_carried_out || acts.iter().any(|a| a.files.iter().any(|f| names_spec(f)));
     LogFacts {
         agent_edited: found(edits > 0 || subagents > 0),
         edits,
@@ -697,10 +711,12 @@ FACTS (value and confidence 0-1; when the task does not show it, give your best 
 f4 the request stated a goal, context and constraints (not a short ad hoc ask).
 f5 every re-prompt added new information (true if there were no re-prompts).
 f6 the output was reviewed or checked before use (diff read, tests run, sources checked, the answer tried or verified, the person says they checked).
-f7 a written spec, brief, template or instructions file was given to the agent.
+f7 a written spec, brief, template or instructions file was given to the agent. A plan the agent wrote in plan mode counts once a later prompt has the agent carry it out.
 f12 the person drove the agent step by step, one small instruction per turn, steering each result.
 f13 a whole outcome was handed to the agent with done criteria (what finished looks like, checks to pass; for a question, what a good answer must cover), not one piece or step.
 fit: this kind of task is well specified, checkable and repeatable enough that an agent could take more of it.
+
+MODES (a prompt may carry \"mode:\" under it, read from the tool's log): plan means the person asked the agent to write a plan for review before any work; a later prompt that has the agent carry out that plan hands over the planned outcome. fleet means the person told the agent to split the work across sub-agents working in parallel; it is still not 4 without automated checks between steps. goal means the person set a finish condition and the agent kept working until a separate check judged it met: a whole outcome handed over with done criteria (f13).
 
 RUNGS (place the task at the highest rung whose description is clearly met; when evidence is mixed, pick the lower rung and say why):
 1 Assisted: short ad hoc prompts or pasted snippets; the person does the work and AI fills in pieces.
@@ -772,6 +788,9 @@ fn render(tool: &str, turns: &[Turn], log: &LogFacts, fence: &str, cap: usize) -
     let emit = |i: usize, t: &Turn, o: &mut String| {
         // Prompts stored before ingest redaction (S2) or imported may still hold secrets: redact again here.
         o.push_str(&format!("Prompt {}: {}\n", i + 1, cut(&secrets::redact(t.prompt.trim()).0, cap)));
+        if let Some(m) = t.mode {
+            o.push_str(&format!("  mode: {}\n", m.as_str()));
+        }
         if t.actions.is_none() {
             o.push_str(&format!("  agent actions: {NOT_RECORDED}\n"));
         }
@@ -1559,6 +1578,7 @@ mod tests {
                 at_ms: i as i64,
                 prompt: p.to_string(),
                 actions: if i == 0 { a.clone() } else { None },
+                mode: None,
             })
             .collect()
     }
@@ -1702,7 +1722,7 @@ mod tests {
             let t: Vec<Turn> = steps
                 .iter()
                 .enumerate()
-                .map(|(i, s)| Turn { at_ms: i as i64, prompt: "fix it".into(), actions: Some(turn(*s)) })
+                .map(|(i, s)| Turn { at_ms: i as i64, prompt: "fix it".into(), actions: Some(turn(*s)), mode: None })
                 .collect();
             log_facts(&t).checks_by
         };
@@ -1716,8 +1736,8 @@ mod tests {
         assert_eq!(f3(&[Some("ep"), None]), Some(Checker::Agent), "one turn without steps: order unknown");
         // A turn with no tool calls doesn't hide the order of the others.
         let t = vec![
-            Turn { at_ms: 0, prompt: "fix it".into(), actions: Some(turn(Some("epe"))) },
-            Turn { at_ms: 1, prompt: "thanks".into(), actions: Some(ActionSummary::default()) },
+            Turn { at_ms: 0, prompt: "fix it".into(), actions: Some(turn(Some("epe"))), mode: None },
+            Turn { at_ms: 1, prompt: "thanks".into(), actions: Some(ActionSummary::default()), mode: None },
         ];
         assert_eq!(log_facts(&t).checks_by, Some(Checker::Nobody));
         assert_eq!(finished_checked(&[&turn(Some("<ppp"))]), None, "cut short before any edit: unknown");
@@ -1733,7 +1753,7 @@ mod tests {
             actions
                 .into_iter()
                 .enumerate()
-                .map(|(i, a)| Turn { at_ms: i as i64, prompt: "p".into(), actions: a })
+                .map(|(i, a)| Turn { at_ms: i as i64, prompt: "p".into(), actions: a, mode: None })
                 .collect()
         };
         let read_nothing = log_facts(&t(vec![Some(ActionSummary::default()), Some(ActionSummary::default())]));
@@ -1766,8 +1786,8 @@ mod tests {
     fn the_envelope_says_not_recorded_never_none_for_turns_aiq_did_not_record() {
         let edit = acts(&[("Edit", 1)], &[], &["a.rs"], 0);
         let turns = vec![
-            Turn { at_ms: 0, prompt: "fix the bug".into(), actions: edit },
-            Turn { at_ms: 1, prompt: "now run the tests".into(), actions: None },
+            Turn { at_ms: 0, prompt: "fix the bug".into(), actions: edit, mode: None },
+            Turn { at_ms: 1, prompt: "now run the tests".into(), actions: None, mode: None },
         ];
         let e = envelope("copilot-cli", &turns, &log_facts(&turns), "F");
         assert!(e.contains("did not record the agent's actions for 1 of 2 prompts"), "{e}");
@@ -1778,7 +1798,8 @@ mod tests {
         let quoted = e.split("START OF QUOTED TASK DATA").nth(1).unwrap();
         assert_eq!(quoted.matches("agent actions: not recorded").count(), 1, "marked on the unrecorded turn only");
         // Every turn recorded: no note, no marker (the golden set's envelopes are unchanged by fs3).
-        let read = vec![Turn { at_ms: 0, prompt: "fix it".into(), actions: Some(ActionSummary::default()) }];
+        let read =
+            vec![Turn { at_ms: 0, prompt: "fix it".into(), actions: Some(ActionSummary::default()), mode: None }];
         let e = envelope("copilot-cli", &read, &log_facts(&read), "F");
         assert!(!e.contains("not recorded"), "{e}");
         assert!(e.contains("- agent edited files: no (0 edits)") && e.contains("run by: nobody"), "{e}");
@@ -1929,7 +1950,7 @@ mod tests {
     #[test]
     fn the_prompt_names_every_offered_kind_on_its_jobs_line_and_no_retired_one() {
         use aiq_contracts::judge::{RETIRED_TASK_TYPES, TASK_TYPES};
-        assert_eq!(JUDGE_VERSION, "j10");
+        assert_eq!(JUDGE_VERSION, "j11");
         assert!(JUDGE_VERSIONS_KEPT.contains(&"j9"));
         let section = &SYSTEM[SYSTEM.find("TASK TYPE (").unwrap()..SYSTEM.find("task_type_confidence:").unwrap()];
         let line = |job: &str| section.lines().find(|l| l.starts_with(&format!("- {job}: "))).unwrap_or_default();
@@ -2435,7 +2456,8 @@ mod tests {
     #[test]
     fn envelope_fences_content_and_fits_the_cap() {
         let big = "x".repeat(5_000);
-        let many: Vec<Turn> = (0..60).map(|i| Turn { at_ms: i, prompt: big.clone(), actions: None }).collect();
+        let many: Vec<Turn> =
+            (0..60).map(|i| Turn { at_ms: i, prompt: big.clone(), actions: None, mode: None }).collect();
         let l = log_facts(&many);
         let e = envelope("claude-code", &many, &l, "FENCE-abc");
         assert!(e.len() <= ENVELOPE_CAP + 2_000, "len {}", e.len());

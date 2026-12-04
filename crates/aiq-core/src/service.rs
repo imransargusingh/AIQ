@@ -725,6 +725,9 @@ impl<C: Clock> Service<C> {
                     // Read by AIQ home's Tasks page (design aiq-home-app D7). Non-content: the working folder.
                     "folder": ev.cwd.as_deref().map(folder_key).filter(|k| !k.is_empty()),
                     "secrets_removed": removed,
+                    // The mode the hook's text showed (`/fleet`'s or plan mode's wrapper), kept for the analysis: the
+                    // stored text is the person's words alone (DC-165).
+                    "mode": p.text.as_deref().and_then(aiq_domain::text::mode_of).map(aiq_domain::text::Mode::as_str),
                 });
                 (p.prompt_id.as_deref(), clean.as_deref(), Some(chars as i64), meta)
             }

@@ -56,6 +56,7 @@ fn imported(session: &str, mtime: i64, prompts: &[(&str, i64)]) -> ImportedSessi
                 ts_utc_ms: Some(*ts),
                 text: Some((*t).into()),
                 actions: None,
+                mode: None,
             })
             .collect(),
     }

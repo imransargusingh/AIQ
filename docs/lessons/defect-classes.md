@@ -2230,6 +2230,29 @@ summary: >-
 - **Rule:** a filter that decides what counts needs a check on what it let through, one definition every reader
   calls, and a library of every shape seen; a "not covered" line is a library row, not a note.
 
+### DC-165 — A mode the person chose was dropped with the tool's wrapper text, so the analysis could not credit it
+- **Signature:** 2026-12-04. Imran asked whether AIQ credits Copilot CLI plan mode followed by running the plan,
+  `/fleet` in Copilot CLI and `/goal` in Claude Code. No rule read any of them. DC-162 (0.1.79) unwraps Copilot's
+  wrapper text to the person's own words at ingest and in the analysis, and the wrapper was the only sign of the
+  mode: a new plan-mode task reached the analysis as "fix it", with nothing saying a plan was written first.
+  Laptop store: 41 `/fleet` prompts (Devbox) and 5 plan-mode prompts, all analyzed before 0.1.79 with the wrapper visible.
+- **Why it survives:** unwrapping kept *who* wrote the words and threw away *how* the person asked. The mode lives in
+  the tool's own log (`agentMode`), in the hook's text, or in a slash command, and nothing carried it to the reader.
+- **Sweep:** Copilot CLI live and imported (log field `agentMode = plan`, measured over 250 laptop sessions: 7 plan,
+  971 autopilot, 2 interactive; `/fleet` from the typed command or the hook's wrapper, kept on the event as
+  `payload_meta.mode`). Claude Code `/goal` live (the prompt hook gets `/goal <condition>`, measured) and imported (the
+  transcript keeps a `<command-name>/goal</command-name>` record, now read as typed). Autopilot is left out: it is the
+  default way of working on the laptop, so it says nothing about the task. Not covered: the live per-turn estimate
+  (`trend`) does not read modes; tasks already analyzed keep their analysis (j10 and fs5 kept); `/fleet` sub-agents'
+  own checks still don't reach the parent task (measured next).
+- **Control (tests):** `plan_mode_and_fleet_reach_the_analysis` (imported plan mode from Copilot's log, a plan carried
+  out reads as a written plan, a dropped one does not, live `/fleet` from the stored wrapper and from `payload_meta`),
+  `mode_of_reads_a_wrapper_or_a_typed_fleet_command`, `goal_is_a_mode_only_with_a_condition_typed_or_as_the_transcript_keeps_it`,
+  `mode_keeps_plan_and_a_typed_fleet_and_not_autopilot`, and golden cases m01 (plan then carry out), m02 (`/fleet`),
+  m03 (`/goal`) in the recorded replay.
+- **Rule:** when text is unwrapped or cleaned for display, keep anything it said about *how* the person worked as a
+  fact beside the words, and show it to every reader that judges the work.
+
 ### DC-166 — A measurement that re-implemented the rules left one out, so a gap was counted that did not exist
 - **Signature:** 2026-12-04, while building rules for DC-164's two known gaps. DC-164's numbers came from a read-only
   script on the laptop's store copy that applied rules TOOL, WRAP and FAST but not AGENT. It counted 933 prompts as
@@ -2257,6 +2280,26 @@ summary: >-
 - **Rule:** a number about counting comes from the shipped decision (`aiq typed-check`), or the script lists every rule
   it applies beside the number and is checked against a rule list (`not_typed`'s order: TOOL, WRAP, AGENT, FAST). Next
   release, the alpha run of `aiq typed-check` replaces these script numbers.
+
+### DC-167 — Analysis tied to one install of a tool, so a person with another program of the same tool gets none
+- **Signature:** 2026-12-04, found while fixing DC-168. AIQ analyzes Copilot tasks by calling a `copilot` program with
+  `-p`. It looks for one where AIQ's hooks ran from, in Copilot CLI's `~/.copilot-cli`, on PATH and in install folders.
+  A person with only the GitHub Copilot app has none of those, so Home would say "can't run Copilot CLI" and analyze
+  nothing. Measured on the laptop: the app downloads complete Copilot programs to
+  `%LOCALAPPDATA%\github-copilot-sdk\cli\<version>\copilot.exe` (seven folders, each marked `.copilot-cli.ok`), and
+  its newest folder holds a `copilot-runtime.exe` launcher beside `copilot.exe`.
+- **Why it survives:** the candidate list names the places one installer uses. A new program on the same runtime adds
+  no error, only an empty list on a computer that doesn't have the old installer.
+- **Sweep:** every place that picks a Copilot program to call: `judge::find_copilot` (analysis and labels), and
+  `copilot_seen::Seen::copilot_programs` (programs hooks ran from, which kept only files named `copilot` and so dropped
+  the app's launcher).
+- **Control:** `copilot_seen::app_versions` adds the app's complete folders, newest first, after Copilot CLI's own.
+  A hook run from `copilot-runtime` points at the `copilot` beside it. `pick_working` still checks each candidate, so
+  one that doesn't answer is never kept.
+- **Control (tests):** `the_copilot_apps_own_program_is_called`.
+- **Not covered:** that the app's `copilot.exe` answers `-p` with the person's sign-in. This is unmeasured: AIQ can't
+  run programs on the laptop from here. `pick_working` logs each check (`copilot-check … works=`) in `judge.log`.
+- **Rule:** find a tool's program by every way the tool reaches the computer, and check each one before you call it.
 
 ### DC-168 — A surface that runs through another surface's hooks, read with that surface's name and text shape
 - **Signature:** 2026-12-04. Users of the GitHub Copilot app reported that AIQ did not seem to count their work.

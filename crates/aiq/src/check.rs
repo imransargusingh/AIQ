@@ -638,6 +638,7 @@ mod tests {
                     ts_utc_ms: Some(*t),
                     text: Some(format!("{id} prompt {i} about the parser")),
                     actions: None,
+                    mode: None,
                 })
                 .collect(),
             ..Default::default()

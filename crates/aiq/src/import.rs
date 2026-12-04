@@ -156,6 +156,7 @@ pub fn read_claude(path: &Path, id: &str, mtime_ms: i64, folder_slug: &str) -> s
                             ts_utc_ms: last_ts,
                             text: None,
                             actions: acts.take_json(),
+                            mode: None,
                         });
                     }
                     p.started_ms = p.started_ms.or(ts);
@@ -164,6 +165,7 @@ pub fn read_claude(path: &Path, id: &str, mtime_ms: i64, folder_slug: &str) -> s
                         ts_utc_ms: ts,
                         text: Some(clean_text(text, MAX_TEXT)),
                         actions: None,
+                        mode: aiq_domain::text::mode_of(text),
                     });
                     open = true;
                 } else if open {
@@ -179,7 +181,13 @@ pub fn read_claude(path: &Path, id: &str, mtime_ms: i64, folder_slug: &str) -> s
         }
     }
     if open {
-        p.events.push(ImportedEvent { kind: "stop".into(), ts_utc_ms: last_ts, text: None, actions: acts.take_json() });
+        p.events.push(ImportedEvent {
+            kind: "stop".into(),
+            ts_utc_ms: last_ts,
+            text: None,
+            actions: acts.take_json(),
+            mode: None,
+        });
     }
     Ok(p)
 }
@@ -214,13 +222,14 @@ pub fn read_copilot(path: &Path, id: &str, mtime_ms: i64) -> std::io::Result<Par
                 }
                 p.started_ms = p.started_ms.or(ts_ms(&d["startTime"])).or(ts);
             }
-            Some("user.message") if copilot_prompt(&e).is_some() => {
+            Some("user.message") if let Some(typed) = copilot_prompt(&e) => {
                 if open {
                     p.events.push(ImportedEvent {
                         kind: "stop".into(),
                         ts_utc_ms: turn_end.take().or(last_ts),
                         text: None,
                         actions: acts.take_json(),
+                        mode: None,
                     });
                 }
                 p.started_ms = p.started_ms.or(ts);
@@ -229,6 +238,7 @@ pub fn read_copilot(path: &Path, id: &str, mtime_ms: i64) -> std::io::Result<Par
                     ts_utc_ms: ts,
                     text: Some(clean_text(d["content"].as_str().unwrap_or(""), MAX_TEXT)),
                     actions: None,
+                    mode: typed.mode,
                 });
                 open = true;
             }
@@ -244,7 +254,13 @@ pub fn read_copilot(path: &Path, id: &str, mtime_ms: i64) -> std::io::Result<Par
     }
     if open {
         let ts_utc_ms = turn_end.or(last_ts);
-        p.events.push(ImportedEvent { kind: "stop".into(), ts_utc_ms, text: None, actions: acts.take_json() });
+        p.events.push(ImportedEvent {
+            kind: "stop".into(),
+            ts_utc_ms,
+            text: None,
+            actions: acts.take_json(),
+            mode: None,
+        });
     }
     Ok(p)
 }
@@ -994,6 +1010,7 @@ mod tests {
                     ts_utc_ms: Some(start),
                     text: Some((*p).into()),
                     actions: None,
+                    mode: None,
                 })
                 .collect(),
             ..Default::default()
