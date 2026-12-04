@@ -2281,7 +2281,27 @@ summary: >-
   it applies beside the number and is checked against a rule list (`not_typed`'s order: TOOL, WRAP, AGENT, FAST). Next
   release, the alpha run of `aiq typed-check` replaces these script numbers.
 
-### DC-167 — The typed-turn check flagged the person's own reused requests, and read old rows' mode wrapper as words
+### DC-167 — Analysis tied to one install of a tool, so a person with another program of the same tool gets none
+- **Signature:** 2026-12-04, found while fixing DC-168. AIQ analyzes Copilot tasks by calling a `copilot` program with
+  `-p`. It looks for one where AIQ's hooks ran from, in Copilot CLI's `~/.copilot-cli`, on PATH and in install folders.
+  A person with only the GitHub Copilot app has none of those, so Home would say "can't run Copilot CLI" and analyze
+  nothing. Measured on the laptop: the app downloads complete Copilot programs to
+  `%LOCALAPPDATA%\github-copilot-sdk\cli\<version>\copilot.exe` (seven folders, each marked `.copilot-cli.ok`), and
+  its newest folder holds a `copilot-runtime.exe` launcher beside `copilot.exe`.
+- **Why it survives:** the candidate list names the places one installer uses. A new program on the same runtime adds
+  no error, only an empty list on a computer that doesn't have the old installer.
+- **Sweep:** every place that picks a Copilot program to call: `judge::find_copilot` (analysis and labels), and
+  `copilot_seen::Seen::copilot_programs` (programs hooks ran from, which kept only files named `copilot` and so dropped
+  the app's launcher).
+- **Control:** `copilot_seen::app_versions` adds the app's complete folders, newest first, after Copilot CLI's own.
+  A hook run from `copilot-runtime` points at the `copilot` beside it. `pick_working` still checks each candidate, so
+  one that doesn't answer is never kept.
+- **Control (tests):** `the_copilot_apps_own_program_is_called`.
+- **Not covered:** that the app's `copilot.exe` answers `-p` with the person's sign-in. This is unmeasured: AIQ can't
+  run programs on the laptop from here. `pick_working` logs each check (`copilot-check … works=`) in `judge.log`.
+- **Rule:** find a tool's program by every way the tool reaches the computer, and check each one before you call it.
+
+### DC-169 — The typed-turn check flagged the person's own reused requests, and read old rows' mode wrapper as words
 - **Signature:** 2026-12-04. Imran confirmed the two requests DC-164's check flagged as repeats ("Review the plan that we
   were implementing…", "Resume implementation in …") are his: he reuses them in `/fleet` runs. On the laptop store they
   were 49 of the 54 prompts the check flagged, so `aiq status` would have told him most of his own prompts "may be
@@ -2303,4 +2323,3 @@ summary: >-
 - **Rule:** an alarm over the person's prompts needs the facts the person chose (a mode, a command) beside the text, or
   it flags their own habits; and a check reads the person's words through the one definition (`own_words`), never
   through a reader's side effect.
-

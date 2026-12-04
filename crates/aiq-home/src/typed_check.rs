@@ -23,7 +23,7 @@
 //!   is why this stays a sign and not a rule.
 //!
 //! Neither sign flags an opening the person sent through a mode they chose (`/fleet`, plan mode, `/goal`) at least once
-//! (DC-167). Imran 2026-12-04: the two `/fleet` requests are his; he reuses them. Measured on the same store: 54 prompts
+//! (DC-169). Imran 2026-12-04: the two `/fleet` requests are his; he reuses them. Measured on the same store: 54 prompts
 //! flagged before, 8 after (4 runs of an app, one text a parent agent sent into 3 sessions, one status message); 49
 //! long prompts share an opening with one of the 44 sent through `/fleet`. `TypedCheck::through_mode` counts them and
 //! `aiq typed-check` names the count.
