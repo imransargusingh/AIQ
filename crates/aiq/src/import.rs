@@ -27,7 +27,9 @@ const MAX_TEXT: usize = 64 * 1024;
 /// unchanged files, so a reader fix reaches sessions imported before it. Raise it whenever `read_copilot`
 /// would store different events for the same file. 2: a turn no longer ends at its first `assistant.turn_end`.
 /// 3 (2026-11-15): autopilot's own follow-up turns (`isAutopilotContinuation`) are no longer typed prompts.
-const COPILOT_READER: &str = "3";
+/// 4 (2026-12-04, DC-166): each session records which Copilot client ran it (`workspace.yaml`), so the GitHub Copilot
+/// app's sessions imported before it are named too.
+const COPILOT_READER: &str = "4";
 const COPILOT_READER_KEY: &str = "import.copilot_reader";
 
 /// One source session, read into memory.
@@ -42,6 +44,9 @@ pub struct Parsed {
     pub non_interactive: Option<bool>,
     /// A claude.ai Projects / Remote Control session (`projects::is_marker` on any record).
     pub projects: bool,
+    /// Copilot: the client that ran the session (`workspace.yaml` `client_name`, e.g. `github/autopilot` for the
+    /// GitHub Copilot app); None for Claude Code or when the file says nothing.
+    pub client: Option<String>,
     pub events: Vec<ImportedEvent>,
 }
 
@@ -185,7 +190,14 @@ pub fn read_claude(path: &Path, id: &str, mtime_ms: i64, folder_slug: &str) -> s
 /// store, 2 prompts had 248 tool calls after their first one, which `COPILOT_READER` 1 dropped. The stop is
 /// stamped at the turn's last main-line `assistant.turn_end`, or its last record when it has none.
 pub fn read_copilot(path: &Path, id: &str, mtime_ms: i64) -> std::io::Result<Parsed> {
-    let mut p = Parsed { tool: COPILOT, id: id.to_owned(), mtime_ms, folder: "(none)".into(), ..Default::default() };
+    let mut p = Parsed {
+        tool: COPILOT,
+        id: id.to_owned(),
+        mtime_ms,
+        folder: "(none)".into(),
+        client: aiq_core::copilot_log::client_beside(path),
+        ..Default::default()
+    };
     let mut acts = Actions::default();
     let mut open = false;
     let mut last_ts = None;
@@ -525,6 +537,7 @@ pub fn run(
                 template_key: input.template.map(|v| v as i64),
                 outcome: if auto { "automated" } else { "imported" }.into(),
                 why: w.join(","),
+                client: parsed.client.clone(),
                 // Set-aside sessions keep no content: only the fact that they were seen.
                 events: if auto { vec![] } else { parsed.events.clone() },
             },
@@ -940,6 +953,33 @@ mod tests {
         assert_eq!(run(&mut store, &src, &HashSet::new(), &p, false, 6).unwrap().by_tool[COPILOT], [1, 0, 0, 1, 0]);
     }
 
+    /// DC-166: each Copilot session records which client ran it, from its `workspace.yaml`, so the GitHub Copilot app's
+    /// sessions are named; a session with no file records none.
+    #[test]
+    fn copilot_sessions_record_the_client_that_ran_them() {
+        let d = tempfile::tempdir().unwrap();
+        let copilot = d.path().join("copilot");
+        copilot_session(&copilot, "app-1", "C:\\repos\\a", "2026-11-10T00:18:38Z", &["install the tools"]);
+        std::fs::write(
+            copilot.join("session-state").join("app-1").join("workspace.yaml"),
+            "id: app-1\nclient_name: github/autopilot\nlast_client_name: github/cli\n",
+        )
+        .unwrap();
+        copilot_session(&copilot, "old-1", "C:\\repos\\a", "2026-11-10T01:18:38Z", &["fix the bug"]);
+        let mut store = Store::open(&d.path().join("aiq.db")).unwrap();
+        let src = discover(&d.path().join("none"), &copilot);
+        run(&mut store, &src, &HashSet::new(), &AutomatedParams::default(), false, 1).unwrap();
+        let clients: Vec<(String, Option<String>)> = store
+            .raw()
+            .prepare("SELECT source_session_id, client FROM import_session ORDER BY source_session_id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(clients, [("app-1".into(), Some("github/autopilot".into())), ("old-1".into(), None)]);
+    }
+
     fn sess(folder: &str, prompts: &[&str], start: i64, ni: Option<bool>) -> Parsed {
         Parsed {
             tool: COPILOT,
@@ -1184,7 +1224,7 @@ mod tests {
         store.set_setting(COPILOT_READER_KEY, "2", 40).unwrap();
         assert!(catch_up_due(&store, 50).unwrap());
         let line = catch_up(&mut store, &src, &HashSet::new(), &p, 60).unwrap().expect("due");
-        assert!(line.starts_with("import catch-up reader=3 "), "{line}");
+        assert!(line.starts_with(&format!("import catch-up reader={COPILOT_READER} ")), "{line}");
         assert_eq!(store.setting(COPILOT_READER_KEY).unwrap().as_deref(), Some(COPILOT_READER));
         assert!(!catch_up_due(&store, 70).unwrap(), "once");
         // A try that left the reader behind (a file failed) waits a day.

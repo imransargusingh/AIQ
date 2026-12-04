@@ -354,6 +354,9 @@ export interface TaskRow {
   judgment: TaskJudgment | null;
   /** Another of the person's computers this task ran on (sync id); null = this computer. */
   computer?: string | null;
+  /** The Copilot client that ran the task's session, as Copilot names it ("github/autopilot" is the GitHub Copilot
+   *  app); absent when not recorded. Name the tool with `taskTool`. */
+  client?: string;
 }
 
 /** One task's current judgment. Model-written text (evidence, gap, blockers) is plain text: render as text only. */

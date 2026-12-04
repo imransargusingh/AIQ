@@ -160,6 +160,35 @@ pub fn session_log(copilot_home: &Path, session: &str) -> Option<PathBuf> {
     ok.then(|| copilot_home.join("session-state").join(session).join("events.jsonl"))
 }
 
+/// The Copilot client named on the GitHub Copilot app's sessions (`workspace.yaml` `client_name`).
+pub const APP_CLIENT: &str = "github/autopilot";
+
+/// Which Copilot client ran the session: `client_name` in its `workspace.yaml`, verbatim (`github/cli`,
+/// `github/autopilot`, `vscode-agent-host`, `vscode`). None when the file or the line is missing, or the session id is
+/// not a plain folder name. Reads at most the file's first 8 KB (the field is in its first lines).
+/// assume: Copilot keeps writing `client_name: <value>` as a top-level line of `workspace.yaml` (true of every session
+/// on the laptop 2026-12-04, Copilot 1.0.106 to 1.0.121 and the app 1.1.35). If false: the client is not recorded and
+/// the session shows under its surface's name, as before.
+pub fn session_client(copilot_home: &Path, session: &str) -> Option<String> {
+    client_beside(&session_log(copilot_home, session)?)
+}
+
+/// `session_client` for a session whose log file is at `log` (`workspace.yaml` sits beside it).
+pub fn client_beside(log: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut head = Vec::with_capacity(8192);
+    std::fs::File::open(log.with_file_name("workspace.yaml")).ok()?.take(8192).read_to_end(&mut head).ok()?;
+    client_name(&String::from_utf8_lossy(&head)).map(str::to_owned)
+}
+
+/// `client_name` from a `workspace.yaml` text, unquoted; None when absent or empty.
+pub fn client_name(yaml: &str) -> Option<&str> {
+    yaml.lines()
+        .find_map(|l| l.strip_prefix("client_name:"))
+        .map(|v| v.trim().trim_matches(|c| c == '"' || c == '\''))
+        .filter(|v| !v.is_empty() && v.len() <= 64)
+}
+
 /// Steering messages in the file from byte `from` on, and the offset to read from next time (whole lines only,
 /// at most `agent_actions::MAX_READ_BYTES`). The core reads them with the turn's actions (`agent_actions::read_since`).
 pub fn steering_since(path: &Path, from: u64) -> std::io::Result<(Vec<Typed>, u64)> {
@@ -301,5 +330,24 @@ mod tests {
         assert_eq!(event_id("vscode", "s", &t("a")), event_id("vscode", "s", &t("a")));
         assert_ne!(event_id("vscode", "s", &t("a")), event_id("vscode", "s", &t("b")));
         assert_ne!(event_id("vscode", "s", &t("a")), event_id("copilot-cli", "s", &t("a")));
+    }
+    #[test]
+    fn client_name_reads_the_top_level_line_only() {
+        let yaml = "id: a\ncwd: C:\\r\nclient_name: github/autopilot\nlast_client_name: github/cli\nname: x\n";
+        assert_eq!(client_name(yaml), Some("github/autopilot"));
+        assert_eq!(client_name("id: a\nlast_client_name: github/cli\n"), None, "last_client_name is not the client");
+        assert_eq!(client_name("client_name: 'vscode-agent-host'\n"), Some("vscode-agent-host"));
+        assert_eq!(client_name("client_name:\n"), None);
+    }
+
+    #[test]
+    fn session_client_reads_the_sessions_workspace_file() {
+        let d = tempfile::tempdir().unwrap();
+        let s = d.path().join("session-state").join("abc-1");
+        std::fs::create_dir_all(&s).unwrap();
+        std::fs::write(s.join("workspace.yaml"), "id: abc-1\nclient_name: github/autopilot\n").unwrap();
+        assert_eq!(session_client(d.path(), "abc-1").as_deref(), Some(APP_CLIENT));
+        assert_eq!(session_client(d.path(), "missing"), None);
+        assert_eq!(session_client(d.path(), "../abc-1"), None, "never a path outside the session folder");
     }
 }

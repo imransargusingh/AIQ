@@ -24,10 +24,11 @@ pub const SCHEMA_V10: &str = include_str!("schema_v10.sql");
 pub const SCHEMA_V11: &str = include_str!("schema_v11.sql");
 pub const SCHEMA_V12: &str = include_str!("schema_v12.sql");
 pub const SCHEMA_V13: &str = include_str!("schema_v13.sql");
+pub const SCHEMA_V14: &str = include_str!("schema_v14.sql");
 /// Migration N takes the store from `user_version` N to N+1, in one transaction.
 pub const MIGRATIONS: &[&str] = &[
     SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10,
-    SCHEMA_V11, SCHEMA_V12, SCHEMA_V13,
+    SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -75,6 +76,9 @@ pub struct NewEvent<'a> {
     pub prompt_chars: Option<i64>,
     pub payload_meta: &'a str,
     pub text: Option<&'a str>,
+    /// The Copilot client that ran the session (`workspace.yaml` `client_name`), kept when the session is first
+    /// stored; None when unknown.
+    pub client: Option<&'a str>,
 }
 
 /// An imported session the automated rule left out: (tool, session, folder as recorded, start, why).
@@ -95,6 +99,8 @@ pub struct ImportedSession {
     /// `imported`, `automated` or `error`.
     pub outcome: String,
     pub why: String,
+    /// The Copilot client that ran the session (`workspace.yaml` `client_name`); None when unknown.
+    pub client: Option<String>,
     pub events: Vec<ImportedEvent>,
 }
 
@@ -1068,11 +1074,20 @@ impl Store {
     /// Idempotent ingest: returns false when `event_id` was already stored (replay, retry).
     pub fn insert_event(&mut self, e: &NewEvent<'_>, now_ms: i64) -> Result<bool> {
         let tx = self.conn.transaction().map_err(err(codes::STORE_WRITE))?;
-        tx.execute(
-            "INSERT INTO surface_session (surface, surface_session_id, first_seen_utc_ms) VALUES (?1, ?2, ?3)
-             ON CONFLICT DO NOTHING",
-            params![e.surface, e.session, now_ms],
-        )
+        // The client column is v14's; a session with none recorded is written as before it (a store opened at an older
+        // version in tests and tools keeps working).
+        match e.client {
+            Some(client) => tx.execute(
+                "INSERT INTO surface_session (surface, surface_session_id, first_seen_utc_ms, client)
+                 VALUES (?1, ?2, ?3, ?4) ON CONFLICT DO NOTHING",
+                params![e.surface, e.session, now_ms, client],
+            ),
+            None => tx.execute(
+                "INSERT INTO surface_session (surface, surface_session_id, first_seen_utc_ms) VALUES (?1, ?2, ?3)
+                 ON CONFLICT DO NOTHING",
+                params![e.surface, e.session, now_ms],
+            ),
+        }
         .map_err(err(codes::STORE_WRITE))?;
         let n = tx
             .execute(
@@ -1754,8 +1769,8 @@ impl Store {
         .map_err(err(codes::STORE_WRITE))?;
         tx.execute(
             "INSERT INTO import_session (tool, source_session_id, source_mtime_ms, run_id, folder, started_utc_ms,
-                                         human_turns, non_interactive, template_key, outcome, why)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                                         human_turns, non_interactive, template_key, outcome, why, client)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 s.tool,
                 s.source_session_id,
@@ -1767,7 +1782,8 @@ impl Store {
                 s.non_interactive,
                 s.template_key,
                 s.outcome,
-                s.why
+                s.why,
+                s.client
             ],
         )
         .map_err(err(codes::STORE_WRITE))?;

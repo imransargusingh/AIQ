@@ -23,6 +23,7 @@ fn ev<'a>(id: &'a str, session: &'a str, text: Option<&'a str>) -> NewEvent<'a> 
         prompt_chars: text.map(|t| t.len() as i64),
         payload_meta: "{}",
         text,
+        client: None,
     }
 }
 

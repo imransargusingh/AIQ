@@ -740,6 +740,7 @@ mod tests {
                         prompt_chars: Some(30),
                         payload_meta: "{}",
                         text: Some("the login test fails since the upgrade, fix it"),
+                        client: None,
                     },
                     NOW,
                 )
@@ -761,6 +762,7 @@ mod tests {
             prompt_chars: Some(30),
             payload_meta: "{}",
             text: Some("the login test fails since the upgrade, fix it"),
+            client: None,
         };
         store.insert_event(&e, NOW).unwrap();
     }
@@ -842,6 +844,7 @@ mod tests {
                     prompt_chars: Some(40),
                     payload_meta: "{}",
                     text: Some("the checkout page double-charges on retry, fix the payment handler"),
+                    client: None,
                 },
                 NOW,
             )
