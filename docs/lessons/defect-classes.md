@@ -2219,5 +2219,10 @@ summary: >-
   reader. Before, the core and Home each had a copy, and imported history went through none: 546 imported prompts
   the tool wrote ("[Scheduled prompt #N]" 539, `<task-notification>`/`<scheduled-task>` 7; 359 in the last 30 days)
   counted as the person's. Tests: `not_typed_applies_the_rules_in_order`, `imported_prompts_the_tool_wrote_are_not_tasks`.
-- **Rule:** a filter that decides what counts needs a check on what it let through, and one definition every reader
-  calls; a "not covered" line is a test or an alarm, not a note.
+- **Control (library):** `evals/typed-turns/corpus.jsonl`, run by `crates/aiq-core/tests/typed_turns.rs` on every
+  build: 27 made-up rows in the shape of every class seen (DC-058, 062, 065, 162, 163, 164), 14 typed cases, and
+  the 2 known gaps the check found ("[Message from <session>]" between Copilot sessions; agent status messages 15 to
+  60 s after a turn end), each held as `expect` vs `should` so closing or opening a gap fails the build. Tests:
+  `every_row_gets_the_answer_it_expects`, `rows_are_well_formed_and_cover_every_rule`, `known_gaps_are_listed`.
+- **Rule:** a filter that decides what counts needs a check on what it let through, one definition every reader
+  calls, and a library of every shape seen; a "not covered" line is a library row, not a note.
