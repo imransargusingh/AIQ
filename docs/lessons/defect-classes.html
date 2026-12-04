@@ -1391,4 +1391,14 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <ul><li><strong>Control (tests):</strong> <code>the_tasks_list_names_an_open_task_as_the_right_now_card_does</code> (crates/aiq-home/tests/snapshot.rs)</li></ul>
 <p>opens one task on both and fails when they differ; both read labels through one rule (<code>live_trend::kept</code>). format.test.ts checks that the analysis&#x27;s job wins once it exists.</p>
 <ul><li><strong>Rule:</strong> when two screens name the same thing, they read it through one function, and a test opens one record on</li></ul>
-<p>both.</p></main></body></html>
+<p>both.</p>
+<h3>DC-172 — A promise of &quot;never blank&quot; kept only on the fast path, so a slow answer still shows nothing</h3>
+<ul><li><strong>Signature:</strong> 2026-12-04, 0.1.82 bump PR #363, Windows release run: <code>e2e_copilot_tip_stays_until_opened_setting</code></li></ul>
+<p>got <code>&quot;&quot;</code> from the Copilot status line right after <code>aiq show</code> opened the tip, where #361 promised &quot;AIQ: connected&quot;. Passed on main, on Linux and in the other Windows run. Read in the code: the core&#x27;s connection thread waits 50 ms (<code>RENDER_WAIT</code>) for the writer, then replied with an empty <code>TipLineReply</code> (and also when the queue was full), so the status line printed nothing. Reproduced with a writer that answers after 200 ms (red test). Why the Windows writer passed 50 ms on that refresh is Inferred, not measured (likeliest: a store write or a first build on a loaded runner).</p>
+<ul><li><strong>Why it survives:</strong> #361 changed what the writer renders when nothing else shows, but the fallback for a late writer</li></ul>
+<p>sat one layer out, in <code>dispatch</code>, and still meant &quot;blank&quot;. Before #361 the tests expected <code>&quot;&quot;</code> there, so a late reply and a correct one looked the same.</p>
+<ul><li><strong>Sweep:</strong> every renderer that waits on the writer for <code>RENDER_WAIT</code>: the status line (fixed: last line, else</li></ul>
+<p>&quot;connected&quot;); VS Code&#x27;s <code>take_card_any</code> poll (a late reply means &quot;no tip this poll&quot;, the next poll gets it; it promises no line); <code>take_card</code> at Stop (the card stays ready for the next Stop, by design). <code>aiq-statusline.exe</code>&#x27;s own 80 ms budget still prints nothing (that exe must not change, design U5n); written down in docs/design/presence.md.</p>
+<ul><li><strong>Control (tests):</strong> crates/aiq-core/tests/tip_line_late.rs: a writer later than the wait, or a full queue, still gets</li></ul>
+<p>&quot;connected&quot; or the session&#x27;s last line, counted as <code>AIQ-TIP-LINE-LATE</code>; other surfaces unchanged. The e2e tests now fail on any blank read while the line settles after a tip goes, and print the status line&#x27;s own timings.</p>
+<ul><li><strong>Rule:</strong> a &quot;never X&quot; promise is tested on the slow and failure paths too, not only on the path that renders it.</li></ul></main></body></html>

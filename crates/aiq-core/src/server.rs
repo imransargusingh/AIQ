@@ -415,6 +415,47 @@ pub fn drain_spool<C: aiq_domain::clock::Clock>(paths: &Paths, svc: &mut Service
     }
 }
 
+/// The status line each (surface, session) last showed, for a refresh the writer answers late.
+type LastLines = std::collections::HashMap<(String, Option<String>), TipLineReply>;
+static LAST_LINES: std::sync::Mutex<Option<LastLines>> = std::sync::Mutex::new(None);
+/// simplify: the remembered lines are cleared past this many sessions. Ceiling: one late refresh of an older session
+/// says "connected" instead of its last line. Upgrade trigger: AIQ-TIP-LINE-LATE counts rising on real computers.
+const LAST_LINES_MAX: usize = 256;
+
+/// The writer's status line when it came within [`RENDER_WAIT`]; otherwise never a blank on the Copilot status line
+/// (design presence: "never blank while AIQ runs"): the line this session last showed, so nothing flickers, or the
+/// "connected" line before it showed any. A busy writer (a slow store write on Windows, DC-172) used to blank it.
+fn tip_line_or_last(key: (String, Option<String>), r: Option<TipLineReply>, counters: &Counters) -> TipLineReply {
+    let mut last = LAST_LINES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let last = last.get_or_insert_with(LastLines::new);
+    if let Some(r) = r {
+        if last.len() >= LAST_LINES_MAX && !last.contains_key(&key) {
+            last.clear();
+        }
+        last.insert(key, r.clone());
+        return r;
+    }
+    if key.0 != crate::service::COPILOT_CLI {
+        return TipLineReply::default();
+    }
+    counters.inc(codes::TIP_LINE_LATE);
+    warn!(error.code = codes::TIP_LINE_LATE, wait_ms = RENDER_WAIT.as_millis() as u64, "status line rendered late");
+    last.get(&key).cloned().unwrap_or_else(|| {
+        let now = aiq_domain::clock::Clock::now(&SystemClock);
+        let gaps = crate::presence::Gaps::default();
+        let f = crate::presence::Facts {
+            family: crate::service::COPILOT_CLI,
+            paused: false,
+            last_prompt_ms: None,
+            waiting: None,
+            gaps: &gaps,
+            now,
+        };
+        let text = crate::presence::line(&f, crate::presence::Place::CopilotStatusLine).0;
+        tip_line_reply(Some(TipLineOut::Presence(text)), false, None)
+    })
+}
+
 fn to_line(v: &impl serde::Serialize) -> String {
     serde_json::to_string(v).map(|s| format!("{s}\n")).unwrap_or_default()
 }
@@ -479,11 +520,12 @@ pub fn dispatch(req: Request, tx: &SyncSender<Cmd>, counters: &Counters, receive
         }
         Request::TipLine { surface, session, .. } => {
             let (rtx, rrx) = mpsc::channel();
+            let key = (surface.clone(), session.clone());
             let r = match tx.try_send(Cmd::TipLine { surface, session, reply: rtx }) {
-                Ok(()) => rrx.recv_timeout(RENDER_WAIT).unwrap_or_default(),
-                Err(_) => TipLineReply::default(),
+                Ok(()) => rrx.recv_timeout(RENDER_WAIT).ok(),
+                Err(_) => None,
             };
-            Dispatch::Reply(to_line(&r))
+            Dispatch::Reply(to_line(&tip_line_or_last(key, r, counters)))
         }
         Request::TakeCardAny { surface, .. } => {
             let (rtx, rrx) = mpsc::channel();
