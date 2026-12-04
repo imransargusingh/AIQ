@@ -4,7 +4,7 @@
 // judged yet" (design rung-judge); "Day" is the Day view. States other than a plain judgment carry a text label
 // (Uncertain, Right rung, Capped by a blocker), never colour alone.
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { NO_RUNG, jobName, jobOf, jobOptions, perWeekShort, plural, rungLabel, sortTasks, stateLabel, taskTool, when, type Dir, type SortKey } from "../format";
+import { NO_RUNG, jobName, jobOf, jobOptions, kindOf, SO_FAR, perWeekShort, plural, rungLabel, sortTasks, stateLabel, taskTool, when, type Dir, type SortKey } from "../format";
 import { KIND_STATE } from "../coach";
 import { Banners, Chip, ProjectPicker, Rung, Title, type Ctx } from "../ui";
 import { projectName, projectOf } from "../project";
@@ -150,9 +150,9 @@ export function Tasks({ start, ...ctx }: Ctx & { start?: View }) {
                   </td>
                   <td className="r num">{t.prompts}</td>
                   <td title={t.folder ?? "Unknown for tasks before this version"}>{projectName(snap, projectOf(t))}</td>
-                  <td className={t.job ? undefined : "mute"}>
+                  <td className={t.job ? undefined : "mute"} title={!t.job && t.so_far ? SO_FAR : undefined}>
                     {jobOf(t)}
-                    {t.judgment?.task_type_label && <span className="meta"> · {t.judgment.task_type_label}</span>}
+                    {kindOf(t) && <span className="meta"> · {kindOf(t)}</span>}
                   </td>
                   <td className={t.judgment ? undefined : "mute"}>
                     {t.judgment?.no_rung ? (

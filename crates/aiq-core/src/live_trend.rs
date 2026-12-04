@@ -184,10 +184,15 @@ fn label(
         .kind_labels_since(since_ms)?
         .into_iter()
         .rfind(|l| l.surface == surface && l.surface_session_id == session && l.outcome == "ok");
-    let Some(l) = l else { return Ok((None, None)) };
+    Ok(l.map(kept).unwrap_or((None, None)))
+}
+
+/// A first-prompt label's job and kind, each kept only at the judge's own bars (the kind only with the job). Home's
+/// Right now card and the Tasks list both read labels through this, so they name an open task's kind alike.
+pub fn kept(l: aiq_store::KindLabelRow) -> (Option<String>, Option<String>) {
     let job = l.job.filter(|_| l.job_confidence.unwrap_or(0.0) >= JOB_THRESHOLD);
     let ty = l.task_type.filter(|_| job.is_some() && l.task_type_confidence.unwrap_or(0.0) >= TASK_TYPE_THRESHOLD);
-    Ok((job, ty))
+    (job, ty)
 }
 
 /// The rung judged tasks of this kind could reach, when it is above the estimate: the coaching row's

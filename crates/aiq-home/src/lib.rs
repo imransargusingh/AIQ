@@ -671,6 +671,18 @@ pub struct TaskRow {
     /// app, schema v14); None when not recorded. The page names the tool from it (`taskTool`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client: Option<String>,
+    /// The task's kind from its first-prompt label, the same estimate Home's Right now card names; None without a
+    /// sure label. The page shows it only until the analysis names the job (`job`), which then wins.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub so_far: Option<KindSoFar>,
+}
+
+/// An open or not-yet-analyzed task's kind from its first-prompt label.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct KindSoFar {
+    pub job: String,
+    /// The kind in words; None when the label was sure of the job only.
+    pub kind: Option<&'static str>,
 }
 
 /// One task's current judgment as the views show it. Model-written text is plain text (TR-5).
@@ -1738,6 +1750,21 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
     for t in tasks.iter_mut() {
         t.client = clients.get(&t.session.to_lowercase()).cloned();
     }
+    // First-prompt labels by task id (the core labels with the task list's own ids), the newest sure one per task.
+    let mut so_far: std::collections::HashMap<String, KindSoFar> = std::collections::HashMap::new();
+    for l in store.kind_labels_since(window_start - gap).map_err(|e| e.to_string())? {
+        if l.outcome != "ok" {
+            continue;
+        }
+        let id = l.task_id.clone();
+        if let (Some(job), ty) = aiq_core::live_trend::kept(l) {
+            let kind = ty.as_deref().and_then(|t| aiq_contracts::judge::task_type_label(&job, t));
+            so_far.insert(id, KindSoFar { job, kind });
+        }
+    }
+    for t in tasks.iter_mut() {
+        t.so_far = so_far.remove(&t.task_id);
+    }
 
     Ok(tasks)
 }
@@ -1866,6 +1893,7 @@ fn row(t: TaskSpan, folder: Option<String>, origin: &'static str, computer: Opti
         members: t.members,
         computer,
         client: None,
+        so_far: None,
     }
 }
 

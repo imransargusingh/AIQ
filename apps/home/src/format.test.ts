@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytes, folderName, jobName, jobOf, jobOptions, leftOut, plural, rungLabel, sentence, sortTasks, stateLabel, taskTool, when } from "./format";
+import { bytes, folderName, jobName, jobOf, jobOptions, kindOf, leftOut, plural, rungLabel, sentence, sortTasks, stateLabel, taskTool, when } from "./format";
 import type { TaskRow } from "./types";
 
 const t = (over: Partial<TaskRow>): TaskRow => ({
@@ -12,6 +12,11 @@ describe("format", () => {
     expect(jobName("unclassified")).toBe("No job fits");
     expect(jobOf(t({}))).toBe("Not classified yet");
     expect(jobOf(t({ job: "write_doc" }))).toBe("Write a spec or doc");
+    // Not analyzed yet: the first-prompt label names it, as the Right now card does; the analysis then wins.
+    const open = t({ so_far: { job: "ask_research", kind: "Looking up a fact" } });
+    expect([jobOf(open), kindOf(open)]).toEqual(["Ask or research", "Looking up a fact"]);
+    const done = t({ ...open, job: "code_change", judgment: { task_type_label: null } as TaskRow["judgment"] });
+    expect([jobOf(done), kindOf(done)]).toEqual(["Code a change", null]);
     expect(jobName("ask_research")).toBe("Ask or research");
     expect(jobName("run_ship")).toBe("Run or ship it");
     expect(stateLabel("uncertain")).toBe("Uncertain");

@@ -1380,4 +1380,15 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <ul><li><strong>Control (tests):</strong> <code>crates/aiq/tests/scripts_start_no_aiq_exe.rs</code> fails when a script line starts an AIQ exe other</li></ul>
 <p>than through Explorer and carries no <code>script-start-ok:</code> reason (plus planted shapes). release.yml&#x27;s install smoke test checks that aiq.exe&#x27;s version details equal the release version and that install.ps1 recorded that version.</p>
 <ul><li><strong>Rule:</strong> a sweep&#x27;s &quot;left as is&quot; is a decision with a reason written where the code is, and a check fails on the</li></ul>
-<p>next instance. A list in a register stops nothing.</p></main></body></html>
+<p>next instance. A list in a register stops nothing.</p>
+<h3>DC-171 — One task&#x27;s kind named from two sources on two screens, so Home contradicts itself</h3>
+<ul><li><strong>Signature:</strong> 2026-12-04, Imran: the Tasks list showed &quot;what time is it?&quot; (a Copilot app chat, 21:35Z) as &quot;Not</li></ul>
+<p>classified yet&quot; while Home&#x27;s Right now card named the same open task &quot;Looking up a fact&quot;, heading for Assisted. Read in the code, not a data fault: the card names an open task from its first-prompt label (<code>kind_label</code>, through <code>live_trend::label</code>), and the list named it only from the analysis (<code>judgment</code>), which runs after the task ends (an idle gap of 30 minutes). Every labelled open task showed both names until then.</p>
+<ul><li><strong>Why it survives:</strong> each screen&#x27;s tests check that screen against its own source. No test opened the same task on</li></ul>
+<p>both, and the label was added after the list, for the card only.</p>
+<ul><li><strong>Sweep:</strong> every place Home names a task&#x27;s job or kind: the Right now card (label), the Tasks list&#x27;s job column, kind</li></ul>
+<p>text and job filter, the Day view&#x27;s filter (all through <code>jobOf</code>; now label until analyzed), the Task page (shows no kind until analyzed, so it does not contradict), the Kind page and coaching counts (analyzed tasks only: they count, they do not name an open task).</p>
+<ul><li><strong>Control (tests):</strong> <code>the_tasks_list_names_an_open_task_as_the_right_now_card_does</code> (crates/aiq-home/tests/snapshot.rs)</li></ul>
+<p>opens one task on both and fails when they differ; both read labels through one rule (<code>live_trend::kept</code>). format.test.ts checks that the analysis&#x27;s job wins once it exists.</p>
+<ul><li><strong>Rule:</strong> when two screens name the same thing, they read it through one function, and a test opens one record on</li></ul>
+<p>both.</p></main></body></html>

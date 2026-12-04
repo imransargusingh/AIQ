@@ -3461,6 +3461,7 @@ mod tests {
             members: vec![],
             computer: None,
             client: None,
+            so_far: None,
         };
         let tasks = vec![row("old", 1_000), row("new", 2_000), row("open", NOW - MIN), row("gone", 3_000)];
         let fail = |at: i64| CallOutcome {
@@ -3500,6 +3501,7 @@ mod tests {
             members: vec![],
             computer: None,
             client: client.map(str::to_owned),
+            so_far: None,
         };
         let judged = |id: &str, at: i64| JudgmentRow {
             judgment_id: format!("j-{id}"),
@@ -3568,6 +3570,7 @@ mod tests {
             members: vec![],
             computer: None,
             client: None,
+            so_far: None,
         };
         let call = |run: i64, at: i64, outcome: &str| CallOutcome {
             task_id: "t".into(),
@@ -3753,6 +3756,7 @@ mod tests {
             members: vec![],
             computer: None,
             client: None,
+            so_far: None,
         };
         let tasks = vec![
             row("new", 3_000),

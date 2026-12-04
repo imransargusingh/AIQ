@@ -121,7 +121,16 @@ export function sortTasks(tasks: TaskRow[], key: SortKey, dir: Dir): TaskRow[] {
 }
 
 export const NOT_CLASSIFIED = "Not classified yet";
-export const jobOf = (t: TaskRow) => (t.job ? jobName(t.job) : NOT_CLASSIFIED);
+/** The task's job in words: the analysis's, else the first-prompt label's (the Right now card's estimate), so the list
+ *  and the card never name one task two ways (Imran 2026-12-04). */
+export const jobOf = (t: TaskRow) => {
+  const job = t.job ?? t.so_far?.job;
+  return job ? jobName(job) : NOT_CLASSIFIED;
+};
+/** The task's kind in words: the analysis's, else the first-prompt label's; null when neither names one. */
+export const kindOf = (t: TaskRow) => (t.job ? (t.judgment?.task_type_label ?? null) : (t.so_far?.kind ?? null));
+/** Hover text for a job named from the first prompt only. */
+export const SO_FAR = "From the first prompt. The analysis replaces it when the task ends.";
 
 /** Job filter options: "All" plus each job present. Buttons up to 4 jobs, a dropdown beyond (spec). */
 export function jobOptions(tasks: TaskRow[]): { options: string[]; dropdown: boolean } {
