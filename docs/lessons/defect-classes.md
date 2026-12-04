@@ -2333,6 +2333,29 @@ summary: >-
 - **Rule:** name a surface by the client the tool records, not by the hook that fired; read every tool's text through
   the one `own_words`, rules included.
 
+### DC-169 — The typed-turn check flagged the person's own reused requests, and read old rows' mode wrapper as words
+- **Signature:** 2026-12-04. Imran confirmed the two requests DC-164's check flagged as repeats ("Review the plan that we
+  were implementing…", "Resume implementation in …") are his: he reuses them in `/fleet` runs. On the laptop store they
+  were 49 of the 54 prompts the check flagged, so `aiq status` would have told him most of his own prompts "may be
+  automated". Also: the check read a row stored before DC-162 with Copilot's `/fleet` wrapper still in it, because
+  `counted_live` takes off only an envelope (`not_typed_out` keeps a `Cow::Owned` and `own_words` returns a mode's
+  request borrowed), so the same request grouped apart with and without the wrapper.
+- **Why it survives:** a repeat is the strongest automated sign, and a person's reused request is the one typed shape
+  that repeats. The check had no fact the person chose: the mode was dropped at ingest from DC-162 to DC-165.
+- **Sweep:** both signs (`Repeat`, `SoonAfterTurnEnd`); every reader of stored text that relies on `not_typed_out` to
+  take a mode's wrapper off: the check (fixed: reads `own_words`); the analysis reads the wrapper on purpose (DC-165);
+  Home's task list still shows an old row's wrapper text (unchanged here).
+- **Fix:** `typed_check` never flags an opening the person sent through a mode at least once (`payload_meta.mode` since
+  DC-165, or `text::mode_of` on an older row's wrapper), and counts those prompts as `through_mode`; `aiq typed-check`
+  names the count. Measured: 54 flagged before, 8 after.
+- **Control:** `an_opening_the_person_sent_through_a_mode_is_theirs_and_never_flagged`,
+  `requests_the_person_sent_through_fleet_are_never_flagged` (old wrapper, stored mode, and a row with neither; red
+  without reading modes: 6 flagged, not 3), `the_typed_check_shows_in_status_and_lists_its_groups`; library row
+  `typed-reused-fleet-request`.
+- **Rule:** an alarm over the person's prompts needs the facts the person chose (a mode, a command) beside the text, or
+  it flags their own habits; and a check reads the person's words through the one definition (`own_words`), never
+  through a reader's side effect.
+
 ### DC-170 — A sweep that listed every instance of a class but fixed only some, leaving "left as is" lines live
 - **Signature:** 2026-12-04, an alpha user on Windows with Defender's ransomware ASR rule (C1DB55AB, set by IT) saw
   "Risky action blocked" again, after #170 and #182. Their upgrade-log.txt, measured: 18:16:16Z "the new aiq.exe did

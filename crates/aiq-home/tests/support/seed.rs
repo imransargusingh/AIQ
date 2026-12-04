@@ -34,9 +34,23 @@ impl Seed {
     }
 
     pub fn prompt(&mut self, surface: &str, session: &str, at: i64, folder: Option<&str>, text: &str) -> String {
+        self.prompt_in_mode(surface, session, at, folder, text, None)
+    }
+
+    /// A prompt as ingest stores it since DC-165: the mode the person chose kept as `payload_meta.mode`.
+    pub fn prompt_in_mode(
+        &mut self,
+        surface: &str,
+        session: &str,
+        at: i64,
+        folder: Option<&str>,
+        text: &str,
+        mode: Option<&str>,
+    ) -> String {
         let id = self.id();
         let meta =
-            serde_json::json!({ "hook_event": "UserPromptSubmit", "has_text": true, "folder": folder }).to_string();
+            serde_json::json!({ "hook_event": "UserPromptSubmit", "has_text": true, "folder": folder, "mode": mode })
+                .to_string();
         self.store
             .insert_event(
                 &NewEvent {
