@@ -92,7 +92,11 @@
         1793533980000,
         1793534340000
       ],
-      "computer": null
+      "computer": null,
+      "so_far": {
+        "job": "write_doc",
+        "kind": "Writing a spec or PRD"
+      }
     },
     {
       "task_id": "019000000001-0000-7000-8000-000000000000",
