@@ -238,7 +238,9 @@ function Start-Core {
     $ways = @()
     try { $ways += Way-Explorer (Core-Shortcut) } catch { Log "AIQ-UPDATE-CORE: no shortcut for Explorer ($($_.Exception.Message))." }
     # AIQ home starts the core itself: measured to work on the laptop (11-07 18:21:05Z) when this script's start was refused.
+    # script-start-ok: fallbacks, tried only after two rounds through Explorer failed (Start-Again skips them until round 3).
     $ways += Way-Direct (Join-Path $bin 'aiq-home.exe') @('--start-core') ' through AIQ home'
+    # script-start-ok: as above, the last fallback.
     $ways += Way-Direct $exe @('core') ''
     if (-not (Start-Again $ways { Core-Running } 'AIQ-UPDATE-CORE' 'the AIQ core')) {
         Log 'AIQ-UPDATE-CORE: the next hook, AIQ home or the next sign-in starts it.'
@@ -254,17 +256,28 @@ function Start-Home {
     if (-not (Test-Path $exe)) { return }
     # The closing AIQ home must not count as "already running" (some paths return before the swap waited for it).
     if ($WaitPid) { Wait-Process -Id $WaitPid -Timeout 20 -ErrorAction SilentlyContinue }
+    # script-start-ok: the direct start is a fallback after two rounds through Explorer.
     $ways = @((Way-Explorer $exe), (Way-Direct $exe @() ''))
+    # script-start-ok: as above.
     $ways[1].run = { Start-Process -FilePath $exe }.GetNewClosure()  # a window, not hidden
     if (-not (Start-Again $ways { Home-Running } 'AIQ-UPDATE-HOME' 'AIQ home')) {
         Log 'AIQ-UPDATE-HOME: open AIQ from the Start menu; AIQ home starts the core too.'
     }
 }
-# Asked up to 3 times, 1 s apart: right after a swap the new aiq.exe can fail to answer once (devbox, 2026-11-13
-# 02:41:32Z: "AIQ updated itself from 0.1.53 to unknown"). 'unknown' only when no answer is a version.
+# Read from aiq.exe's own version details (crates/aiq/build.rs): starts nothing. Starting the just-swapped exe from
+# PowerShell is what Defender's ransomware ASR rule refuses, with a "Risky action blocked" pop-up (alpha user,
+# 2026-12-04 18:16:16Z: "the new aiq.exe did not answer 'version'"; DC-165). Only an aiq.exe from before 0.1.82 has no
+# version details; that one is asked, up to 3 times, 1 s apart (devbox, 2026-11-13 02:41:32Z: "AIQ updated itself
+# from 0.1.53 to unknown"), and it has been on disk since its own install. 'unknown' only when no answer is a version.
 function Installed-Version {
+    $exe = Join-Path $bin 'aiq.exe'
+    try {
+        $v = "$((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion)".Trim()
+        if ($v -match '^\d+(\.\d+)+$') { return $v }
+    } catch { }
     foreach ($i in 1..3) {
         try {
+            # script-start-ok: only an aiq.exe from before 0.1.82 (no version details), on disk since its own install.
             $v = ((& (Join-Path $bin 'aiq.exe') version) -replace '^aiq\s+', '' | Select-Object -First 1)
             if ("$v".Trim() -match '^\d+(\.\d+)+') { return "$v".Trim() }
         } catch { }

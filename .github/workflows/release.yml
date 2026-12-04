@@ -140,6 +140,10 @@ jobs:
           foreach ($f in 'aiq.exe', 'aiq-home.exe', 'aiq.vsix') { if (-not (Test-Path (Join-Path $bin $f))) { Write-Error "missing $f"; exit 1 } }
           if (-not ([Environment]::GetEnvironmentVariable('Path', 'User') -split ';' -contains $bin)) { Write-Error 'user PATH not set'; exit 1 }
           if (-not (Select-String -Quiet -Path (Join-Path $env:USERPROFILE '.aiq\upgrade-log.txt') -Pattern 'Z Installed AIQ ')) { Write-Error 'install wrote no upgrade-log line'; exit 1 }
+          # DC-165: the version comes from aiq.exe's own version details (crates/aiq/build.rs), so install.ps1 and upgrade.ps1 start no exe to learn it.
+          $pv = (Get-Item (Join-Path $bin 'aiq.exe')).VersionInfo.ProductVersion
+          if ($pv -ne $v) { Write-Error "aiq.exe version details say '$pv', want $v"; exit 1 }
+          if (-not (Select-String -Quiet -SimpleMatch -Path (Join-Path $env:USERPROFILE '.aiq\upgrade-log.txt') -Pattern "Installed AIQ $v (install.ps1).")) { Write-Error "install did not record $v from the version details"; exit 1 }
           # Installed files carry the install time, not the zip's (zone-less times, read as local: 8 h ahead on the laptop, 2026-11-11).
           foreach ($f in 'aiq.exe', 'aiq-home.exe', 'upgrade.ps1') { $t = (Get-Item (Join-Path $bin $f)).LastWriteTimeUtc; if ($t -lt $t0 -or $t -gt (Get-Date).ToUniversalTime().AddMinutes(1)) { Write-Error "$f modified time $($t.ToString('u')), want the install time (from $($t0.ToString('u')))"; exit 1 } }
           foreach ($f in 'aiq.exe', 'aiq-home.exe', 'aiq-statusline.exe', 'upgrade.ps1', 'aiq.vsix') { if (Get-Item (Join-Path $bin $f) -Stream Zone.Identifier -ErrorAction SilentlyContinue) { Write-Error "$f still marked as downloaded"; exit 1 } }

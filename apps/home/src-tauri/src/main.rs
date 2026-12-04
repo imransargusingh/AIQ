@@ -75,6 +75,27 @@ fn start_core_only() {
     log(&paths, "start_core", t, &r);
 }
 
+/// `aiq-home.exe --first-import`: what install.ps1 asks Explorer to run after a first install. Starts the core when
+/// none runs, then `aiq import` (past sessions) hidden, and exits without a window. install.ps1 never starts an AIQ
+/// exe itself: Defender's ransomware ASR rule refuses a just-copied exe started by a script host (DC-041, DC-165).
+fn first_import_only() {
+    start_core_only();
+    let t = Instant::now();
+    let paths = Paths::from_env();
+    let mut c = std::process::Command::new(aiq_exe());
+    c.arg("import")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let r = c.spawn();
+    log(&paths, "first_import", t, if r.is_ok() { "ok" } else { "error" });
+}
+
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
 }
@@ -899,6 +920,9 @@ fn open_url(url: &str) -> Result<(), String> {
 fn main() {
     if std::env::args().skip(1).any(|a| a == "--start-core") {
         return start_core_only();
+    }
+    if std::env::args().skip(1).any(|a| a == "--first-import") {
+        return first_import_only();
     }
     connect_new_tools();
     tauri::Builder::default()

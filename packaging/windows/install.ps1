@@ -10,9 +10,13 @@
 #   2. adds that folder to your user PATH (not the machine PATH)
 #   3. adds an "AIQ" Start menu shortcut for AIQ home
 #   4. records 2 and 3 in %USERPROFILE%\.aiq\windows-install.json, so `aiq uninstall --all` can put them back
-#   5. runs `aiq install --yes`: connects every AI tool it finds (Copilot, Claude Code, VS Code), lists each file changed,
-#      and turns background judging on unless the person turned it off (undo: aiq config set judge off)
-#   6. starts `aiq import` in the background and opens AIQ home
+#   5. connects every AI tool it finds (Copilot, Claude Code, VS Code) and turns background judging on unless the
+#      person turned it off (undo: aiq config set judge off). A first install with AIQ home leaves this to AIQ home's
+#      setup; an update leaves it to the core's next start (`aiq install --new`); only a first install with -NoLaunch
+#      runs `aiq install --yes` here
+#   6. starts the import of past sessions and opens AIQ home, both through Explorer
+# This script never starts an AIQ exe itself, except step 5's -NoLaunch case: Microsoft Defender's ransomware ASR rule
+# refuses a just-copied unsigned exe started by a script host and shows "Risky action blocked" (DC-041, DC-165).
 # Undo: aiq uninstall --all (your data stays; aiq forget --all deletes it).
 [CmdletBinding()]
 # -AllowElevated exists only for CI runners, which run as administrator.
@@ -53,6 +57,35 @@ function Stamp-Now([string]$path) {
     try { (Get-Item -LiteralPath $path).LastWriteTimeUtc = [DateTime]::UtcNow } catch { }
 }
 
+# The version Windows reads from the exe's own version details (crates/aiq/build.rs), or $null when it has none (an
+# aiq.exe from before 0.1.82). Starts nothing (DC-165).
+function Exe-Version([string]$exe) {
+    $v = $null
+    try { $v = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion } catch { }
+    if ("$v".Trim() -match '^\d+(\.\d+)+$') { "$v".Trim() } else { $null }
+}
+# Start $target through Explorer, the parent the Start menu gives it, never from this script (DC-041, DC-165). A
+# shortcut carries arguments, since Explorer passes none. Never throws; $true when Explorer took it.
+function Start-ViaExplorer([string]$target, [string]$arguments, [string]$name) {
+    try {
+        if ($arguments) {
+            $lnk = Join-Path $bin $name
+            $s = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
+            $s.TargetPath = $target
+            $s.Arguments = $arguments
+            $s.WorkingDirectory = $bin
+            $s.WindowStyle = 7
+            $s.Save()
+            $target = $lnk
+        }
+        Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$target`""
+        $true
+    } catch {
+        Log-Line "AIQ-INSTALL-START: could not start $(Split-Path -Leaf $target) through Explorer ($($_.Exception.Message))."
+        $false
+    }
+}
+
 # 1. Copy the exes. A running core or AIQ home holds its exe open, so stop them first.
 Get-Process -Name 'aiq', 'aiq-home' -ErrorAction SilentlyContinue |
     Where-Object { $_.Path -and $_.Path.StartsWith($bin, [StringComparison]::OrdinalIgnoreCase) } |
@@ -78,7 +111,8 @@ foreach ($exe in 'aiq.exe', 'aiq-home.exe') {
     Write-Host "Copied: $to"
 }
 # The hook budget in `aiq status` counts from the last time the exes changed (same line shape as upgrade.ps1).
-$ver = try { ((& (Join-Path $bin 'aiq.exe') version) -replace '^aiq\s+', '').Trim() } catch { 'unknown' }
+$ver = Exe-Version (Join-Path $bin 'aiq.exe')
+if (-not $ver) { $ver = 'unknown' }
 Log-Line "Installed AIQ $ver (install.ps1)."
 # An update downloaded before this install and waiting in .aiq\update is now this version or older: drop it, so
 # `aiq update` and AIQ home stop offering it and auto-update never swaps it in over the same or a newer build
@@ -164,16 +198,28 @@ if (Test-Path $recFile) {
 $record.bin = $bin
 $record | ConvertTo-Json | Set-Content -Encoding UTF8 $recFile
 
-# 5. Connect every AI tool found. It prints each file it changed and how to undo.
-& (Join-Path $bin 'aiq.exe') install --yes
-$connect = $LASTEXITCODE
+# 5. Connect every AI tool found. Set up already (an update, a reinstall): the core's next start runs
+# `aiq install --new`, which connects a tool installed since and leaves alone one the person disconnected (running
+# `aiq install --yes` here reconnected those on every update). A first install: AIQ home's setup connects them,
+# with the person watching. Only a first install with -NoLaunch has nothing else to do it, so it runs here.
+$connect = 0
+if (Test-Path (Join-Path $home_ 'setup-done')) {
+    Write-Host 'Your AI tools stay connected as they were. AIQ connects any tool you installed since when it next starts.'
+} elseif (-not $NoLaunch) {
+    Write-Host 'AIQ home opens next and connects the AI tools it finds.'
+} else {
+    # script-start-ok: a first install with -NoLaunch has no AIQ home or core to connect the tools.
+    & (Join-Path $bin 'aiq.exe') install --yes
+    $connect = $LASTEXITCODE
+}
 
 Write-Host ''
 Write-Host 'Undo everything: aiq uninstall --all   (your data stays; aiq forget --all deletes it)'
 
 # 6. History and first run.
 if (-not $NoLaunch) {
-    Start-Process -WindowStyle Hidden -FilePath (Join-Path $bin 'aiq.exe') -ArgumentList 'import'
-    Start-Process -FilePath (Join-Path $bin 'aiq-home.exe')
+    # AIQ home's windowless --first-import mode starts the core and `aiq import`, hidden.
+    [void](Start-ViaExplorer (Join-Path $bin 'aiq-home.exe') '--first-import' 'aiq-first-import.lnk')
+    [void](Start-ViaExplorer (Join-Path $bin 'aiq-home.exe') '' '')
 }
 exit $connect
