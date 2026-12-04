@@ -196,11 +196,31 @@ pub const TOOL_OPENINGS: [&str; 3] = [
     "you have not yet marked the task as complete using the task_complete tool",
 ];
 
-/// Rule TOOL for one prompt: it opens with one of `TOOL_OPENINGS` (case and leading space ignored).
+/// Rule TOOL: a message one Copilot CLI session sends another reaches it as a prompt that opens `[Message from <id>]`,
+/// `<id>` the sending session's id (a GUID), then a new line and the sending agent's words. Measured 2026-12-04 over the
+/// laptop store with the Devbox's synced rows: 33 prompts opened this way, all time, in 11 sessions, every one an
+/// agent's status or hand-off ("Acknowledged frozen …", "FINAL SOURCE-READY HANDOFF …"), none with a person's words
+/// after it; 20 of them, in the last 30 days, counted as typed (DC-164's check found them). A name in the bracket
+/// ("[Message from Dana]") is not matched: only a session id.
+/// assume: Copilot CLI writes this opening when it delivers a message between sessions. Its docs do not describe it, and
+/// the Devbox's own log, which names a prompt's `source`, was not read. If false: the rule still holds, since it reads
+/// the opening, not what wrote it. assume: nobody types `[Message from ` and a session id to open a prompt. If false:
+/// that prompt is left out as "not typed" (Home's left-out line shows the count).
+pub const MESSAGE_FROM_SESSION: &str = "[message from ";
+
+/// Rule TOOL for one prompt: it opens with one of `TOOL_OPENINGS`, or with a message from another session
+/// (`MESSAGE_FROM_SESSION`, a session id and `]`); case and leading space ignored.
 pub fn written_by_tool(prompt: &str) -> bool {
+    let t = prompt.trim_start();
     let n = TOOL_OPENINGS.iter().map(|o| o.chars().count()).max().unwrap_or(0);
-    let head: String = prompt.trim_start().chars().take(n).collect::<String>().to_lowercase();
-    TOOL_OPENINGS.iter().any(|o| head.starts_with(o))
+    let head: String = t.chars().take(n).collect::<String>().to_lowercase();
+    if TOOL_OPENINGS.iter().any(|o| head.starts_with(o)) {
+        return true;
+    }
+    let k = MESSAGE_FROM_SESSION.len();
+    t.get(..k).is_some_and(|h| h.eq_ignore_ascii_case(MESSAGE_FROM_SESSION))
+        && t.get(k..k + 36).is_some_and(is_guid)
+        && t.get(k + 36..).is_some_and(|rest| rest.starts_with(']'))
 }
 
 /// Rule WRAP: openings of a message envelope that tooling around an agent writes as the prompt (a project message
@@ -460,6 +480,19 @@ mod tests {
             "You have not yet marked the task as complete using the task_complete tool. If you were planning, stop."
         ));
         assert!(!written_by_tool("You have not yet marked the PR as ready, do that now"), "a person's own sentence");
+    }
+
+    #[test]
+    fn a_message_from_another_session_is_the_tools() {
+        let id = "9b2d1e40-5c3a-4b6f-8e21-7a4c3d2e1f00";
+        assert!(written_by_tool(&format!("[Message from {id}]\nAcknowledged: the frozen inputs are in place.")));
+        assert!(written_by_tool(&format!("  [message from {}] done", id.to_uppercase())), "case and leading space");
+        // A person's own words: a name, not a session id; the words "message from" anywhere but the opening.
+        assert!(!written_by_tool("[Message from Dana] she says main is red, can you look at the failing step?"));
+        assert!(!written_by_tool(&format!("Here is a [Message from {id}] I got; why did it stop?")));
+        assert!(!written_by_tool(&format!("[Message from {id}")), "no closing bracket");
+        assert!(!written_by_tool("[Message from 9b2d1e40-5c3a-4b6f-8e21-7a4c3d2e1f0] short id"));
+        assert!(!written_by_tool("[Message from é"), "a short or non-ASCII prompt never panics");
     }
 
     #[test]
