@@ -2355,3 +2355,30 @@ summary: >-
 - **Rule:** an alarm over the person's prompts needs the facts the person chose (a mode, a command) beside the text, or
   it flags their own habits; and a check reads the person's words through the one definition (`own_words`), never
   through a reader's side effect.
+
+### DC-170 — A sweep that listed every instance of a class but fixed only some, leaving "left as is" lines live
+- **Signature:** 2026-12-04, an alpha user on Windows with Defender's ransomware ASR rule (C1DB55AB, set by IT) saw
+  "Risky action blocked" again, after #170 and #182. Their upgrade-log.txt, measured: 18:16:16Z "the new aiq.exe did
+  not answer 'version'". upgrade.ps1 started the just-swapped `aiq.exe` from PowerShell to learn its version, which is
+  the start that DC-041 names. install.ps1 did the same twice (`aiq.exe version`, `aiq.exe install --yes`) on every
+  install and update, and its first-run starts (`aiq import`, AIQ home) were marked "left as is". On 1 Dec, Defender's
+  antivirus also flagged that user's `aiq-home.exe` 0.1.71 ("virus or potentially unwanted software"). AIQ home has not
+  started since, and the person kept opening an old 0.1.70 copy from outside `bin`, which says "wasn't installed from a
+  release". That second failure is a different class, followed up separately.
+- **Why it survives:** on Imran's laptop the same rule never refused these starts in 70 updates (no failed install
+  step and no "unknown" version), so the measurement that closed DC-041 saw nothing. The rule judges cloud
+  reputation, and each release ships new exe files, so whether a start is refused depends on the machine and the
+  hour. The version check was added on 11-13, after DC-041's sweep, and no control stopped it.
+- **Sweep:** every start of an AIQ exe in packaging/windows/*.ps1, install.cmd and site/install.ps1 (the check below
+  lists them). Changed: both version reads (now the exe's own version details, which `crates/aiq/build.rs` embeds),
+  install.ps1's connect step (an update leaves it to the core's next start, `aiq install --new`, which also stops
+  updates reconnecting a tool the person disconnected; a first install leaves it to AIQ home's setup), and the first-run
+  starts (through Explorer; AIQ home's windowless `--first-import` starts the core and the import). Marked
+  `script-start-ok`: a first install with -NoLaunch, upgrade.ps1's direct fallbacks (tried only after two rounds
+  through Explorer), and the version question to an aiq.exe from before 0.1.82. Not covered here: the Copilot status
+  line (cmd.exe starts `aiq-statusline.exe`), which needs a design first.
+- **Control (tests):** `crates/aiq/tests/scripts_start_no_aiq_exe.rs` fails when a script line starts an AIQ exe other
+  than through Explorer and carries no `script-start-ok:` reason (plus planted shapes). release.yml's install smoke
+  test checks that aiq.exe's version details equal the release version and that install.ps1 recorded that version.
+- **Rule:** a sweep's "left as is" is a decision with a reason written where the code is, and a check fails on the
+  next instance. A list in a register stops nothing.
