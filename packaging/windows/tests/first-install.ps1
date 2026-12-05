@@ -73,11 +73,11 @@ foreach ($s in $steps.Keys) {
 (HomeLog) -split "`n" | Where-Object { $_ -match 'cmd=(start_core|first_)' }
 
 # ---------------------------------------------------------------- 3. what is running and connected
-if (-not (Wait-Until { (Procs 'aiq.exe' | Where-Object { $_.CommandLine -match '\score\s*$' }).Count -eq 1 } 30)) { Fail 'want one AIQ core from .aiq\bin running' }
+if (-not (Wait-Until { @(Procs 'aiq.exe' | Where-Object { $_.CommandLine -match '\score(\s|$)' }).Count -eq 1 } 30)) { Fail "want one AIQ core from .aiq\bin running, found $(@(Procs 'aiq.exe' | Where-Object { $_.CommandLine -match '\score(\s|$)' }).Count) of $(@(Procs 'aiq.exe').Count) aiq.exe from there" }
 if (-not (Wait-Until { (& $exe status | Out-String) -match 'AIQ is running|No activity yet' } 30)) { Fail "the core does not answer: $(& $exe status | Out-String)" }
-if (-not (Wait-Until { (Procs 'aiq-home.exe').Count -ge 1 } 30)) { Fail 'AIQ home did not open' }
+if (-not (Wait-Until { @(Procs 'aiq-home.exe').Count -ge 1 } 30)) { Fail 'AIQ home did not open' }
 Start-Sleep -Seconds 10
-if ((Procs 'aiq-home.exe').Count -lt 1) { Fail 'AIQ home opened and closed within 10 s' }
+if (@(Procs 'aiq-home.exe').Count -lt 1) { Fail 'AIQ home opened and closed within 10 s' }
 if (-not (Test-Path (Join-Path $env:USERPROFILE '.copilot\hooks\aiq.json'))) { Fail 'Copilot is not connected after the first run' }
 if (-not (Test-Path (Join-Path $aiq 'setup-done'))) { Fail 'setup is not marked done after the first run' }
 if (Test-Path (Join-Path $aiq 'core-error')) { Fail "the core wrote core-error: $(Get-Content (Join-Path $aiq 'core-error'))" }
