@@ -659,12 +659,31 @@ summary: >-
 - **Sweep:** e2e.rs asserts `AIQ-CARD-UNCONFIRMED` only here; e2e_copilot.rs already bounds its retries
   (`stop_until_card`). Home's other `requestAnimationFrame` focus moves (App.tsx end of tour, Projects, Data) are
   read with `waitForFunction` or not read right after; the skip-link focus read is native, not deferred.
-- **Control (tests):** the unconfirmed count is bounded by the hooks' own outcomes in `hook-timings.log`
-  (1 for the gone hook, plus at most 1 per retry that timed out or could not confirm; never 0, never more); the
-  tour test waits up to 2 s for focus on Next before asserting it.
+- **Second instance (2026-12-05, Windows rust job on #372; the same shape on main on 2026-11-14):** the same
+  test found `AIQ-CARD-UNCONFIRMED 2` with "missed retries 0". The first control read the hooks' outcomes in
+  `hook-timings.log` and allowed one more per retry that ended `stop-timeout`, `card-unprinted` or `card-unsent`.
+  There is one more way to miss, and the hook cannot see it: the core's dispatcher waits `wait_ms` (30 ms) for
+  the writer and then answers "no tip", while the writer, which read the request as fresh just inside that time,
+  has taken the tip and hands it back (`hand_back`, counted). That hook's outcome is a plain `no-card` (32 ms and
+  38 ms in the two logs, beside 2 ms for a `no-card` the writer answered). The product is right here too: the tip
+  is ready again and prints at the next turn end. The list of ways to miss had to be complete and was not; it was
+  read from the consumer's record (what each hook saw), not from a record of the thing counted (a hand-over).
+- **Sweep (second instance):** no other test takes an allowance from the hooks' outcomes: `stop_until_card`
+  (e2e.rs, e2e_copilot.rs) asserts `show-ready` after every miss and only prints the outcomes; the other exact
+  counts of a core code in those files (`AIQ-HOOK-FOREIGN-HOST 1`, `AIQ-API-AUTH 1`) follow one step that is
+  never retried.
+- **Control (tests):** the unconfirmed count is bounded by the hand-overs the core logged (`handed_over` in
+  `aiq.log`, written by the one function that starts a hand-over): at least 1 (the gone hook) and at most the
+  hand-overs nobody confirmed, because a hand-over ends confirmed, counted unconfirmed, or still inside its five
+  seconds. Shown on demand with a planted 40 ms delay in the writer: the old bound fails with the CI message
+  (`Stop 33460 no-card`, "unconfirmed 2, missed retries 0") and the new one passes; with a planted double count
+  the new one fails ("unconfirmed 2, hand-overs 2"). The tour test waits up to 2 s for focus on Next before
+  asserting it.
 - **Rule:** when the product defers a step (a frame, a retry, a window) the test waits for that step with a bound,
   and when a test retries, its exact counts allow what each retry may legitimately add, read from the product's
-  own record of the retry, never a looser guess.
+  own record of the retry, never a looser guess. *(Sharpened by the second instance:)* that record is the
+  product's record of the thing counted, where one exists, not a list of the ways its consumer can miss it: a
+  list has to be complete, a record does not.
 
 ### DC-039 — A classifier scored against a different question than the one it is asked
 - **Signature:** 2026-11-08, Imran's laptop: the kind label reads only a task's first prompt; its self-check
