@@ -45,7 +45,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-3 | DC-028 | Copilot counts as present when the `~/.copilot` folder exists (`tools.rs`). The Copilot app makes that folder too, and any tool could. | A computer has the folder and no Copilot that reads AIQ's hook file: AIQ says Copilot is connected and nothing arrives. |
 | P-4 | DC-031 | The path after `--record` is first used after the paid calls, in `aiq analyze --eval` and `aiq label --eval --golden`. A path that cannot be written loses the answers, and `aiq analyze --eval` still exits 0. | An eval is recorded to a wrong or read-only path: the calls are paid and nothing is kept. |
 | P-5 | DC-034 | A turn end that finds the core's command channel full (1,024 deep) gets "no tip", is not stored, and no counter moves (`server.rs`, `Request::TakeCard`). | The core's writer is slow long enough to fill the channel: turn ends and their tips are lost with no trace. |
-| P-6 | DC-043 | Import's rule RC sets aside a whole imported Claude Code session that a Projects session marks (`import.rs`, `automated`). The live rule decides turn by turn. | A person imports history that holds desktop sessions they typed in: those turns are not counted. |
+| P-6 | DC-043, DC-192 | Import's rule RC sets aside a whole imported Claude Code session that a Projects session marks (`import.rs`, `automated`). The live rule decides turn by turn. | A person imports history that holds desktop sessions they typed in: those turns are not counted. |
 | P-7 | DC-044 | The Rung guide and the landing page were not swept for copy that restates a number the code computes (a window, a cap, a count). | A cap or a window changes: those two places can still say the old number. |
 | P-8 | DC-051 | A Rust log (`aiq.log`, `label.log`, `judge.log`, `hook-errors.log`) that another program holds loses the line: there is no held file as the install scripts have (`logging::open_rotating`, `paths::bounded_append`). How often is not measured. | A watcher or a scanner holds one of those logs while AIQ writes: that line is gone. |
 | P-9 | DC-055, DC-067, DC-068 | Claude Code's program for analysis calls is the first `claude` on PATH (`judge::find_exe`): no check that it answers, no kept pick and no report of a stand-in, where Copilot's finder has all three (`find_copilot`). | A stand-in `claude` is first on a PATH: every Claude Code analysis call fails, as Copilot's did in DC-055. |
@@ -88,11 +88,10 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-46 | DC-183 | The hard store (`seed::hard`) does not hold: a Kind whose tips AIQ paused after an accuracy check, a team tool, a tool that keeps failing (it holds a signed-out one), a store that cannot be read, a refresh that fails. The loop draws light at 1280 px and dark at 720 px, not high contrast. The UI still runs on the TypeScript stand-in for the shell (review R9-3). | One of these states meets a screen nobody drew it on: the person is the first to see it, as with DC-083 to DC-086. |
 | P-47 | DC-184 | The old-store fixtures hold no analyses, labels, tips, deleted prompts or rows from a second computer, so an update step that loses only those passes. AIQ home reading a store before the core has updated it fails on formats before 13 (it shows an error until the core is up; how long was not measured). | A release changes a step that touches those rows, or a person opens AIQ home on an old store while the core cannot start. |
 | P-48 | DC-187 | Rule FAST (`automated::sent_by_turn_end_hook`) is still the guess where Copilot's log gives no answer: a session with no log in Copilot's folder, and a message Copilot writes more than 5 s after the prompt hook started (`copilot_log::MATCH_AFTER_MS`; 3 of 257 person messages on one computer, 2026-12-05, where other hooks on the event ran long). There a message of 150 characters or more that was not pasted and reaches the hook within 15 s of the session's turn end is left out, and a message the person queued while the agent worked has that shape (2 of 2 queued messages reached the hook under 5 s after the turn end). Whether a client with no log queues messages, and how often a late message is also long, is not measured. | A person sends a long follow-up while the agent works, in a session with no log or whose message Copilot writes late: the prompt is not stored, no screen shows it and no tip follows it. |
-| P-49 | DC-186, DC-190 | The history import decides who wrote a turn by rules of its own (`import::claude_prompt`, `import::copilot_prompt`). It reads no `turnOrigin` and no `isCompactSummary`, so a turn the desktop app or a schedule started and a compaction summary count as typed. It skips a prompt sent with a picture, every `queued` message, every delivery word other than `idle` and `steering`, and every message Claude Code handed to a running turn (a `queued_command` record, DC-190). It counts a scheduled Copilot prompt in the session's typed turns. | A person imports history: turns nobody typed count as theirs, and prompts they sent with a picture or while the agent worked are missing from it. |
-| P-50 | DC-186 | The prompt check (`check::missed`) reads a tool's history through the import's reader and calls a session missed when the core has nothing of it. The core keeps nothing of a session in which it decided that every turn was a tool's. | Every turn of a session is a tool's by the live rules and typed by the import's rules (a desktop-app session with no project): the check reports prompts that never arrived, and none was lost. |
 | P-51 | DC-186, DC-190 | The real recordings are ten cuts of one computer's Copilot logs (2026-12-05, cleaned there by `evals/capture/tools/survey.py`): eight from after AIQ stored its first prompt, which go through every reader, and two from before it (`before_aiq`), which only the history import reads. No Claude Code log is recorded: one computer's Claude Code transcripts were only counted (2026-12-05, `survey.py claude`, 123 transcripts, row P-52). No real log holds rule FAST's shape (0 of 273 turns a person's message opens), a core restart or records out of order, and a message sent into a running turn is in one cut from after AIQ (`evals/capture/recordings/copilot/real-7`). Where a log does not record its hooks, the replay takes the hook's time from a measured window (`hook_windows_ms` in `evals/capture/fields.json`); no real cut needs it today. Sessions of sub-agents, rule AGENT and the text the analysis is sent are outside the replay. | A tool writes a turn another way than the recordings say: the replay passes on a shape no tool writes, and the real shape is proven by nothing. |
 | P-52 | DC-190 | A person's message handed to a running Claude Code turn is read by the fields Claude Code 2.1.337's code writes for it (`origin.kind = "human"`). No real transcript holds one: on the laptop (2026-12-05, 123 transcripts) all 180 such messages were Claude's relays, task notices or its own notes. That the prompt hook runs for such a message is read from the same code and from one laptop turn (2026-11-09). How many of the person's turn ends a relay or a task notice set aside before DC-190 has no count. After a core restart in the middle of a turn, the hook's copy of a message handed to that turn can still take the running turn's record, since the records already matched are kept in memory only (`rc_matched`). | Claude Code writes the person's mid-turn message with other fields: it is read as unmarked, so it counts outside a Projects session and is left out inside one. The core restarts during a turn and a relay is handed to that turn within a minute of the turn's record: the relay counts as the person's. |
 | P-53 | DC-191 | A Copilot sub-agent session already open when AIQ is updated was stored as the person's before rule NOLOG; Home leaves it out once its first turn end reads `no_log`, but until then it can show on the Right now card. | AIQ updates while a `/fleet` run is going: its sub-agents may show as open tasks for one turn. |
+| P-54 | DC-192 | The history readers (`projects::TranscriptTurns`, `copilot_log::LogTurns`) apply what the live core decides from a turn's own record and its words. What only the live core knows is not applied to history: rule AGENT (a session that another session the store holds started), a project message a later session was handed again (counted once live), and rule FAST (a log read whole names each turn's writer, so it never runs there). A session imported before a folder was counted ("Count this folder") is read again only when it was set aside. | A history holds a sub-agent session whose brief names its parent's session, or a project message handed to two sessions: the import counts it as the person's. |
 
 ---
 
@@ -3270,8 +3269,8 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Sweep:** the replay's first run over ten sessions written by hand (four Copilot, six Claude Code), five
   readers each. It found 18 places where a reader's answer differs from the session's own, in four groups, and
   nobody had listed one of them. Rule FAST leaves out a long message that Copilot's log calls the person's
-  (2 places) `closed(DC-187)`. The history import decides by rules of its own (13 places) `open(P-49)`. The prompt
-  check calls a session missed when every turn of it was a tool's (1 place) `open(P-50)`. The import sets a
+  (2 places) `closed(DC-187)`. The history import decides by rules of its own (13 places) `closed(DC-192)`. The prompt
+  check calls a session missed when every turn of it was a tool's (1 place) `closed(DC-192)`. The import sets a
   Projects session aside whole (2 places; row P-6 of DC-043). Each place is a line of
   `evals/capture/known.json` with its row, and this entry changes none of them. 32 past bugs of this kind were
   planted one at a time (the five escapes above and their neighbours): 28 turn the tests red. Two of the other
@@ -3282,7 +3281,7 @@ an area, read its rows here: they are what earlier work knew and left.
   opposite (DC-187). It also found four real shapes that no hand-written session holds (row P-51). A second pass
   replayed ten cuts of those logs, cleaned on that computer. The eight from after AIQ stored its first prompt
   agree with every live reader at all three timings. The history import leaves out the one queued message, as
-  the hand-written session showed `open(P-49)`. Cuts from before AIQ at first read as turns the live
+  the hand-written session showed `closed(DC-192)`. Cuts from before AIQ at first read as turns the live
   readers dropped: no hook of AIQ's had run for them, so a recording now says so (`before_aiq`) and only the
   history readers take it.
 - **Control (tests):** `crates/aiq/src/capture_replay.rs`, on every recording under `evals/capture/recordings`
@@ -3291,7 +3290,7 @@ an area, read its rows here: they are what earlier work knew and left.
   the live core at three timings (hook first, hook last, the log written 2 s late), AIQ home's task pages, the
   prompt check and the history import, and compares each with the answer beside the recording. A difference
   that `evals/capture/known.json` does not list fails, and so does a listed one that is gone or whose register
-  row is closed. `the_replay_walks_every_road_through_the_live_decision` (13 roads, each required).
+  row is closed. `the_replay_walks_every_road_through_the_live_decision` (12 roads, each required; the prompt check's own road is walked by `the_prompt_check_calls_missed_exactly_the_persons_turns_when_no_hook_ran`).
   `some_recording_holds_every_way_a_turn_is_a_persons_or_a_tools`.
   `the_wording_the_cleaning_keeps_is_the_wording_the_readers_know` (the openings, wrappers and limits in
   `evals/capture/fields.json` equal the Rust constants).
@@ -3398,7 +3397,7 @@ an area, read its rows here: they are what earlier work knew and left.
   that no hook copy brought, once, with every rule a hook's prompt meets (rule WRAP, a project message counted once,
   folder and session rules), and decides a copy still waiting when the turn end came by the spool. The actions reader
   (`agent_actions::read_since`): a handed-over message stays in its turn. The count (`survey.py claude`, 13921bc1):
-  says who sent each message and what the core makes of it. The history import skips these records `open(P-49)`. No
+  says who sent each message and what the core makes of it. The history import skips these records `closed(DC-192)`. No
   Claude Code recording is replayed `open(P-51)`.
 - **Not covered:** the person's shape is read from Claude Code 2.1.337's code, not from a real transcript, and after
   a core restart in the middle of a turn a hook's copy can still take the running turn's record `open(P-52)`.
@@ -3443,3 +3442,42 @@ an area, read its rows here: they are what earlier work knew and left.
   were run red on the old code.
 - **Rule:** to tell an agent's session from a person's, read a fact the tool must produce (its own log), not a
   wording it happens to use, and turn the rule off where that fact can't be read at all.
+
+### DC-192 — Two readers of one log with two rule sets: the history import decided who typed a turn by rules of its own
+- **Signature:** 2026-12-05, from the replay of DC-186 (register rows P-49 and P-50). The history import read a tool's
+  log with rules of its own (`import::claude_prompt`, `import::copilot_prompt`), and the prompt check (`check::missed`),
+  `aiq aside` and the analysis's turn reader read history through them. The live core decides each turn from the
+  turn's own record (`projects::turn_at`, `copilot_log::turn_at`), a message handed to a running turn from its own record
+  (`projects::queued`), then rules TOOL and WRAP (`automated::not_typed`). The two answers differed in 13 places of the
+  recordings: the import counted a turn the Claude desktop app started, a scheduled run and a compaction summary as
+  typed, and a scheduled Copilot prompt in the session's typed turns; it left out a prompt sent with a picture, every
+  Copilot `queued` message (a person's message sent while the agent works, real-6 in a real log) and every delivery word
+  other than `idle` and `steering`. The prompt check then called a desktop-app session missed whose every turn the live
+  core had decided was not typed.
+- **Why it survives:** the import was written before the live core read who wrote a turn (2026-11-01), and each live
+  fix (DC-043, DC-162, DC-163, DC-190) changed the live rule and left the import's copy as it was. The import's tests
+  were written from the import's rule, so they agreed with it. Nothing asked the two readers of one log for the same
+  answer until the replay (DC-186).
+- **Sweep:** every reader of a whole log: the history import (`import::read_claude`, `import::read_copilot`), the prompt
+  check (through the import's readers), `aiq aside` (`aside::first_prompt` had its own copy of the import's rule) and
+  the analysis's turn reader (`judge::transcript`, through the import's readers). All now read through one reader per
+  tool in the live core's own files, built from the functions the live decision calls: `projects::TranscriptTurns`
+  (`projects::typed`, `projects::origin`, `projects::queued`, the head check `projects::scan`) and
+  `copilot_log::LogTurns` (`copilot_log::own_message`, the same check `copilot_log::turn_at` makes, with
+  `copilot_log::stop_hook_text`), then `history::said` (rules TOOL and WRAP, `automated::not_typed`). A folder the person
+  counts takes every turn's origin as theirs, as live, where rule RC does not run. One live change with it: a compaction
+  summary is no turn for `projects::turn_at` either (a prompt whose own record was not written yet could be matched to
+  it, and in a Projects session dropped). Past sessions reach the new readers by themselves, once: `COPILOT_READER` is 5
+  and a new `CLAUDE_READER` (2) does for Claude Code what the Copilot one does (DC-092). What only the live core knows
+  stays live-only `open(P-54)`. The import's whole-session rule for Projects sessions is unchanged `open(P-6)`.
+- **Control (tests):** `every_reader_counts_the_turns_a_person_wrote_in_every_recording` (crates/aiq/src/capture_replay.rs:
+  the 16 rows of `evals/capture/known.json` for P-49 and P-50 are deleted, so the old readers fail it), and
+  `the_prompt_check_calls_missed_exactly_the_persons_turns_when_no_hook_ran` (every recording with no hook run: the
+  check calls missed exactly the person's turns). crates/aiq/src/import.rs:
+  `claude_history_counts_the_turns_the_live_core_counts`,
+  `claude_history_reads_an_unmarked_turn_in_a_projects_session_as_claudes`,
+  `copilot_history_counts_the_turns_the_live_core_counts`, `aside_shows_the_first_prompt_the_import_keeps`,
+  `a_new_claude_reader_reads_unchanged_sessions_again_once`. The replay test and the first four were run red on the old
+  code (2026-12-05, main at de7b8ab).
+- **Rule:** one log, one reader. When a second consumer needs to know who wrote a turn, it calls the reader the live
+  decision calls, never a copy of its rule.
