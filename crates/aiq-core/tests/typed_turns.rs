@@ -23,6 +23,7 @@ fn answer(r: &Value) -> &'static str {
         pasted: r["pasted"].as_bool().unwrap_or(false),
         gap_ms: r["gap_ms"].as_i64(),
         agent_session: r["agent_session"].as_bool().unwrap_or(false),
+        counted_folder: r["counted_folder"].as_bool().unwrap_or(false),
     };
     match not_typed(&facts) {
         None => "typed",

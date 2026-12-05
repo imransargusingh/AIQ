@@ -166,6 +166,9 @@ pub struct PromptFacts<'a> {
     pub gap_ms: Option<i64>,
     /// The session was started by another session's agent (rule AGENT; the reader knows its sessions).
     pub agent_session: bool,
+    /// The prompt's folder is one the person told AIQ to count ("Count this folder", folder rule `include`): every
+    /// turn there counts, so rule FAST does not apply. The core and Home both pass it (DC-171, one_fact "prompts").
+    pub counted_folder: bool,
 }
 
 /// The rules in order, the first that holds: TOOL, WRAP, AGENT, FAST. None: the person's typed turn.
@@ -179,7 +182,7 @@ pub fn not_typed(p: &PromptFacts<'_>) -> Option<NotTyped> {
     if p.agent_session {
         return Some(NotTyped::Agent);
     }
-    sent_by_turn_end_hook(p.gap_ms, p.chars, p.pasted).then_some(NotTyped::TurnEndHook)
+    (!p.counted_folder && sent_by_turn_end_hook(p.gap_ms, p.chars, p.pasted)).then_some(NotTyped::TurnEndHook)
 }
 
 /// Rule TOOL: openings the tool itself writes into a session as a prompt. Copilot CLI sends a background agent's or
@@ -458,6 +461,7 @@ mod tests {
         assert_eq!(not_typed(&hook), Some(NotTyped::TurnEndHook));
         assert_eq!(not_typed(&PromptFacts { gap_ms: None, ..hook }), None, "no turn end, or a tool with a transcript");
         assert_eq!(not_typed(&PromptFacts { pasted: true, ..hook }), None);
+        assert_eq!(not_typed(&PromptFacts { counted_folder: true, ..hook }), None, "a folder the person counts");
         assert_eq!(
             not_typed(&PromptFacts { text: None, ..hook }),
             Some(NotTyped::TurnEndHook),

@@ -119,11 +119,16 @@ pub enum Cmd {
 
 /// Run the core until it is killed or told to forget everything.
 pub fn run(paths: &Paths) -> Result<(), CoreError> {
-    run_with(paths, None)
+    run_with(paths, None, None)
 }
 
-/// `run`, with the background kind labeller the `aiq` binary provides (design kind-label).
-pub fn run_with(paths: &Paths, labeller: Option<crate::service::LabelRequester>) -> Result<(), CoreError> {
+/// `run`, with the background kind labeller (design kind-label) and the one list of counted tasks (DC-171) the `aiq`
+/// binary provides.
+pub fn run_with(
+    paths: &Paths,
+    labeller: Option<crate::service::LabelRequester>,
+    task_list: Option<crate::coaching::TaskList>,
+) -> Result<(), CoreError> {
     let fail = |code: &'static str| move |e: std::io::Error| CoreError { code, detail: e.to_string() };
     paths.ensure_dirs().map_err(fail(codes::STORE_OPEN))?;
     let mut lock_opts = std::fs::OpenOptions::new();
@@ -163,6 +168,9 @@ pub fn run_with(paths: &Paths, labeller: Option<crate::service::LabelRequester>)
         svc.set_label_requester(l);
     }
     svc.set_pause_flag(paths.pause_flag());
+    if let Some(t) = task_list {
+        svc.set_task_list(t);
+    }
 
     let token = ipc::new_token();
     write_user_only(&paths.token(), token.as_bytes()).map_err(fail(codes::STORE_OPEN))?;

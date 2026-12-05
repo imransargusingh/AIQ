@@ -84,7 +84,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-42 | DC-179 | The code's own `assume:` lines (57 on 2026-12-05) and `simplify:` lines (35) are promises of the same kind, and the register check does not read them. | An assumption written beside the code stops being true: nothing fails. |
 | P-43 | DC-180 | The recorded scores have no floor (review R5-1, part 2): a bless (`AIQ_EVAL_BLESS`) takes any drop in rung, job or Kind agreement on the recorded answers. | A rule change lowers the agreement on the recorded answers and is blessed: the gate is green on the lower numbers. |
 | P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. Copilot has no recording on today's prompt: its last numbers on the golden set are from 2026-11-05, and both recordings are Claude's. | A model name starts to mean a newer model, or Copilot reads today's prompt differently: rungs and Kinds move for people and no check says so. A Copilot recording needs a signed-in computer and about 100 premium requests. |
-| P-45 | DC-180 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
+| P-45 | DC-180, DC-171 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
 
 ---
 
@@ -2581,7 +2581,7 @@ an area, read its rows here: they are what earlier work knew and left.
   kind until analyzed, so it does not contradict), the Kind page and coaching counts (analyzed tasks only: they count,
   they do not name an open task).
 - **Control (tests):** `the_tasks_list_names_an_open_task_as_the_right_now_card_does` (crates/aiq-home/tests/snapshot.rs)
-  opens one task on both and fails when they differ; both read labels through one rule (`live_trend::kept`). format.test.ts
+  opens one task on both and fails when they differ; both read labels through one rule (`live_trend::kept` then, `live_trend::kind_known` since the fourth instance below). format.test.ts
   checks that the analysis's job wins once it exists.
 - **Rule:** when two screens name the same thing, they read it through one function, and a test opens one record on
   both.
@@ -2614,6 +2614,49 @@ an area, read its rows here: they are what earlier work knew and left.
   Paused (two lines) fixed by DC-185: the core reads the pause file too.
   Not covered: the analysis queue (inside the `aiq` program), what the UI combines itself, the text the `aiq`
   commands print, the VS Code and Claude Code readers, and a day's edge in a time zone other than UTC. `open(P-31)`
+- **Instance (2026-12-05, one_fact "kind known"; Imran chose "One measured rule everywhere"):** the Right now card
+  and the Tasks list named an open task's Kind at fixed bars (0.7 job, 0.7 kind, `live_trend::kept`), while the tip
+  path used the measured rule (`label::accept` at the job's own bar, questions only once earned, the kind from 0.8).
+  A kind 0.7 to 0.8 sure, or a question, was named on the card while the page said AIQ wasn't sure; a code change
+  under 0.7 on its job got a tip worded by a Kind the card did not name. Now every reader asks
+  `live_trend::kind_known` with the bars of `coaching::label_bars` (the coaching cache's own, over the one task list):
+  a Kind is named exactly when a tip could be worded by it, and a sure check on running work names its Kind. Test:
+  `an_open_tasks_kind_reads_alike_on_the_card_the_list_and_the_tip_path` (its three `KNOWN` lines are gone; `KNOWN`
+  is empty). The code-change start bar 0.5 was measured on the first label prompt. `open(P-45)`
+- **Third instance (2026-12-05, one_fact "waiting for analysis"):** another computer's finished task with no
+  analysis said "queued" on its page and counted as ahead of this computer's tasks, while Home's analysis card counts
+  this computer's tasks only (`own_tasks`) and this computer never analyzes the other one's. `task_analysis`
+  (crates/aiq-home/src/detail.rs) now gives such a task the state "elsewhere" ("Devbox analyzes this task. It ran
+  there, so its analysis comes from there and arrives here by itself."), and counts only this computer's tasks as
+  ahead. Tests: `a_task_waits_for_analysis_on_its_page_when_homes_card_counts_it` (its `KNOWN` line is gone) and the
+  task page's analysis-state check in tests/e2e.mjs.
+- **Instance (2026-12-05, one_fact "rung of its own"):** for a sure "only checks on running work" label the tip
+  path said the task has no rung of its own and needs no tip, while the Right now card and the status line drew a
+  rung for it ("is the migration still running?" read "heading for Assisted"). All three now ask one test,
+  `coach::label_checks_running_work`; such an open task carries `checks_running_work` and no rung, the card says "A
+  check on running work. It needs no rung of its own." and the status line "AIQ: checking on running work, no rung
+  needed". Tests: `an_open_tasks_estimate_reads_alike_on_the_card_and_the_status_line` (its `KNOWN` line is gone)
+  and the card's check in tests/e2e.mjs.
+- **Instance (2026-12-05, one_fact "kind row", "estimate", "milestone"; the 12-01 review's finding C):** the core
+  coached from every stored analysis (`coaching::judged_tasks`) and Home from its Tasks list, which leaves out a
+  one-prompt task in a folder set aside later. A Kind could have one task more in the core: the status line said
+  "could reach" a rung the card did not, and named a milestone Home's list did not have. The core now coaches from
+  the same list: the `aiq` program hands it `aiq_home::tasks` (`aiq::cli::task_list`, `coaching::TaskList`), and
+  `coaching::Cache::build` keeps only analyses of those tasks. A new folder rule rebuilds the cache
+  (`coach_fingerprint` reads `folder_rule`). A list that cannot be read falls back to every analysis and logs
+  `coach.task_list could not be read`; each rebuild logs `coach.task_list_ms`. Test:
+  `the_core_and_home_coach_from_one_set_of_analyzed_tasks` and the estimate test (their three `KNOWN` lines are
+  gone). A milestone the status line said before the folder was set aside stays said.
+- **Instance (2026-12-05, one_fact "prompts"):** rule FAST (a prompt a turn-end hook sends seconds after a turn)
+  read the session's last turn end from the core's memory only, so after a core start the core stored the hook's
+  prompt and the Right now card counted it, while the Tasks list and the task's page left it out. In a folder the
+  person counts, the core stored such prompts on purpose and the list and page had no such exception. Now the core
+  falls back to the newest stored turn end (`Store::last_stop_ms`), and "Count this folder" is a fact of the one
+  rule (`automated::PromptFacts::counted_folder`), passed by the core and by Home (`counted_folders`). Test:
+  `an_open_tasks_prompts_are_counted_alike_on_the_card_the_list_and_its_page` (its two `KNOWN` lines are gone). A
+  turn the rule left out stores no turn end, so after a core start in the middle of a chain of hook turns the stored
+  turn end is the person's own, older one, and the next hook prompt can count as typed on both screens alike.
+  `accepted(both screens read the same stored rows, so they agree; the miss is one prompt per core start)`
 
 ### DC-172 — A promise of "never blank" kept only on the fast path, so a slow answer still shows nothing
 - **Signature:** 2026-12-04, 0.1.82 bump PR #363, Windows release run: `e2e_copilot_tip_stays_until_opened_setting`

@@ -1187,8 +1187,9 @@ fn read_in_tx(store: &Store, pack: &PackV1, now: Now, s: &mut Snapshot) -> R<()>
     // Rung progress, habit changes and milestones reach past the window (milestones over the whole history):
     // those older tasks feed only them, never the rest of Home.
     let wide_start = 0;
+    let (listed, bars) = task_list_with_bars(store, pack, wide_start, &aside)?;
     let (mut tasks, mut older): (Vec<TaskRow>, Vec<TaskRow>) =
-        task_list(store, pack, wide_start, &aside)?.into_iter().partition(|t| t.first_ms >= window_start);
+        listed.into_iter().partition(|t| t.first_ms >= window_start);
     s.home.set_aside = set_aside_rows(store, &set_aside, &tasks)?;
     let judgments = store.current_judgments().map_err(|e| e.to_string())?;
     for t in tasks.iter_mut().chain(older.iter_mut()) {
@@ -1234,7 +1235,7 @@ fn read_in_tx(store: &Store, pack: &PackV1, now: Now, s: &mut Snapshot) -> R<()>
     let judged_all = judged_tasks(&tasks.iter().collect::<Vec<_>>(), &judgments);
     s.tasks = tasks;
     if s.settings.live_trend {
-        (s.live, s.starting) = live(store, pack, now.utc_ms, s)?;
+        (s.live, s.starting) = live(store, pack, now.utc_ms, s, &bars)?;
     }
 
     // Tips: delivered cards in the last 90 days, newest first; tips today counted as the trigger engine counts.
@@ -1369,7 +1370,13 @@ const LIVE_MAX: usize = 6;
 
 /// Every live session's open task, the newest activity first, each with "could reach" from the kinds rows (the
 /// same rows Home shows).
-fn live(store: &Store, pack: &PackV1, now_ms: i64, s: &Snapshot) -> R<(Vec<Live>, Vec<Starting>)> {
+fn live(
+    store: &Store,
+    pack: &PackV1,
+    now_ms: i64,
+    s: &Snapshot,
+    bars: &aiq_core::coaching::LabelBars,
+) -> R<(Vec<Live>, Vec<Starting>)> {
     let gap = pack.idle_gap_min as i64 * 60_000;
     // Every computer's open tasks (Imran 2026-11-14): another computer's arrive up to a minute late (sync each minute)
     // and the card says so. Tips stay with the computer the task runs on.
@@ -1386,7 +1393,7 @@ fn live(store: &Store, pack: &PackV1, now_ms: i64, s: &Snapshot) -> R<(Vec<Live>
         if out.len() + starting.len() == LIVE_MAX {
             break;
         }
-        match open_live(store, &surface, &session, now_ms, gap, s, computer)? {
+        match open_live(store, &surface, &session, now_ms, gap, s, computer, bars)? {
             Open::Shown(l) => out.push(*l),
             Open::Starting(x) => starting.push(x),
             Open::None => {}
@@ -1403,6 +1410,7 @@ enum Open {
 }
 
 /// One session's open task for the card; `Starting` while its first turn has not ended.
+#[allow(clippy::too_many_arguments)]
 fn open_live(
     store: &Store,
     surface: &str,
@@ -1411,9 +1419,10 @@ fn open_live(
     gap: i64,
     s: &Snapshot,
     computer: Option<String>,
+    bars: &aiq_core::coaching::LabelBars,
 ) -> R<Open> {
     let Some(mut t) =
-        aiq_core::live_trend::open_task(store, surface, session, now_ms, gap).map_err(|e| e.to_string())?
+        aiq_core::live_trend::open_task(store, surface, session, now_ms, gap, bars).map_err(|e| e.to_string())?
     else {
         return Ok(Open::None);
     };
@@ -1552,6 +1561,16 @@ pub(crate) type LiveRow = (String, String, String, i64, Option<String>, Option<S
 type ImportRow = (String, String, String, String, i64, Option<String>, Option<String>);
 
 fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&str>) -> R<Vec<TaskRow>> {
+    Ok(task_list_with_bars(store, pack, window_start, aside)?.0)
+}
+
+/// `task_list`, and the measured label bars over its analyses (`coaching::label_bars`), which the Right now card reads.
+fn task_list_with_bars(
+    store: &Store,
+    pack: &PackV1,
+    window_start: i64,
+    aside: &BTreeSet<&str>,
+) -> R<(Vec<TaskRow>, aiq_core::coaching::LabelBars)> {
     let c = store.raw();
     let gap = pack.idle_gap_min as i64 * 60_000;
     let span = &pack.reprompt.span_surfaces;
@@ -1608,18 +1627,20 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
     // tool wrote ("[Scheduled prompt #N]", `<task-notification>`) counted as typed on the laptop store (2026-12-04).
     if !imp.is_empty() {
         let known = known_sessions(store)?;
-        let view: Vec<TurnRow<'_>> =
-            imp.iter().map(|r| (r.1.as_str(), r.2.as_str(), r.4, r.6.as_deref(), r.5.as_deref())).collect();
+        let view: Vec<TurnRow<'_>> = imp
+            .iter()
+            .map(|r| (r.1.as_str(), r.2.as_str(), r.4, r.6.as_deref(), r.5.as_deref(), Some(r.3.as_str())))
+            .collect();
         let computer_of_session: std::collections::BTreeMap<(&str, &str), Option<&str>> =
             imp.iter().map(|r| ((r.1.as_str(), r.2.as_str()), r.6.as_deref())).collect();
         let ends: Vec<TurnRow<'_>> = imp_stops
             .iter()
             .map(|s| {
                 let who = computer_of_session.get(&(s.1.as_str(), s.2.as_str())).copied().flatten();
-                (s.1.as_str(), s.2.as_str(), s.3, who, None)
+                (s.1.as_str(), s.2.as_str(), s.3, who, None, None)
             })
             .collect();
-        let keep = typed_mask(pack, &known, &view, &ends);
+        let keep = typed_mask(pack, &known, &counted_folders(store)?, &view, &ends);
         let mut keep = keep.into_iter();
         imp.retain(|_| keep.next().unwrap_or(true));
     }
@@ -1752,12 +1773,15 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
     }
     // First-prompt labels by task id (the core labels with the task list's own ids), the newest sure one per task.
     let mut so_far: std::collections::HashMap<String, KindSoFar> = std::collections::HashMap::new();
+    // The measured label rule over this list's own analyses (`coaching::label_bars`), as the tip path reads it.
+    let ids: std::collections::HashSet<String> = tasks.iter().map(|t| t.task_id.clone()).collect();
+    let bars = aiq_core::coaching::label_bars(store, pack, Some(&ids)).map_err(|e| e.to_string())?;
     for l in store.kind_labels_since(window_start - gap).map_err(|e| e.to_string())? {
         if l.outcome != "ok" {
             continue;
         }
         let id = l.task_id.clone();
-        if let (Some(job), ty) = aiq_core::live_trend::kept(l) {
+        if let (Some(job), ty) = aiq_core::live_trend::kind_known(l, &bars) {
             let kind = ty.as_deref().and_then(|t| aiq_contracts::judge::task_type_label(&job, t));
             so_far.insert(id, KindSoFar { job, kind });
         }
@@ -1766,7 +1790,7 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
         t.so_far = so_far.remove(&t.task_id);
     }
 
-    Ok(tasks)
+    Ok((tasks, bars))
 }
 
 /// Which Copilot client ran each session (schema v14), by session id in lower case: recorded live when the session was
@@ -1804,8 +1828,19 @@ fn known_sessions(store: &Store) -> R<BTreeSet<(String, String)>> {
     Ok(known)
 }
 
-/// One prompt as the typed-turn rules read it: tool, session, time, computer (None = this one), text.
-type TurnRow<'a> = (&'a str, &'a str, i64, Option<&'a str>, Option<&'a str>);
+/// Folders the person told AIQ to count ("Count this folder", folder rule `include`), by folder key: rule FAST does
+/// not apply there, as in the core (`automated::PromptFacts::counted_folder`).
+fn counted_folders(store: &Store) -> R<BTreeSet<String>> {
+    if !store.has_table("folder_rule").map_err(|e| e.to_string())? {
+        return Ok(BTreeSet::new());
+    }
+    let rules = store.folder_rules_now().map_err(|e| e.to_string())?;
+    Ok(rules.into_iter().filter(|(_, r)| r == "include").map(|(f, _)| f).collect())
+}
+
+/// One prompt as the typed-turn rules read it: tool, session, time, computer (None = this one), text, folder key
+/// (None for a turn end, or when not recorded).
+type TurnRow<'a> = (&'a str, &'a str, i64, Option<&'a str>, Option<&'a str>, Option<&'a str>);
 
 /// Which rows are turns the person typed, by the one shared answer (`automated::not_typed`): rows in time order, `stops`
 /// the same sessions' turn ends (tool, session, computer, time) in time order. Rule AGENT holds for every prompt of a
@@ -1813,17 +1848,18 @@ type TurnRow<'a> = (&'a str, &'a str, i64, Option<&'a str>, Option<&'a str>);
 fn typed_mask(
     pack: &PackV1,
     known: &BTreeSet<(String, String)>,
+    counted: &BTreeSet<String>,
     rows: &[TurnRow<'_>],
     stops: &[TurnRow<'_>],
 ) -> Vec<bool> {
     use aiq_domain::automated::{PromptFacts, named_sessions, not_typed};
     let mut ends: std::collections::BTreeMap<(&str, &str, Option<&str>), Vec<i64>> = Default::default();
-    for (tool, session, ts, computer, _) in stops.iter().filter(|s| s.0 != "claude-code") {
+    for (tool, session, ts, computer, _, _) in stops.iter().filter(|s| s.0 != "claude-code") {
         ends.entry((tool, session, *computer)).or_default().push(*ts);
     }
     let mut first: BTreeSet<(&str, &str)> = BTreeSet::new();
     let mut agent: BTreeSet<(&str, &str)> = BTreeSet::new();
-    for (tool, session, _, _, text) in rows {
+    for (tool, session, _, _, text, _) in rows {
         if first.insert((tool, session))
             && text
                 .map(|t| named_sessions(t, session))
@@ -1835,7 +1871,7 @@ fn typed_mask(
         }
     }
     rows.iter()
-        .map(|(tool, session, ts, computer, text)| {
+        .map(|(tool, session, ts, computer, text, folder)| {
             let gap_ms = ends
                 .get(&(*tool, *session, *computer))
                 .and_then(|e| e[..e.partition_point(|t| t <= ts)].last().map(|t| ts - t));
@@ -1845,6 +1881,7 @@ fn typed_mask(
                 pasted: text.is_some_and(|t| aiq_domain::text::features(t, &pack.reprompt).pasted),
                 gap_ms,
                 agent_session: agent.contains(&(*tool, *session)),
+                counted_folder: folder.is_some_and(|f| counted.contains(f)),
             };
             not_typed(&facts).is_none()
         })
@@ -1856,11 +1893,15 @@ fn typed_mask(
 /// briefs and 11 more opened with a notification or a scheduled prompt. A kept envelope shows as the person's words.
 fn not_typed_out(store: &Store, pack: &PackV1, stops: &[LiveStop], rows: &mut Vec<LiveRow>) -> R<()> {
     let known = known_sessions(store)?;
-    let view: Vec<TurnRow<'_>> =
-        rows.iter().map(|r| (r.1.as_str(), r.2.as_str(), r.3, r.6.as_deref(), r.5.as_deref())).collect();
+    let keys: Vec<Option<String>> = rows.iter().map(|r| r.4.as_deref().map(folder_key)).collect();
+    let view: Vec<TurnRow<'_>> = rows
+        .iter()
+        .zip(&keys)
+        .map(|(r, k)| (r.1.as_str(), r.2.as_str(), r.3, r.6.as_deref(), r.5.as_deref(), k.as_deref()))
+        .collect();
     let ends: Vec<TurnRow<'_>> =
-        stops.iter().map(|s| (s.1.as_str(), s.2.as_str(), s.3, s.4.as_deref(), None)).collect();
-    let keep = typed_mask(pack, &known, &view, &ends);
+        stops.iter().map(|s| (s.1.as_str(), s.2.as_str(), s.3, s.4.as_deref(), None, None)).collect();
+    let keep = typed_mask(pack, &known, &counted_folders(store)?, &view, &ends);
     let mut keep = keep.into_iter();
     rows.retain(|_| keep.next().unwrap_or(true));
     // Rule WRAP: rows stored before it show and are read as the person's own words.

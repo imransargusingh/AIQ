@@ -151,7 +151,7 @@ export function Task(ctx: Ctx & { taskId: string }) {
           </p>
         </section>
       ) : (
-        <AnalysisState a={st.d.analysis} tool={t.tool} taskId={t.task_id} ctx={ctx} reload={() => setAttempt((n) => n + 1)} />
+        <AnalysisState a={st.d.analysis} tool={t.tool} taskId={t.task_id} ranOn={computerOf(snap, t)} ctx={ctx} reload={() => setAttempt((n) => n + 1)} />
       )}
 
       <TaskTipsCard tips={st.d.tips} task={t} analysis={st.d.analysis} snap={snap} />
@@ -180,7 +180,7 @@ const TRIES = 3;
 /** Why a task has no analysis yet, in the words of its state (DC-055): waiting, trying again at a time, stopped
  * trying, or blocked by the tool. Before, one "Not analyzed yet" covered all of them, and a machine whose every
  * call failed looked the same as one that was busy. */
-function AnalysisState({ a, tool, taskId, ctx, reload }: { a: TaskAnalysis; tool: string; taskId: string; ctx: Ctx; reload: () => void }) {
+function AnalysisState({ a, tool, taskId, ranOn, ctx, reload }: { a: TaskAnalysis; tool: string; taskId: string; ranOn: string | null; ctx: Ctx; reload: () => void }) {
   const { snap, go, announce } = ctx;
   const [trying, setTrying] = useState(false);
   // Mid-sentence: "after today 09:00", not "after Today 09:00".
@@ -259,6 +259,13 @@ function AnalysisState({ a, tool, taskId, ctx, reload }: { a: TaskAnalysis; tool
         </div>
       );
     }
+    case "elsewhere":
+      return (
+        <div className="empty" data-testid="analysis-state">
+          <b>{`${ranOn ?? "Your other computer"} analyzes this task.`}</b>
+          <span className="mute">It ran there, so its analysis comes from there and arrives here by itself.</span>
+        </div>
+      );
     case "open":
       return (
         <div className="empty" data-testid="analysis-state">

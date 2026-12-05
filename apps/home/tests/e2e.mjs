@@ -1254,6 +1254,23 @@ await test("Right now card: paused, not running and no tool connected each say s
   await none.context().close();
 });
 
+// DC-171 (one_fact "rung of its own"): a sure check on running work draws no rung, as the tip path says.
+const progressCheck = (l) =>
+  Object.assign(l, { kind: "Checking on progress", job: "ask_research", task_type: "progress", rung: null, could: null, checks_running_work: true, steps: l.steps.map((x) => ({ ...x, rung: null })) });
+for (const theme of ["light", "dark"]) {
+  await test(`Right now card: a check on running work says it needs no rung, no axe violations (${theme})`, async () => {
+    const page = await open("live", { theme: theme === "light" ? undefined : theme, edit: (s) => progressCheck(s.live[0]) });
+    const card = page.getByTestId("right-now");
+    const t = await card.innerText();
+    assert.match(t, /A check on running work\. It needs no rung of its own\./);
+    assert.doesNotMatch(t, /Heading for|No estimate yet/);
+    assert.equal(await card.getByRole("img").count(), 0, "no chart");
+    assert.deepEqual(await axe(page), []);
+    if (shots) await card.screenshot({ path: join(shots, `right-now-progress-check-${theme}.png`) });
+    await page.context().close();
+  });
+}
+
 await test("Right now card: gone only when switched off; the switch is in Settings > Tips", async () => {
   const unread = await open("live", {
     edit: (s) => Object.assign(s.live[0], { rung: null, could: null, did_turns: [], steps: [{ turn: 1, at_ms: s.live[0].first_ms, rung: null, recorded: false }], unrecorded: [1], unrecorded_why: ["no_start"] }),
@@ -1544,6 +1561,8 @@ const ANALYSIS_STATES = [
   ["retrying", { next_try_ms: 1793527200000, tries: 1, last_try_ms: 1793520000000, reply: "It couldn't reach the network." }, /tries again .*Try 1 of 3.*What happened: It couldn't reach the network\./],
   ["gave_up", { tries: 3, last_try_ms: 1793520000000, reply: "It didn't answer in time." }, /stopped trying.*3 tries.*What happened on the last try: It didn't answer in time\./],
   ["today_done", {}, /Waiting for tomorrow\./],
+  // DC-171 (one_fact "waiting for analysis"): another computer's task is analyzed there, never "queued" here.
+  ["elsewhere", {}, /Your other computer analyzes this task\. It ran there/],
   ["blocked", { blocked: { tool: "copilot-cli", why: "missing", since_ms: 0 } }, /AIQ can't run Copilot CLI on this computer\./],
 ];
 for (const theme of ["light", "dark", "contrast"]) {

@@ -230,6 +230,16 @@ pub fn is_progress_check(
         .any(|cue| has_words(&words, cue))
 }
 
+/// A first-prompt label that says, sure on both job and kind, the task only checks on running work. Such a task
+/// has no rung of its own while it is open: the tip path gives it no tip, and the Right now card and the status
+/// line draw no rung for it (DC-171, one_fact "rung of its own"). The one test every live reader asks.
+pub fn label_checks_running_work(job: &str, job_confidence: f64, kind: &str, kind_confidence: f64) -> bool {
+    job == rung::ANSWER_JOB
+        && kind == PROGRESS_KIND
+        && job_confidence >= rung::COACH_THRESHOLD
+        && kind_confidence >= rung::COACH_THRESHOLD
+}
+
 /// Only a sure Assisted reading with no goal given (F4) can lose its rung, so a task that reads higher, or that
 /// states a goal, is never hidden. Every rule behind `no_rung` asks this first.
 fn may_lose_its_rung(state: &str, current: u8, f4: &rung::Merged) -> bool {

@@ -173,7 +173,7 @@ export function RightNow(ctx: Ctx) {
               }}
             >
               {x.rung === null ? (
-                <span className="rn-sw rn-sw-none" aria-hidden="true">?</span>
+                <span className="rn-sw rn-sw-none" aria-hidden="true">{x.checks_running_work ? "–" : "?"}</span>
               ) : (
                 <span className={`rn-sw rg-${x.rung}`} aria-hidden="true">{x.rung}</span>
               )}
@@ -186,7 +186,7 @@ export function RightNow(ctx: Ctx) {
               </span>
               <span className={`rn-dot${x.working ? " busy" : ""}`} aria-hidden="true" />
               <span className="sr">
-                , {x.rung === null ? "no estimate yet" : `heading for ${rungLabel(x.rung)}`}, {x.working ? "agent working" : "waiting for you"}
+                , {x.checks_running_work ? "a check on running work, no rung needed" : x.rung === null ? "no estimate yet" : `heading for ${rungLabel(x.rung)}`}, {x.working ? "agent working" : "waiting for you"}
               </span>
             </button>
           ))}
@@ -204,6 +204,8 @@ export function RightNow(ctx: Ctx) {
                 </>
               )}
             </>
+          ) : l.checks_running_work ? (
+            <span className="mute">A check on running work. It needs no rung of its own.</span>
           ) : (
             <span className="mute">No estimate yet: {l.working ? "the first turn hasn't ended" : "the turns so far weren't recorded"}</span>
           )}
@@ -218,6 +220,7 @@ export function RightNow(ctx: Ctx) {
             <span className="rn-badge">AIQ tip:</span> {sentence(l.tip.try_this)} <span className="meta">· from turn {l.tip.turn}</span>
           </p>
         )}
+        {!l.checks_running_work && (
         <ul className="rn-why">
           {reasons(l).map((r) => (
             <li key={r.text}>
@@ -225,8 +228,9 @@ export function RightNow(ctx: Ctx) {
             </li>
           ))}
         </ul>
+        )}
         <p className="meta">
-          An estimate from what the agent did, until the task ends. The analyzed rung replaces it then.{" "}
+          {!l.checks_running_work && <>An estimate from what the agent did, until the task ends. The analyzed rung replaces it then. </>}
           <button className="btnlink" onClick={() => ctx.openTask(l.task_id)}>
             Open task
           </button>
