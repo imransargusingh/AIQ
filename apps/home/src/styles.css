@@ -375,6 +375,9 @@ li+li>.kindrow{border-top:1px solid var(--hairline)}
 /* Right now card on Home (design live-rung-trend C): the open task's estimate after each turn. */
 .rn .head{display:flex;justify-content:space-between;align-items:baseline;gap:var(--s3);flex-wrap:wrap}
 .rn h2{margin:0}
+.rn-name{color:inherit;text-decoration:underline;text-decoration-color:var(--primary);text-underline-offset:3px;text-decoration-thickness:1px}
+.rn-name:hover{color:var(--primary)}
+.rn-name:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px;border-radius:2px}
 .rn-head{margin:var(--s2) 0}
 .rn-scroll{overflow-x:auto}
 .rn-trace{display:block}
