@@ -111,17 +111,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
         "In a folder the person told AIQ to count, the core stores a turn-end hook's prompt. The card counts it; the \
          list and the page have no such rule and leave it out.",
     ),
-    (
-        "paused",
-        "resume did not reach the core",
-        "Home, the hooks and the status line read the pause file; the core reads its own setting and takes the file's \
-         value only when it starts. Until then Home says AIQ is running and the core stores nothing.",
-    ),
-    (
-        "paused",
-        "pause did not reach the core",
-        "The same two sources the other way round: Home says paused, `aiq status` says running.",
-    ),
 ];
 
 /// One fact, checked case by case against `KNOWN`.
@@ -219,6 +208,7 @@ impl World {
         let mut svc =
             Service::new(store, self.pack.clone(), self.clock.clone(), Arc::new(Counters::default())).unwrap();
         svc.set_copilot_home(self.copilot.path().to_owned());
+        svc.set_pause_flag(self.paths.pause_flag());
         let asked = self.asked.clone();
         svc.set_label_requester(Box::new(move |r| asked.lock().unwrap().push(r)));
         self.svc = Some(svc);
@@ -692,7 +682,8 @@ fn prompts_left_out_today_read_alike_in_status_and_home() {
     assert_eq!(said, [(CLI, "not-typed", 1)], "the plain folder's hook prompt; the other two were stored");
 }
 
-/// Paused: the core's own setting (`aiq status`, what it stores) and the pause file (AIQ home, the hooks).
+/// Paused: the core (`aiq status`, what it stores) and AIQ home both read the pause file (DC-185), so a pause or
+/// resume whose ask never reached the core changes both at once.
 #[test]
 fn paused_reads_alike_in_the_core_and_home() {
     let mut w = World::starting_at(NOW - HOUR);
@@ -712,12 +703,13 @@ fn paused_reads_alike_in_the_core_and_home() {
     case(&mut w, "paused", (true, true));
     // `aiq resume` removes the file, and its ask never arrives.
     aiq_core::control::set_paused(&w.paths, false, no_core_listens).unwrap();
-    case(&mut w, "resume did not reach the core", (true, false));
+    case(&mut w, "resume did not reach the core", (false, false));
     w.says("s1", APP, "add a changelog entry for the fix");
-    assert_eq!(prompts(&mut w), 0, "the core stores nothing while Home says AIQ is running");
-    w.svc().set("paused", "false").unwrap();
-    case(&mut w, "running again", (false, false));
+    assert_eq!(prompts(&mut w), 1, "a prompt sent after a resume the core did not hear is stored");
+    // `aiq pause` writes the file, and its ask never arrives.
     aiq_core::control::set_paused(&w.paths, true, no_core_listens).unwrap();
-    case(&mut w, "pause did not reach the core", (false, true));
+    case(&mut w, "pause did not reach the core", (true, true));
+    w.says("s2", APP, "rename the flag in the docs");
+    assert_eq!(prompts(&mut w), 1, "nothing is stored while Home says paused");
     fact.done();
 }

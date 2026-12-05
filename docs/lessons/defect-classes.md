@@ -2615,6 +2615,7 @@ an area, read its rows here: they are what earlier work knew and left.
   running). A difference nobody listed fails, and a listed one that has gone fails until its line is deleted (DC-170's
   rule). Red first: sixteen planted faults, twelve in a reader and four in the list, each failed the intended test.
   A new reader of one of these facts, or a new fact shown in two places, is added to that file.
+  Paused (two lines) fixed by DC-185: the core reads the pause file too.
   Not covered: the analysis queue (inside the `aiq` program), what the UI combines itself, the text the `aiq`
   commands print, the VS Code and Claude Code readers, and a day's edge in a time zone other than UTC. `open(P-31)`
 
@@ -3086,6 +3087,29 @@ an area, read its rows here: they are what earlier work knew and left.
   ("not on main") and on main 59f2290 (its rust run failed).
 - **Rule:** a release test runs the path the person runs, with nothing switched off that the person has on;
   a draft is made only from what main's own tests passed.
+
+### DC-185 — A switch kept in two places, a file and the core's setting, joined only when the core starts
+- **Signature:** 2026-12-05, found by `one_fact.rs` (DC-171's class control), not seen in the field. AIQ home, the
+  hooks and the status line read pause from the pause file. The core read its own stored setting and took the
+  file's value only at start (`reconcile_pause`). `aiq resume` removes the file and then asks the core, and drops the
+  answer. When the ask did not arrive (the pipe at its connection limit, a wrong token), Home said AIQ was running
+  and the core stored no prompt until it started again: every prompt in between was lost with no sign. The other
+  way round, Home said paused and `aiq status` said running. How often an ask is lost while the core runs is read
+  from the code only. `accepted(the fix removes the second source, so it holds however often the ask is lost)`
+- **Why it survives:** each side was tested against its own source: `control.rs` against the file, the core's
+  `paused_nothing_captured` against the setting. The comment on `set_paused` said "the file is the switch", and
+  only the start path made it true.
+- **Sweep:** every file that a hook, the status line or Home reads as a switch, and whether the core keeps its own
+  copy: the pause file is the only one (`Paths`: the setup and tour files are Home's alone; the spool and the
+  records are data, not switches). Every reader of pause now asks the file: Home and the tray through
+  `control::is_paused`, the hook (`hook.rs`), the status line (`aiq-statusline`), `aiq analyze` (`judge.rs`), and the
+  core through `Service::paused`.
+- **Control (tests):** `pause_file_is_the_switch_when_the_ask_is_lost` (crates/aiq-core/tests/service.rs) changes
+  the file behind the core's back both ways: a prompt sent after the unheard resume is stored, and none after the
+  unheard pause. `paused_reads_alike_in_the_core_and_home` (crates/aiq-home/tests/one_fact.rs) now expects the core
+  and Home to agree in both cases, and its two `KNOWN` lines are gone. Red first: with the core reading its stored
+  setting again (the file ignored), both tests fail.
+- **Rule:** a switch has one home. A copy is read at every use from that home, never joined at start only.
 
 ### DC-186 — A reader of a tool's log proven on lines written for it: the recorded files blank what the rule reads, and no test runs the readers on a recording
 - **Signature:** 2026-12-04, test-gap review (finding 4, R3-1). Who wrote a turn, a person or a tool, is read
