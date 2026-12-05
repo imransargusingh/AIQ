@@ -1,0 +1,428 @@
+{
+  "019000050001-0000-7000-8000-000000000000": {
+    "task": {
+      "task_id": "019000050001-0000-7000-8000-000000000000",
+      "tool": "copilot-cli",
+      "folder": "c:\\users\\you\\source\\repos\\an-unusually-long-project-name-for-the-billing-and-invoicing-service",
+      "first_ms": 1793533860000,
+      "last_ms": 1793534280000,
+      "prompts": 2,
+      "origin": "live",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "app1",
+      "prompt_ms": [
+        1793533860000,
+        1793534280000
+      ],
+      "computer": null,
+      "client": "github/autopilot",
+      "so_far": {
+        "job": "code_change",
+        "kind": "Refactoring or cleaning up"
+      }
+    },
+    "prompts": [
+      {
+        "event_id": "019000050001-0000-7000-8000-000000000000",
+        "ts_ms": 1793533860000,
+        "text": "Rename the invoice fields to match the API spec",
+        "deleted": false
+      },
+      {
+        "event_id": "019000050005-0000-7000-8000-000000000000",
+        "ts_ms": 1793534280000,
+        "text": "go on",
+        "deleted": false
+      }
+    ],
+    "analysis": {
+      "state": "blocked",
+      "closes_ms": null,
+      "next_try_ms": null,
+      "tries": 0,
+      "last_try_ms": null,
+      "reply": null,
+      "ahead": 0,
+      "blocked": {
+        "tool": "copilot-cli",
+        "why": "not_signed_in",
+        "since_ms": 1793532600000
+      }
+    },
+    "tips": {
+      "shown": [],
+      "held": null,
+      "step": null,
+      "step_words": "",
+      "step_help": ""
+    },
+    "read_ms": 9
+  },
+  "019000050002-0000-7000-8000-000000000000": {
+    "task": {
+      "task_id": "019000050002-0000-7000-8000-000000000000",
+      "tool": "copilot-cli",
+      "folder": "c:\\users\\you\\source\\repos\\customer-onboarding-and-identity-verification-portal-v2",
+      "first_ms": 1793533920000,
+      "last_ms": 1793534280000,
+      "prompts": 2,
+      "origin": "live",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "plan1",
+      "prompt_ms": [
+        1793533920000,
+        1793534280000
+      ],
+      "computer": null
+    },
+    "prompts": [
+      {
+        "event_id": "019000050002-0000-7000-8000-000000000000",
+        "ts_ms": 1793533920000,
+        "text": "Plan the migration of the identity checks to the new provider; list the risks first",
+        "deleted": false
+      },
+      {
+        "event_id": "019000050007-0000-7000-8000-000000000000",
+        "ts_ms": 1793534280000,
+        "text": "go on",
+        "deleted": false
+      }
+    ],
+    "analysis": {
+      "state": "blocked",
+      "closes_ms": null,
+      "next_try_ms": null,
+      "tries": 0,
+      "last_try_ms": null,
+      "reply": null,
+      "ahead": 0,
+      "blocked": {
+        "tool": "copilot-cli",
+        "why": "not_signed_in",
+        "since_ms": 1793532600000
+      }
+    },
+    "tips": {
+      "shown": [],
+      "held": null,
+      "step": null,
+      "step_words": "",
+      "step_help": ""
+    },
+    "read_ms": 9
+  },
+  "019000050016-0000-7000-8000-000000000000": {
+    "task": {
+      "task_id": "019000050016-0000-7000-8000-000000000000",
+      "tool": "copilot-cli",
+      "folder": "c:\\users\\you\\source\\repos\\an-unusually-long-project-name-for-the-billing-and-invoicing-service",
+      "first_ms": 1793425800000,
+      "last_ms": 1793426340000,
+      "prompts": 2,
+      "origin": "live",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "m2",
+      "prompt_ms": [
+        1793425800000,
+        1793426040000
+      ],
+      "computer": null
+    },
+    "prompts": [
+      {
+        "event_id": "019000050016-0000-7000-8000-000000000000",
+        "ts_ms": 1793425800000,
+        "text": null,
+        "deleted": true
+      },
+      {
+        "event_id": "019000050017-0000-7000-8000-000000000000",
+        "ts_ms": 1793426040000,
+        "text": "keep going, then run the tests",
+        "deleted": false
+      }
+    ],
+    "analysis": {
+      "state": "blocked",
+      "closes_ms": null,
+      "next_try_ms": null,
+      "tries": 0,
+      "last_try_ms": null,
+      "reply": null,
+      "ahead": 0,
+      "blocked": {
+        "tool": "copilot-cli",
+        "why": "not_signed_in",
+        "since_ms": 1793532600000
+      }
+    },
+    "tips": {
+      "shown": [],
+      "held": null,
+      "step": null,
+      "step_words": "",
+      "step_help": ""
+    },
+    "read_ms": 9
+  },
+  "019000050730-0000-7000-8000-000000000000": {
+    "task": {
+      "task_id": "019000050730-0000-7000-8000-000000000000",
+      "tool": "copilot-cli",
+      "folder": "c:\\users\\you\\source\\repos\\an-unusually-long-project-name-for-the-billing-and-invoicing-service",
+      "first_ms": 1793361600000,
+      "last_ms": 1793361780000,
+      "prompts": 1,
+      "origin": "live",
+      "job": "ask_research",
+      "rung": 1,
+      "judgment": {
+        "judged_ms": 1793534340000,
+        "state": "judged",
+        "current": 1,
+        "potential": 2,
+        "ceiling": 5,
+        "current_confidence": 0.85,
+        "potential_confidence": 0.85,
+        "job": "ask_research",
+        "task_type": "progress",
+        "task_type_label": "Checking on progress",
+        "coachable": true,
+        "evidence": [
+          "The agent wrote the tests."
+        ],
+        "gap": "Give the agent <b>a brief</b>.",
+        "blockers": [],
+        "provider": "copilot-cli",
+        "model": null,
+        "read_prompts": 2,
+        "read_chars": 0,
+        "read_actions": false,
+        "versions": "fs1 · r1 · j2",
+        "no_rung": null
+      },
+      "session": "nr-hard1",
+      "prompt_ms": [
+        1793361600000
+      ],
+      "computer": null
+    },
+    "prompts": [
+      {
+        "event_id": "019000050730-0000-7000-8000-000000000000",
+        "ts_ms": 1793361600000,
+        "text": "how far along is the export page?",
+        "deleted": false
+      }
+    ],
+    "analysis": {
+      "state": "analyzed",
+      "closes_ms": null,
+      "next_try_ms": null,
+      "tries": 0,
+      "last_try_ms": null,
+      "reply": null,
+      "ahead": 0,
+      "blocked": null
+    },
+    "tips": {
+      "shown": [],
+      "held": null,
+      "step": null,
+      "step_words": "",
+      "step_help": ""
+    },
+    "read_ms": 9
+  },
+  "019000050013-0000-7000-8000-000000000000": {
+    "task": {
+      "task_id": "019000050013-0000-7000-8000-000000000000",
+      "tool": "copilot-cli",
+      "folder": "c:\\users\\you\\source\\repos\\an-unusually-long-project-name-for-the-billing-and-invoicing-service",
+      "first_ms": 1793436900000,
+      "last_ms": 1793437440000,
+      "prompts": 2,
+      "origin": "live",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "m1",
+      "prompt_ms": [
+        1793436900000,
+        1793437140000
+      ],
+      "computer": null
+    },
+    "prompts": [
+      {
+        "event_id": "019000050013-0000-7000-8000-000000000000",
+        "ts_ms": 1793436900000,
+        "text": "Month task 1: tidy the export module and its tests",
+        "deleted": false
+      },
+      {
+        "event_id": "019000050014-0000-7000-8000-000000000000",
+        "ts_ms": 1793437140000,
+        "text": "keep going, then run the tests",
+        "deleted": false
+      }
+    ],
+    "analysis": {
+      "state": "blocked",
+      "closes_ms": null,
+      "next_try_ms": null,
+      "tries": 0,
+      "last_try_ms": null,
+      "reply": null,
+      "ahead": 0,
+      "blocked": {
+        "tool": "copilot-cli",
+        "why": "not_signed_in",
+        "since_ms": 1793532600000
+      }
+    },
+    "tips": {
+      "shown": [],
+      "held": null,
+      "step": null,
+      "step_words": "",
+      "step_help": ""
+    },
+    "read_ms": 9
+  },
+  "019000060001-0000-7000-8000-000000000000": {
+    "task": {
+      "task_id": "019000060001-0000-7000-8000-000000000000",
+      "tool": "copilot-cli",
+      "folder": "c:\\users\\you\\source\\repos\\customer-onboarding-and-identity-verification-portal-v2",
+      "first_ms": 1793437200000,
+      "last_ms": 1793438400000,
+      "prompts": 2,
+      "origin": "live",
+      "job": "write_doc",
+      "rung": 2,
+      "judgment": {
+        "judged_ms": 1793534340000,
+        "state": "judged",
+        "current": 2,
+        "potential": 3,
+        "ceiling": 5,
+        "current_confidence": 0.85,
+        "potential_confidence": 0.85,
+        "job": "write_doc",
+        "task_type": "spec",
+        "task_type_label": "Writing a spec or PRD",
+        "coachable": true,
+        "evidence": [
+          "The agent wrote the tests."
+        ],
+        "gap": "Give the agent <b>a brief</b>.",
+        "blockers": [],
+        "provider": "copilot-cli",
+        "model": null,
+        "read_prompts": 2,
+        "read_chars": 0,
+        "read_actions": false,
+        "versions": "fs1 · r1 · j2",
+        "no_rung": null
+      },
+      "session": "dev1",
+      "prompt_ms": [
+        1793437200000,
+        1793437800000
+      ],
+      "computer": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f"
+    },
+    "prompts": [
+      {
+        "event_id": "019000060001-0000-7000-8000-000000000000",
+        "ts_ms": 1793437200000,
+        "text": "Draft the runbook for the identity outage",
+        "deleted": false
+      },
+      {
+        "event_id": "019000060002-0000-7000-8000-000000000000",
+        "ts_ms": 1793437800000,
+        "text": "add the rollback steps",
+        "deleted": false
+      }
+    ],
+    "analysis": {
+      "state": "analyzed",
+      "closes_ms": null,
+      "next_try_ms": null,
+      "tries": 0,
+      "last_try_ms": null,
+      "reply": null,
+      "ahead": 0,
+      "blocked": null
+    },
+    "tips": {
+      "shown": [],
+      "held": null,
+      "step": null,
+      "step_words": "",
+      "step_help": ""
+    },
+    "read_ms": 9
+  },
+  "019000050003-0000-7000-8000-000000000000": {
+    "task": {
+      "task_id": "019000050003-0000-7000-8000-000000000000",
+      "tool": "claude-code",
+      "folder": "c:\\users\\you\\source\\repos\\an-unusually-long-project-name-for-the-billing-and-invoicing-service",
+      "first_ms": 1793533980000,
+      "last_ms": 1793534280000,
+      "prompts": 2,
+      "origin": "live",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "long1",
+      "prompt_ms": [
+        1793533980000,
+        1793534280000
+      ],
+      "computer": null
+    },
+    "prompts": [
+      {
+        "event_id": "019000050003-0000-7000-8000-000000000000",
+        "ts_ms": 1793533980000,
+        "text": "Why does the invoice total round twice?",
+        "deleted": false
+      },
+      {
+        "event_id": "019000050009-0000-7000-8000-000000000000",
+        "ts_ms": 1793534280000,
+        "text": "go on",
+        "deleted": false
+      }
+    ],
+    "analysis": {
+      "state": "open",
+      "closes_ms": 1793536080000,
+      "next_try_ms": null,
+      "tries": 0,
+      "last_try_ms": null,
+      "reply": null,
+      "ahead": 0,
+      "blocked": null
+    },
+    "tips": {
+      "shown": [],
+      "held": null,
+      "step": null,
+      "step_words": "",
+      "step_help": ""
+    },
+    "read_ms": 9
+  }
+}

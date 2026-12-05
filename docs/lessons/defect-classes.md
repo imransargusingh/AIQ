@@ -85,6 +85,8 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-43 | DC-180 | The recorded scores have no floor (review R5-1, part 2): a bless (`AIQ_EVAL_BLESS`) takes any drop in rung, job or Kind agreement on the recorded answers. | A rule change lowers the agreement on the recorded answers and is blessed: the gate is green on the lower numbers. |
 | P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. Copilot has no recording on today's prompt: its last numbers on the golden set are from 2026-11-05, and both recordings are Claude's. | A model name starts to mean a newer model, or Copilot reads today's prompt differently: rungs and Kinds move for people and no check says so. A Copilot recording needs a signed-in computer and about 100 premium requests. |
 | P-45 | DC-180, DC-171 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
+| P-46 | DC-183 | The hard store (`seed::hard`) does not hold: a Kind whose tips AIQ paused after an accuracy check, a team tool, a tool that keeps failing (it holds a signed-out one), a store that cannot be read, a refresh that fails. The loop draws light at 1280 px and dark at 720 px, not high contrast. The UI still runs on the TypeScript stand-in for the shell (review R9-3). | One of these states meets a screen nobody drew it on: the person is the first to see it, as with DC-083 to DC-086. |
+| P-47 | DC-184 | The old-store fixtures hold no analyses, labels, tips, deleted prompts or rows from a second computer, so an update step that loses only those passes. AIQ home reading a store before the core has updated it fails on formats before 13 (it shows an error until the core is up; how long was not measured). | A release changes a step that touches those rows, or a person opens AIQ home on an old store while the core cannot start. |
 | P-48 | DC-186 | Rule FAST (`automated::sent_by_turn_end_hook`) leaves out a message of 150 characters or more that was not pasted and reaches the hook within 15 s of the session's turn end. The live core applies it also when Copilot's own log says a person wrote the message (`service.rs`, `not_typed_gate`). A message the person sends while the agent works (`queued`) is delivered when the turn ends, and its prompt hook runs then, not when it was typed as the rule's `assume:` says: on one computer (2026-12-05, the Copilot sessions of 30 days, counts only) both queued messages whose hooks the log records had the prompt hook start under 5 s after the turn-end hook. None of that computer's 273 turn-opening messages had the rule's shape (its three queued messages were short), and Copilot's log alone told all 45 tool-written messages apart. The replay shows the loss on a session written by hand. The log's answer is also missing when the tool writes the message more than 5 s after the prompt hook started (`MATCH_AFTER_MS`; 3 of 257 on that computer, where other hooks on the event ran long). | A person sends a long follow-up while the agent works: the prompt is not stored, no screen shows it and no tip follows it. |
 | P-49 | DC-186 | The history import decides who wrote a turn by rules of its own (`import::claude_prompt`, `import::copilot_prompt`). It reads no `turnOrigin` and no `isCompactSummary`, so a turn the desktop app or a schedule started and a compaction summary count as typed. It skips a prompt sent with a picture, every `queued` message and every delivery word other than `idle` and `steering`. It counts a scheduled Copilot prompt in the session's typed turns. | A person imports history: turns nobody typed count as theirs, and prompts they sent with a picture or while the agent worked are missing from it. |
 | P-50 | DC-186 | The prompt check (`check::missed`) reads a tool's history through the import's reader and calls a session missed when the core has nothing of it. The core keeps nothing of a session in which it decided that every turn was a tool's. | Every turn of a session is a tool's by the live rules and typed by the import's rules (a desktop-app session with no project): the check reports prompts that never arrived, and none was lost. |
@@ -3146,6 +3148,38 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Rule:** a release test runs the path the person runs, with nothing switched off that the person has on;
   a draft is made only from what main's own tests passed.
 
+### DC-183 — A hard state drawn on the one screen its author opened, from a hand edit of a small fixture
+- **Signature:** 2026-12-04, test-gap review (finding R9-2). AIQ home's UI tests drew each hard state on the screen
+  its author had open: a second computer, a signed-out analysis tool, an update waiting and an accuracy pause came
+  from JavaScript edits of a 7-task fixture (80 `edit:` options in `e2e.mjs`), and the "every page" loops held 7
+  of the 11 screens. No test drew six open tasks, a prompt typed in a mode, more stored prompts than Your data
+  lists, or an analysis blocked, at all. A fixture defect showed what that costs: `tour.json` said the core ran
+  (`core`) and had failed (`core_state`), so every test that opened it drew "AIQ couldn't start." and passed.
+  DC-083 to DC-086 were each found by the person on a screen no test had drawn the state on.
+- **Why it survives:** a test is written for the screen being changed, and a hand edit is the quickest way to the
+  state it needs. Nothing asked for the other screens, and nothing compared the banners drawn with the ones the
+  data calls for.
+- **Sweep:** every fixture the fixture writer makes. `tour.json`: `core_state` now says running, and the README
+  picture no longer patches around it. The tour itself shows the person's own status (`exampleSnapshot`), so no
+  person saw that banner. The other fixtures set both fields together. On the CI runner's wider font the hard store
+  found one more: the project picker took the width of the longest project name, so Home scrolled sideways by
+  11 px at 720 px. The picker now shrinks with the window and cuts the name (`styles.css` `.projpick`).
+- **Not covered:** the states and themes the hard store does not hold, listed in row P-46. `open(P-46)`
+- **Control (tests):** `crates/aiq-home/tests/support/seed.rs` `hard`, written by `crates/aiq-home/examples/fixture.rs`
+  as `apps/home/tests/fixtures/hard.json` and `hard-tasks.json` (the page of each of seven marked tasks), all
+  through the store and the read model, no hand edit. The fixture writer fails when the store loses one of its
+  states (six open tasks, the 500 cap passed, analysis blocked, a task from another computer), and the contract
+  step of `home.yml` fails when the committed files differ from what it writes. `apps/home/tests/e2e.mjs`:
+  "hard: every screen and every marked task's page" draws the eleven screens (Home, the three Tasks views, a
+  Kind's page, Milestones, Rung guide, Habits and tips, Your data, Settings, a Task's page) and the seven task
+  pages, at 1280 px light and 720 px dark, and fails on a page error, a banner the store does not call for or a
+  missing one, a page or `main` wider than the window, an axe finding, or a task page that does not draw. "hard:
+  the same screens with one project picked" repeats the first five with a project picked. Red first: four plants,
+  each red: the tour's "failed" core state put in the hard store, a Task page that draws no banners, Right now
+  throwing at six open tasks, and long names that never wrap (a task page 2 px too wide at 720 px).
+- **Rule:** a hard state is written through the store, once, and drawn on every screen; the test says which
+  banners the data calls for and fails on any other.
+
 ### DC-185 — A switch kept in two places, a file and the core's setting, joined only when the core starts
 - **Signature:** 2026-12-05, found by `one_fact.rs` (DC-171's class control), not seen in the field. AIQ home, the
   hooks and the status line read pause from the pause file. The core read its own stored setting and took the
@@ -3169,6 +3203,30 @@ an area, read its rows here: they are what earlier work knew and left.
   setting again (the file ignored), both tests fail.
 - **Rule:** a switch has one home. A copy is read at every use from that home, never joined at start only.
 
+### DC-184 — An update tested on a store today's code wrote: the step a released AIQ took is never replayed
+- **Signature:** 2026-12-04, test-gap review (finding R6-2). Every update test built its old store with today's
+  code: `Store::open_with(&p, &MIGRATIONS[..n])` and then today's writers (`crates/aiq-store/tests/store.rs`). So an
+  edited shipped step, or a column a release wrote that today's steps no longer expect, passed: the old store and
+  the update came from the same text. No store written by a released AIQ was opened by today's AIQ in any test.
+- **Why it survives:** a round trip through today's code is the quickest way to an old store, and it is green by
+  construction. A released binary is slow to build, and nothing asked for one.
+- **Sweep:** store formats 8 to 14, one fixture each, written by the last release of that format (0.1.0, 0.1.4,
+  0.1.20, 0.1.45, 0.1.66, 0.1.80, 0.1.83). Writing them found one fault: AIQ home reads a store the core has not
+  updated yet and fails on formats before 13 ("no such column: computer" in the judge_call reads, then
+  judge_check_run's `scope`). Home starts the core, which updates the store, so the error lasts until the core is
+  up; that time was not measured. `open(P-47)`
+- **Not covered:** the rows the fixtures do not hold and AIQ home before the core updates the store, listed in row
+  P-47. `open(P-47)`
+- **Control (tests):** `crates/aiq-store/tests/fixtures/stores/` holds the dumps, made by `make.py` there with the
+  released binary (its own `aiq import`, `aiq hook` to a running `aiq core`, `aiq config set`, made-up data).
+  `crates/aiq-home/tests/old_stores.rs`: `every_released_store_format_has_a_fixture_written_by_a_release` fails when
+  a store format has no fixture; `old_stores_read_the_same_after_the_update` checks, for each, that today's steps up
+  to that format build the schema the release built, that `Store::open` updates it, that no table but the sync queue
+  loses a row, that every prompt's words stay, that AIQ home counts the prompts, turn ends and imported history the
+  old store holds, and that a second start changes nothing. Red first: five plants, each red: an edited shipped step
+  (format 8's default), a sync trigger dropped from format 12, a new step deleting a prompt's words, a new step
+  dropping an imported session, a fixture removed.
+- **Rule:** an update is tested on a store a released AIQ wrote; a release that adds a store format adds its fixture.
 ### DC-186 — A reader of a tool's log proven on lines written for it: the recorded files blank what the rule reads, and no test runs the readers on a recording
 - **Signature:** 2026-12-04, test-gap review (finding 4, R3-1). Who wrote a turn, a person or a tool, is read
   from the tools' own logs by four readers: the live core (`copilot_log.rs`, `projects.rs`), the history import
