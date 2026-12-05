@@ -45,6 +45,13 @@ Imran ruled out running a relay server. So slice 1 moves files over the Remote D
   marks a file sent only after it is written whole (temp file, then rename).
   A queued row leaves the queue once it is in a written file. While sync has never been on, no queue is kept;
   turning sync on the first time queues every row recorded here, so nothing is missed.
+- **A number is used once (DC-176, 2026-12-04).** What is written under a number never changes, because another
+  computer may already have applied it. The queue is read and the file is marked in two transactions, so the core
+  goes on recording while a file is written. A whole file the store has not marked (the core stopped between the
+  file and its mark) stays as it is: the next pass skips past its number and sends everything not marked, that
+  file's rows too, under the number after it. A row that arrives twice changes nothing. An unmarked file that is
+  not whole was applied nowhere: it is removed, and the next file takes its number. One that cannot be read at
+  that moment stops the cut for that pass (`AIQ-SYNC-WRITE`).
 - **The meeting point is the laptop's AIQ home.** The computer inside the Remote Desktop session (the Devbox) copies
   its files into the laptop's `sync/<devbox id>/` and applies the laptop's files from `sync/<laptop id>/`. The
   laptop only reads its own folder. It needs no network, port or relay.
@@ -126,8 +133,9 @@ Imran ruled out running a relay server. So slice 1 moves files over the Remote D
 A pass writes `sync-status.json` (Home reads it) and `computer.json` only when what they say changed, not to move a
 time stamp (DC-091). While sync is on or offered, it logs one `sync.pass` line: setting, computers in reach, peers,
 rows waiting to be sent, `sync.files_left` (other computers' files still to apply), error codes (`AIQ-SYNC-WRITE`, `AIQ-SYNC-APPLY`, `AIQ-SYNC-READ`), `sync.in_place` (the
-names of files written in place because Windows refused the rename, as `name:count`), and the pass time. No file
-content is logged.
+names of files written in place because Windows refused the rename, as `name:count`), and the pass time. A pass
+that finds a whole change file its store had not marked logs one `sync.unmarked` line with the file's number and
+its count of rows (DC-176). No file content is logged.
 
 ## Not in slice 1
 

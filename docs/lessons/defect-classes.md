@@ -115,6 +115,9 @@ summary: >-
   Tip lines rendered by Claude Code or Copilot are not in scope: those hosts render UTF-8.
 - **Control:** `crates/aiq/tests/ascii_output.rs` fails on any non-ASCII character in that code. It was
   seen failing red on the old help text.
+- **Recurrence note (2026-12-04):** `aiq typed-check` printed U+2026 after each opening. The control read each file
+  only up to its first test module, and this line sits below it (DC-177). Fixed: three plain dots, and the scan
+  reads the whole file.
 
 ### DC-009 — A comparison between two answer vocabularies that can never match
 - **Signature:** the accuracy check compared the judge's stored job `unclassified` with the grader's
@@ -1805,6 +1808,9 @@ summary: >-
   clear evidence to the contrary". r5 `checked` fails only on a confident no; `split_check_may_change` re-reads the
   held-down ones in the 60-day window (measured with the real queue on a laptop copy: 22 tasks). Test:
   `only_judgments_held_down_by_a_split_check_are_read_again`.
+- **Recurrence note (fs6, 2026-12-04):** the latent sibling this sweep names shipped when fs6 was cut, and
+  `split_check_may_change` had the same shape waiting for r6. Both are fixed in DC-175, with a test that runs the
+  queue twice.
 
 ### DC-099 — A private name written where the public can read it
 - **Signature:** 2026-12-01, the whole-product review. The team tips repo's address is private: by option B
@@ -2400,6 +2406,15 @@ summary: >-
   checks that the analysis's job wins once it exists.
 - **Rule:** when two screens name the same thing, they read it through one function, and a test opens one record on
   both.
+- **Second instance (2026-12-04, test-gap review; read in the code, not seen in the field):** "an update is
+  waiting". AIQ home, `aiq update` and `aiq status` leave out a waiting release that is this build or an older one
+  (`update::view`, after the 2026-11-04 offer of 0.1.2 to a running 0.1.2). The status line and the icon next to
+  the clock asked `presence::waiting_update`, which had no such rule, so in that state they said the release was
+  ready while Home said nothing. The state is rare and short: install.ps1 drops such a release
+  (`AIQ-INSTALL-CLEARED-WAITING`), and so does the update script at its next check, or when it goes to install it
+  (`AIQ-UPDATE-NOT-NEWER`).
+  Both readers now ask `update::worth_offering`. Test: `a_waiting_release_is_said_only_where_aiq_home_offers_it`
+  (crates/aiq-core/src/presence.rs) puts one update state before both (red before: a 0.1.83 build said "0.1.83").
 
 ### DC-172 — A promise of "never blank" kept only on the fast path, so a slow answer still shows nothing
 - **Signature:** 2026-12-04, 0.1.82 bump PR #363, Windows release run: `e2e_copilot_tip_stays_until_opened_setting`
@@ -2507,3 +2522,123 @@ summary: >-
 - **Rule:** once a hook has handed something over, the core owns it: it is on disk before the core can be stopped
   without losing it, or the loss is counted. A restart test stops the core between the hand-over and the decision,
   not only between events.
+
+### DC-175 — An "analyze again, once" rule whose "once" nobody ran: it read "not today's version", or a time still ahead
+- **Signature:** 2026-12-04, test-gap review (finding 3). Two rules sent analyses back to the model with no reason
+  to. (1) `brief_may_change` read "the fact set is not today's". It was written at fs5, for analyses from before
+  fs5 (DC-074). fs6 came that day (#354), and the rule then named fs5 analyses too: one missing only the brief went
+  back to the model, though the note on `FACT_SET_VERSIONS_KEPT` says an fs5 analysis stays current. Probe on main
+  4d4c69b: `current_version` was false for such an fs5 row. Imran's laptop store (counts, 23:05Z): of 127 tasks
+  analyzed since 21:00Z, 42 had an fs5 analysis before, 27 of them with the brief read as "no"; 130 fs5 analyses
+  whose brief was not "yes" is the upper bound of what the rule could still send. DC-098's sweep names this very
+  line as a latent sibling, "key it to fs5 when fs6 is cut", and fs6 was cut without it. (2) `read_app_blocks`
+  (DC-168, #356, 0.1.81) names a GitHub Copilot app task whose analysis was stamped before 2026-12-05 00:00 UTC.
+  Until that time each new analysis was stamped before it too, so every 10-minute pass analyzed the same tasks
+  again: on the laptop 3 tasks, 5 analyses each in 40 minutes (30 calls), and one task's rung read 2, 2, 3, 3, 3. It
+  stopped by itself when the time passed.
+- **Why it survives:** each rule's test writes both rows by hand: the old analysis the rule should name, and a
+  "new" one with the version or stamp the test chose. No test put a rule's own output through the rule again, and
+  none ran the queue twice. Rule 1 was also right when it was written: at fs5, "not today's" and "before fs5" were
+  the same set, and nothing made the next fact set say what each kept one does. DC-098 fixed the kinds rule in
+  front of it and left this one as a line of prose (DC-170).
+- **Sweep:** every rule that sends a stored analysis back (judge.rs; now one function, `analyzed_again`), by what
+  ends it. `brief_may_change`: fixed, names fs5 (`rung::version_before`, which now reads every kind of version).
+  `split_check_may_change` read "not today's rubric": the same shape, not yet widened because r5 is today's; fixed,
+  names r5. Already naming their version: `check_assumed_may_change` (j10) and `kind_outdated`
+  (`KINDS_LIST_VERSION`, and each reworded kind's version; DC-098). `rubric_changes` names r1, and placement text
+  that r3 and later never write. `fact_set_may_change` reads every kept fact set on purpose (a log fact stored as
+  "no", or checks by nobody or by the person): where the task's log reads the same today it ends in a new stamp
+  with no call (`restamp`), else in one call, and the new analysis carries today's fact set. `grew` ends when the
+  analysis has read every prompt. `read_app_blocks` ends at its time, now past: left as it is. The readers of
+  these rules: the background queue and `--task` (the task page's "Try now") each spelled the four parts out, and
+  `--task` lacked `read_app_blocks`, so "Try now" did nothing for a task the next pass then analyzed again. Both
+  now call `analyzed_again`.
+- **Not covered:** the analyses the two rules already redid stay as they are; each is a real analysis (Imran's
+  card, 2026-12-04: old analyses are not redone). A rule keyed on a time is still allowed, and the second-pass test
+  sees one only while its time is ahead on the day the test runs. Home's "waiting" counts tasks with no analysis
+  at all (`aiq_home::analysis_state`), so work these rules send back never shows there; only "analyzed today"
+  moves.
+- **Control (tests):** crates/aiq/src/judge.rs: `a_second_pass_asks_nothing` (one stored analysis per rule; a first
+  pass through the real run, so each new analysis carries the stamps a real one gets; then a second pass, and the
+  queue up to 400 days later, ask nothing. Red before on the fs5 row, and red with a rule changed to name its own
+  output); `each_kept_fact_set_says_whether_an_analysis_missing_only_the_brief_goes_back` and the table in
+  `only_judgments_held_down_by_a_split_check_are_read_again` (one row per kept version, compared with the kept
+  list, so a version cannot be kept without saying what its rows do);
+  `try_now_asks_about_a_task_exactly_when_the_background_pass_would` (red before on the app task). crates/aiq-domain:
+  `brief_may_change_only_where_the_brief_is_the_last_need`, `a_version_is_older_only_than_a_later_one_of_its_own_kind`.
+- **Rule:** a rule that sends work back "once" is tested by running the real path twice: the second run does
+  nothing. It names the version or fact it began at, never "not today's". A version joins a kept list only with a
+  table row that says what its rows do.
+
+### DC-176 — A change file cut again under its number, after another computer had applied the first one
+- **Signature:** 2026-12-04, test-gap review (finding 7). `Store::sync_export` read the queue, handed the file over
+  to be written, and marked it sent, in one transaction that began as a read. SQLite refuses to turn such a read
+  into a write once another connection has committed, and the core records events on its own connection all the
+  time. The mark then failed (`AIQ-STORE-WRITE`) with the file whole on disk. The same pass copies whole files to
+  the other computer, which applies file n. The next pass cut file n again from the queue, now with the rows
+  recorded since. The other computer had applied n and answered "already", so the added rows never arrived there,
+  and both sides said "In sync". A core stopped between the file and its mark leaves the same state (an update
+  ends the core with `Stop-Process -Force`). Probe test on main 4d4c69b with two connections: the first computer
+  held 2 prompts, the second 1, and a third cut had nothing left to send. Imran's laptop (counts, 2026-12-04): all
+  16,616 lines in the three other computers' change files, 15 tables, compared with the store: none missing but
+  168 of 5,072 rows of imported history from one Devbox, likely replaced by a later re-read of those sessions
+  (Inferred). The path is proven; no loss was seen in the field.
+- **Why it survives:** every sync test used one connection per store and let each cut finish, so no read met a
+  commit and no file was left unmarked. The tests check what each step returns; none compares what two computers
+  hold after a step was cut short. `mirror` rests on "a whole change file never changes" (same size, same file),
+  and no test held the exporter to that.
+- **Sweep:** steps that write outside the store and then record it there. `sync_export`: fixed. The read ends
+  before the file is written, and the mark is a transaction of its own that takes the write lock at once, so a
+  commit in between no longer fails it. A whole file the store has not marked is never written again: each pass
+  looks for one first (`sync::settle_unmarked`), the store skips past its number (`sync_skip_to`), and the next
+  file carries everything not marked, that file's rows too (rows arrive with `INSERT OR IGNORE` and deletes
+  repeat, so a second copy changes nothing). An unmarked file that is not whole was applied nowhere, because every
+  reader checks the row count in its header: it is removed, and the next file takes its number. One that cannot be
+  read or listed now stops the cut for that pass (`AIQ-SYNC-WRITE`); nothing is removed or skipped on a guess.
+  `sync_apply` marks a file in the transaction of its rows, so a failure there is undone whole and tried again (it
+  reads the standing deletes before its first write, so a commit in between can fail it the same way, with no
+  loss). `scrub` rewrites a change file at the same length and can run again. The spool and the held-prompt files
+  go the other way round: the store has the row before the file is removed, and a file read twice is dropped as a
+  copy or decided again (DC-122, DC-123, DC-174).
+- **Not covered:** a leftover of the old code: a file applied elsewhere while whole, then left cut short by a
+  second write in place that stopped, is removed and its number used again (three things at once; not seen). A
+  store put back from an older copy keeps its folder's numbers, but rows only the lost store held are gone on this
+  computer; the others hold them and never send rows back. After a skipped number the next file sends that file's
+  rows a second time. A pass's own error codes reach the log and `sync-status.json` only: nothing in AIQ home
+  reads them, so a computer that cannot cut or copy says nothing on screen. No test yet compares what several
+  computers hold after random passes, stops and failures (the review's convergence test, still open).
+- **Control (tests):** crates/aiq-store/tests/sync.rs:
+  `a_commit_while_the_file_is_written_neither_fails_the_cut_nor_loses_rows` (red before: `AIQ-STORE-WRITE`),
+  `an_unmarked_files_number_is_never_cut_again_and_its_rows_go_in_the_next_file`. crates/aiq-core/tests/sync.rs:
+  `a_change_file_the_store_never_marked_keeps_its_number_and_no_prompt_is_lost` (two computers; red before: file 2
+  was cut again with 6 rows). crates/aiq-core/src/sync.rs:
+  `an_unmarked_file_that_cannot_be_read_is_left_and_stops_the_cut` (red when a failed read counts as "cut short").
+  The pass logs `sync.unmarked`, with the number and the count of rows, each time it finds such a file.
+- **Rule:** what is written under a number another computer may have seen never changes: the number is used once.
+  Where a step writes outside the store and then records it, the code says what happens when it stops between the
+  two, and a test stops it there.
+
+### DC-177 — A check that reads source and stops early without saying so: its green covers less than its rule
+- **Signature:** 2026-12-04, test-gap review (finding 9: a register promise kept by a narrower check than its
+  words). DC-008's control promises "every non-test, non-comment line" of the 18 files that build CLI text, and
+  stopped reading each file at its first `#[cfg(test)]`. Two files have code after that point: cli.rs (three test
+  modules; 397 lines of code after the first) and label.rs (139). One of those lines printed U+2026:
+  `aiq typed-check` (#350, 2026-12-04) ends each opening with it, 407 lines below cli.rs's first test module. In
+  Windows PowerShell 5.1 it shows as wrong characters, as DC-008 measured for the en dash (read in the code; not
+  seen on a console).
+- **Why it survives:** "stop at the marker" equals "skip the tests" only while a file's one test module is its
+  last item. Nothing in the check says how much it read, so a file that gained code below a test module kept the
+  check green, and the check had no test of its own.
+- **Sweep:** every test that reads source, script or manifest text. `ascii_output.rs` was the only one keyed on a
+  test marker (searched for `cfg(test)` and `mod tests` in tests, scripts and workflows). `architecture.rs` (the
+  domain crate depends only on contracts) read the `[dependencies]` table alone, so a dependency under a build or
+  target table would have passed: no such table exists, and the test now names every dependency table (seen red
+  with one planted). `scripts_start_no_aiq_exe.rs`, `workflows_pinned.rs` and `read_only_scripts.rs` read every
+  line of every file they list; the workflow check passes over local actions (`./`), and the repo has none.
+- **Control (tests):** `the_scan_goes_on_after_each_test_only_item` (crates/aiq/tests/ascii_output.rs) plants
+  non-ASCII after a test module, after a test-only constant and after a test-only function, and inside each, and
+  expects exactly the lines outside. `cli_output_source_is_ascii` was red on cli.rs:1363 before the fix, and
+  `the_typed_check_shows_in_status_and_lists_its_groups` pins the three dots. `domain_dependencies_only_contracts`
+  (crates/aiq-domain/tests/architecture.rs) lists the manifest's dependency tables.
+- **Rule:** a check that skips part of what it reads has a test of the skip itself: planted cases on both sides
+  of every kind of thing it skips.
