@@ -934,6 +934,62 @@ fn sub_agent_briefs_and_tool_written_prompts_are_not_tasks() {
     );
 }
 
+// Rule NOLOG, Devbox 2026-12-05: /fleet sub-agent briefs that name no parent session were stored (and synced) as the
+// person's; Copilot wrote no log for any of them, so every turn end read `no_log`. Once another Copilot session's turn
+// was recorded nearby, such a session is not a task, and so has no Right now card, no Kind row and no tip. A session
+// whose log merely failed to read, and every session on a computer where AIQ never recorded a Copilot turn, still count.
+#[test]
+fn copilot_sessions_with_no_log_of_their_own_are_not_tasks() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    let mut s = Seed::new(&p);
+    let t0 = NOW - 10 * 3_600_000;
+    let min = 60_000;
+    let no_log = |s: &mut Seed, session: &str, at: i64| {
+        let stop = s.stop("copilot-cli", session, at);
+        let row = aiq_store::TurnActionRow {
+            stop_event_id: stop,
+            surface: "copilot-cli".into(),
+            surface_session_id: session.into(),
+            ts_utc_ms: at,
+            outcome: "not_recorded".into(),
+            why: Some("no_log".into()),
+            tool_calls: None,
+            commands: None,
+            files: None,
+            subagents: None,
+            tools: None,
+            bytes_read: 0,
+            read_ms: 0,
+            utc_ms: at,
+        };
+        s.store.insert_turn_action(&row).unwrap();
+    };
+    let parent = "a1b2c3d4-4040-446f-ab83-9bed2f4ecfb0";
+    s.prompt("copilot-cli", parent, t0, Some("c:\\repos\\work"), "You are now in fleet mode. Finish the plan.");
+    let stop = s.stop("copilot-cli", parent, t0 + 30 * min);
+    s.turn_action(&stop, "copilot-cli", parent, t0 + 30 * min, Some(&[("bash", 2)]));
+    let child = "9b2d1e40-1111-4222-8333-944455556666";
+    s.prompt("copilot-cli", child, t0 + min, Some("c:\\repos\\work"), "Resume TASK-020 in the fleet request.");
+    no_log(&mut s, child, t0 + 5 * min);
+    s.prompt("copilot-cli", child, t0 + 6 * min, Some("c:\\repos\\work"), "Parent now confirms the delta set.");
+    no_log(&mut s, child, t0 + 9 * min);
+    let unread = "5d6e7f80-1111-4222-8333-944455556666";
+    s.prompt("copilot-cli", unread, t0 + 2 * min, Some("c:\\repos\\work"), "fix the flaky login test");
+    let stop = s.stop("copilot-cli", unread, t0 + 4 * min);
+    s.turn_action(&stop, "copilot-cli", unread, t0 + 4 * min, None);
+    // Weeks earlier, before AIQ recorded any Copilot turn here: the rule has nothing to go on.
+    let early = "6e7f8091-1111-4222-8333-944455556666";
+    let long_ago = t0 - 20 * DAY;
+    s.prompt("copilot-cli", early, long_ago, Some("c:\\repos\\work"), "add a parser");
+    no_log(&mut s, early, long_ago + 5 * min);
+    drop(s);
+    let snap = snap(&p);
+    let mut got: Vec<&str> = snap.tasks.iter().map(|t| t.session.as_str()).collect();
+    got.sort();
+    assert_eq!(got, vec![unread, early, parent], "the logless sub-agent is not a task; the others are");
+}
+
 // DC-164, laptop store 2026-12-04: imported history never went through the not-typed rules, so 546 imported prompts
 // the tool wrote ("[Scheduled prompt #N]", `<task-notification>`) counted as the person's tasks. They now go through
 // the same rules as live prompts; a typed imported prompt still counts.

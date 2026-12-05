@@ -1629,6 +1629,54 @@ impl Store {
         rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err(codes::STORE_OPEN))
     }
 
+    /// Copilot CLI sessions that never had a log of their own (rule NOLOG, `aiq_domain::automated::NO_LOG_WINDOW_MS`), as
+    /// (surface, id in lower case): every turn end AIQ read came back `no_log`, while the same computer recorded another
+    /// Copilot session's turn within the window. Copilot writes no session log for a sub-agent (measured 2026-11-12, 95
+    /// of 95); a person's session always had one (laptop 2026-12-05: 14 of 14, written 13 s or more before its first
+    /// prompt). The second half keeps the rule off on a computer where AIQ finds no Copilot log at all (a moved Copilot
+    /// home), so a person's sessions are never left out for it.
+    pub fn logless_sessions(&self) -> Result<HashSet<(String, String)>> {
+        if !self.has_table("turn_action")? {
+            return Ok(HashSet::new());
+        }
+        let (computer, theirs) =
+            if self.has_column("turn_action", "computer")? { ("computer", "r.computer") } else { ("NULL", "NULL") };
+        let w = aiq_domain::automated::NO_LOG_WINDOW_MS;
+        let sql = format!(
+            "WITH s AS (SELECT surface_session_id AS id, {computer} AS who, min(ts_utc_ms) AS a, max(ts_utc_ms) AS b
+                        FROM turn_action WHERE surface = 'copilot-cli'
+                        GROUP BY surface_session_id, {computer}
+                        HAVING count(*) = sum(outcome = 'not_recorded' AND why = 'no_log'))
+             SELECT DISTINCT lower(s.id) FROM s WHERE EXISTS (
+               SELECT 1 FROM turn_action r WHERE r.surface = 'copilot-cli' AND r.outcome = 'recorded'
+                 AND {theirs} IS s.who AND r.ts_utc_ms BETWEEN s.a - ?1 AND s.b + ?1)"
+        );
+        let mut st = self.conn.prepare(&sql).map_err(err(codes::STORE_OPEN))?;
+        let rows = st
+            .query_map([w], |r| Ok(("copilot-cli".to_owned(), r.get::<_, String>(0)?)))
+            .map_err(err(codes::STORE_OPEN))?;
+        rows.collect::<rusqlite::Result<HashSet<_>>>().map_err(err(codes::STORE_OPEN))
+    }
+
+    /// This computer recorded a Copilot CLI turn's actions at or after `since_ms` (rule NOLOG's live half: AIQ finds
+    /// Copilot's logs here).
+    pub fn copilot_turn_recorded_since(&self, since_ms: i64) -> Result<bool> {
+        if !self.has_table("turn_action")? {
+            return Ok(false);
+        }
+        let here = if self.has_column("turn_action", "computer")? { " AND computer IS NULL" } else { "" };
+        self.conn
+            .query_row(
+                &format!(
+                    "SELECT EXISTS (SELECT 1 FROM turn_action WHERE surface = 'copilot-cli' AND outcome = 'recorded'
+                     AND ts_utc_ms >= ?1{here})"
+                ),
+                [since_ms],
+                |r| r.get(0),
+            )
+            .map_err(err(codes::STORE_OPEN))
+    }
+
     /// The store already holds events for this session.
     pub fn session_known(&self, surface: &str, session: &str) -> Result<bool> {
         self.conn

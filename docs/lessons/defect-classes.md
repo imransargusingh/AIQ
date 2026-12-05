@@ -91,6 +91,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-49 | DC-186 | The history import decides who wrote a turn by rules of its own (`import::claude_prompt`, `import::copilot_prompt`). It reads no `turnOrigin` and no `isCompactSummary`, so a turn the desktop app or a schedule started and a compaction summary count as typed. It skips a prompt sent with a picture, every `queued` message and every delivery word other than `idle` and `steering`. It counts a scheduled Copilot prompt in the session's typed turns. | A person imports history: turns nobody typed count as theirs, and prompts they sent with a picture or while the agent worked are missing from it. |
 | P-50 | DC-186 | The prompt check (`check::missed`) reads a tool's history through the import's reader and calls a session missed when the core has nothing of it. The core keeps nothing of a session in which it decided that every turn was a tool's. | Every turn of a session is a tool's by the live rules and typed by the import's rules (a desktop-app session with no project): the check reports prompts that never arrived, and none was lost. |
 | P-51 | DC-186 | The real recordings are ten cuts of one computer's Copilot logs (2026-12-05, cleaned there by `evals/capture/tools/survey.py`): eight from after AIQ stored its first prompt, which go through every reader, and two from before it (`before_aiq`), which only the history import reads. No Claude Code log is recorded or counted. No real log holds rule FAST's shape (0 of 273 turns a person's message opens), a core restart or records out of order, and a message sent into a running turn is in one cut from after AIQ (`evals/capture/recordings/copilot/real-7`). Where a log does not record its hooks, the replay takes the hook's time from a measured window (`hook_windows_ms` in `evals/capture/fields.json`); no real cut needs it today. Sessions of sub-agents, rule AGENT and the text the analysis is sent are outside the replay. | A tool writes a turn another way than the recordings say: the replay passes on a shape no tool writes, and the real shape is proven by nothing. |
+| P-52 | DC-190 | A Copilot sub-agent session already open when AIQ is updated was stored as the person's before rule NOLOG; Home leaves it out once its first turn end reads `no_log`, but until then it can show on the Right now card. | AIQ updates while a `/fleet` run is going: its sub-agents may show as open tasks for one turn. |
 
 ---
 
@@ -3369,3 +3370,33 @@ an area, read its rows here: they are what earlier work knew and left.
   the first four was run red on the old code.
 - **Rule:** a limit that guards against a missing event is checked only while that event is missing. Once the event
   is stored, the rule for after the event decides.
+
+### DC-190 — A rule that tells agents from people read one tell the tool stopped writing
+- **Signature:** 2026-12-05, Imran's screenshot of Home's Right now card: four open Devbox Copilot CLI tasks, two
+  with no rung chart, "No estimate yet" and "Turn 1/2/3: no details (AIQ found no log for it)", and an AIQ tip on one
+  of them. Measured in the laptop's synced store (main database file, to about 17:00 UTC): those sessions are `/fleet`
+  sub-agents. Copilot writes no session log for a sub-agent, so every turn end read `no_log`. Rule AGENT
+  (`automated::named_sessions`) caught a sub-agent only when its brief named the parent's session id; since about
+  2026-12-03 the briefs ("Resume TASK-020 …", "Parent now confirms …") name none. 144 of 191 Devbox sessions with a turn
+  end never had a log (14 of 20 in the last 9 days), none was set aside, and 4 of the 9 tips shown on that computer went
+  into them. On the laptop every Copilot session had its log (14 of 14 in 30 days, written 13 s or more before the
+  first prompt).
+- **Why it survives:** rule AGENT was measured once (2026-11-12, 104 of 104 briefs named the parent) and its tests
+  only write briefs that name one. Nothing compared the sessions AIQ counts with the sessions whose log it could
+  never find, though both facts were stored.
+- **Sweep:** every place a session is told to be an agent's. Live (`Service::agent_session`): rule NOLOG, a Copilot
+  CLI session whose log is not on disk at its first prompt is an agent's, when this computer recorded a Copilot turn
+  in the last 7 days (`automated::NO_LOG_WINDOW_MS`); it is set aside with reason `agent`, so no prompt is stored and
+  no tip is shown. Stored and synced rows (`aiq_home::typed_mask`, through `Store::logless_sessions`): a session whose
+  every turn end read `no_log`, on a computer that recorded another Copilot session's turn within the window, is not a
+  task, so the Tasks list, the Right now card and coaching all leave it out. VS Code is left alone, as its agent mode
+  writes the log only for some sessions. The imported history reads sessions from their own logs, so the rule never
+  holds there.
+- **Not covered:** `open(P-52)` a sub-agent session that was already stored before the update is caught only by the
+  stored rule, so it can show on the Right now card until its first turn end reads `no_log`.
+- **Control (tests):** crates/aiq-core/tests/service.rs: `a_copilot_session_with_no_log_of_its_own_is_a_sub_agents`
+  and `copilot_prompts_with_no_log_are_counted_at_once` (the rule stays off where AIQ never recorded a Copilot turn);
+  crates/aiq-home/tests/snapshot.rs: `copilot_sessions_with_no_log_of_their_own_are_not_tasks`. The first and the third
+  were run red on the old code.
+- **Rule:** to tell an agent's session from a person's, read a fact the tool must produce (its own log), not a
+  wording it happens to use, and turn the rule off where that fact can't be read at all.

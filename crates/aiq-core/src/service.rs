@@ -1936,6 +1936,19 @@ impl<C: Clock> Service<C> {
                 return Ok(AgentSession::Found);
             }
         }
+        // Rule NOLOG (`Store::logless_sessions`): a Copilot CLI session with no log of its own at its first prompt is a
+        // sub-agent's, when this computer recorded another Copilot session's turn within the window. A /fleet brief
+        // names no parent session since about 2026-12-03, so rule AGENT alone missed them (Devbox, 12-05).
+        if ev.surface == COPILOT_CLI
+            && let Some(home) = self.copilot_home.as_deref()
+            && let Some(log) = crate::copilot_log::session_log(home, &ev.surface_session_id)
+            && !log.is_file()
+        {
+            let now = parse_rfc3339_ms(&ev.ts).unwrap_or_else(|| self.clock.now().utc_ms);
+            if self.store.copilot_turn_recorded_since(now - aiq_domain::automated::NO_LOG_WINDOW_MS)? {
+                return Ok(AgentSession::Found);
+            }
+        }
         Ok(AgentSession::No)
     }
 
