@@ -700,7 +700,7 @@ export interface HeldTip {
 }
 
 export interface TaskAnalysis {
-  state: "analyzed" | "off" | "paused" | "no_tool" | "blocked" | "open" | "gave_up" | "retrying" | "today_done" | "queued";
+  state: "analyzed" | "elsewhere" | "off" | "paused" | "no_tool" | "blocked" | "open" | "gave_up" | "retrying" | "today_done" | "queued";
   /** open: when the task counts as finished. */
   closes_ms: number | null;
   /** retrying: when AIQ tries again. */

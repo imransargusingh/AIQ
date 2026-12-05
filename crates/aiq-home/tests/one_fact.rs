@@ -94,12 +94,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
          reason under kind row.",
     ),
     (
-        "waiting for analysis",
-        "every computer",
-        "Another computer's finished task says \"queued\" on its page and counts as ahead of this computer's tasks. \
-         Home's card counts this computer's tasks only, and this computer never analyzes the other one's.",
-    ),
-    (
         "prompts",
         "after-a-core-start",
         "The core tells a turn-end hook's prompt by the turn end it remembers; after a start it remembers none and \
@@ -641,8 +635,13 @@ fn a_task_waits_for_analysis_on_its_page_when_homes_card_counts_it() {
         .filter(|(_, a)| a.state == "queued")
         .map(|(t, a)| (t.task_id.as_str(), t.computer.is_none(), a.ahead))
         .collect();
-    // Newest first. The 1 is the other computer's task, counted as ahead of this computer's (see KNOWN).
-    assert_eq!(waiting, [(other_computers_task.as_str(), false, 0), (after_fixes.0.as_str(), true, 1)]);
+    // Only this computer's task waits here, with nothing ahead of it. The other computer's task is analyzed there.
+    assert_eq!(waiting, [(after_fixes.0.as_str(), true, 0)]);
+    assert_eq!(
+        w.page(&other_computers_task).analysis.state,
+        "elsewhere",
+        "its page says where its analysis comes from"
+    );
     let on_card = home.home.analysis.waiting as usize;
     let here = waiting.iter().filter(|(_, here, _)| *here).count();
     let mut fact = Fact::new("waiting for analysis");

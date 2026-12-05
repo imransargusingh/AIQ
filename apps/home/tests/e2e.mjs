@@ -1544,6 +1544,8 @@ const ANALYSIS_STATES = [
   ["retrying", { next_try_ms: 1793527200000, tries: 1, last_try_ms: 1793520000000, reply: "It couldn't reach the network." }, /tries again .*Try 1 of 3.*What happened: It couldn't reach the network\./],
   ["gave_up", { tries: 3, last_try_ms: 1793520000000, reply: "It didn't answer in time." }, /stopped trying.*3 tries.*What happened on the last try: It didn't answer in time\./],
   ["today_done", {}, /Waiting for tomorrow\./],
+  // DC-171 (one_fact "waiting for analysis"): another computer's task is analyzed there, never "queued" here.
+  ["elsewhere", {}, /Your other computer analyzes this task\. It ran there/],
   ["blocked", { blocked: { tool: "copilot-cli", why: "missing", since_ms: 0 } }, /AIQ can't run Copilot CLI on this computer\./],
 ];
 for (const theme of ["light", "dark", "contrast"]) {

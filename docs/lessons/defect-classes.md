@@ -2614,6 +2614,13 @@ an area, read its rows here: they are what earlier work knew and left.
   Paused (two lines) fixed by DC-185: the core reads the pause file too.
   Not covered: the analysis queue (inside the `aiq` program), what the UI combines itself, the text the `aiq`
   commands print, the VS Code and Claude Code readers, and a day's edge in a time zone other than UTC. `open(P-31)`
+- **Third instance (2026-12-05, one_fact "waiting for analysis"):** another computer's finished task with no
+  analysis said "queued" on its page and counted as ahead of this computer's tasks, while Home's analysis card counts
+  this computer's tasks only (`own_tasks`) and this computer never analyzes the other one's. `task_analysis`
+  (crates/aiq-home/src/detail.rs) now gives such a task the state "elsewhere" ("Devbox analyzes this task. It ran
+  there, so its analysis comes from there and arrives here by itself."), and counts only this computer's tasks as
+  ahead. Tests: `a_task_waits_for_analysis_on_its_page_when_homes_card_counts_it` (its `KNOWN` line is gone) and the
+  task page's analysis-state check in tests/e2e.mjs.
 
 ### DC-172 — A promise of "never blank" kept only on the fast path, so a slow answer still shows nothing
 - **Signature:** 2026-12-04, 0.1.82 bump PR #363, Windows release run: `e2e_copilot_tip_stays_until_opened_setting`
