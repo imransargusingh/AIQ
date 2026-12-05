@@ -225,8 +225,15 @@ impl Store {
         let mut lines = Vec::new();
         let mut new_row = upto_row;
         {
+            // A queue entry names a row by its number, and a deleted row frees its number for the next row of that
+            // table: then a later entry names the same number, and only that one is the row's place in order. The
+            // older entry would send the new row early, ahead of the row it points to (DC-181).
             let mut out = tx
-                .prepare("SELECT n, tbl, row_id FROM sync_outbox WHERE n > ?1 ORDER BY n LIMIT ?2")
+                .prepare(
+                    "SELECT n, tbl, row_id FROM sync_outbox
+                     WHERE n IN (SELECT max(n) FROM sync_outbox WHERE n > ?1 GROUP BY tbl, row_id)
+                     ORDER BY n LIMIT ?2",
+                )
                 .map_err(err(codes::STORE_OPEN))?;
             let queued: Vec<(i64, String, i64)> = out
                 .query_map(params![upto_row, max_lines as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
@@ -345,6 +352,10 @@ impl Store {
             return Ok(Applied::Held { schema: seg.schema });
         }
         let tx = self.conn.transaction().map_err(err(codes::SYNC_APPLY))?;
+        // Foreign keys are checked when the file is all in, not line by line: a file an older AIQ cut with a row ahead
+        // of the row it points to applies whole rather than holding every later file from that computer (DC-181).
+        // It ends with the transaction.
+        tx.execute_batch("PRAGMA defer_foreign_keys = ON;").map_err(err(codes::SYNC_APPLY))?;
         // Deletes the person made anywhere stay standing: a forgotten prompt's copy arriving after its delete (from a
         // computer that had not heard of it yet, DC-130) is cleared before it is stored.
         let mut forgotten =
