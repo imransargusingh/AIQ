@@ -2670,17 +2670,32 @@ an area, read its rows here: they are what earlier work knew and left.
   status line printed nothing. Reproduced with a writer that answers after 200 ms (red test). Why the Windows writer
   passed 50 ms on that refresh is Inferred, not measured (likeliest: a store write or a first build on a loaded runner).
   `accepted(the fix holds for any late writer, whatever made this one late)`
+  Second instance, 2026-12-05, the Windows release run of PR #379 (test-only, it touches none of this): the same test
+  failed with the tip's line on the left and "AIQ: connected" on the right. The fix above changed what a late refresh
+  shows, from a blank to the session's last line. The test helper `tip_line` still looked again only on a blank, so
+  the one late refresh of a session that had shown no line yet was taken as the answer. Reproduced: with a core's
+  first refresh answered as late, three tests fail, this one with the same two lines. The test also never said that
+  its first read was the tip, only that a later read equalled it: with a status line that never shows the tip it passed.
 - **Why it survives:** #361 changed what the writer renders when nothing else shows, but the fallback for a late writer
   sat one layer out, in `dispatch`, and still meant "blank". Before #361 the tests expected `""` there, so a late reply
-  and a correct one looked the same.
+  and a correct one looked the same. Second instance: the fix's sweep read the renderers that wait on the writer and
+  none of the tests that read them. A wait written for the old sign of "late" stayed, and nothing fails when a wait
+  can no longer fire.
 - **Sweep:** every renderer that waits on the writer for `RENDER_WAIT`: the status line (fixed: last line, else
   "connected"); VS Code's `take_card_any` poll (a late reply means "no tip this poll", the next poll gets it; it promises
   no line); `take_card` at Stop (the card stays ready for the next Stop, by design). `aiq-statusline.exe`'s own 80 ms
   budget still prints nothing (that exe must not change, design U5n); written down in docs/design/presence.md.
+  Second instance: every test that reads the Copilot status line where a tip is expected goes through the one helper
+  (four tests). The other loop on an empty answer reads a turn-end hook's output, where a late answer is still empty.
 - **Control (tests):** crates/aiq-core/tests/tip_line_late.rs: a writer later than the wait, or a full queue, still gets
   "connected" or the session's last line, counted as `AIQ-TIP-LINE-LATE`; other surfaces unchanged. The e2e tests now
   fail on any blank read while the line settles after a tip goes, and print the status line's own timings.
+  Second instance: `tip_line` in crates/aiq/tests/e2e_copilot.rs looks again on a blank and on "connected", for up to
+  3 s, and `e2e_copilot_tip_stays_until_opened_setting` asserts that its first read is the tip. Proven by two plants:
+  a core's first refresh answered as late (3 tests red before, all 23 pass now), and a status line that never shows
+  the tip (3 of the 4 tip tests red before, all 4 now).
 - **Rule:** a "never X" promise is tested on the slow and failure paths too, not only on the path that renders it.
+  When a fix changes the sign of a state, every reader of the old sign changes with it, the tests' waits included.
 
 ### DC-173 — A tip's record written before the step happened, or decided from what was true at another moment
 - **Signature:** 2026-12-04, test-gap review (finding 2, "nothing follows a tip from its start to its end"). Four ways

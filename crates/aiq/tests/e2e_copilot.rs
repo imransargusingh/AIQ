@@ -157,7 +157,9 @@ impl Env {
     }
     /// The status line where a tip is expected. Copilot refreshes it about once a second, and one refresh may
     /// miss the 80 ms budget on a loaded runner (Windows CI, 2026-11-03), so look as Copilot does: a few
-    /// refreshes over up to 3 s.
+    /// refreshes over up to 3 s. A refresh the core renders late is not blank (DC-172): it repeats the line the
+    /// session last showed, "connected" before it showed any. So a blank and "connected" both mean "look again";
+    /// a tip that never comes still returns "connected" after the 3 s and fails the caller's own assert.
     fn tip_line(&self, session: &str, colour: bool) -> String {
         let read = || {
             let mut c = self.cmd(&["statusline", "copilot"]);
@@ -169,7 +171,7 @@ impl Env {
         };
         let deadline = Instant::now() + Duration::from_secs(3);
         let mut line = read();
-        while line.is_empty() && Instant::now() < deadline {
+        while (line.is_empty() || line.contains("AIQ: connected")) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(200));
             line = read();
         }
@@ -315,9 +317,10 @@ fn e2e_copilot_tip_stays_until_opened_setting() {
     e.wait_for(&format!("{stops} stop"));
     e.wait_for("Tips today: 1 of"); // the hook's "printed" note is its own send, after the turn end (DC-022)
     let line = e.tip_line("c1", false);
+    assert!(line.starts_with("AIQ tip: this request went round"), "the tip is on the status line: {line:?}");
     e.prompt("c1", "next: write the changelog entry");
     e.wait_for("5 prompt");
-    assert_eq!(e.tip_line("c1", false), line);
+    assert_eq!(e.tip_line("c1", false), line, "it stays past the next prompt");
     // The line ends in `!aiq show` (Copilot CLI runs a `!` line in the shell), which opens this tip (the latest one).
     assert!(line.trim().ends_with("· more: !aiq show"), "{line}");
     assert!(String::from_utf8(e.run(&["show"], b"").stdout).unwrap().contains(TEXTS[0]));
