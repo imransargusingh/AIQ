@@ -292,6 +292,153 @@ fn rebuild_after_signal_does_not_fire_again() {
     assert_eq!(h.svc().status().signals, 1);
 }
 
+/// A message typed while the agent works is read from Copilot's log and gets a hash for an id
+/// (`copilot_log::event_id`), which says nothing of its time. The core at start replayed its rows by id, so such a
+/// message came before or after every other prompt and the session's task came back under another id: a tip held
+/// for the task was then not found (DC-073, second instance).
+#[test]
+fn a_core_restart_replays_prompts_by_their_time_not_by_their_id() {
+    let prompt = |h: &mut H, id: Option<&str>| {
+        h.clock.advance(MIN);
+        let id = id.map_or_else(|| h.id(), str::to_owned);
+        let text = "cover the next case in the parser tests";
+        let body = EventBody::Prompt(PromptPayload {
+            text: Some(text.into()),
+            chars: text.len() as u64,
+            prompt_id: None,
+            truncated: false,
+        });
+        let e = ev_on("copilot-cli", &id, "s", h.clock.now().utc_ms, body);
+        h.svc().ingest(&e, None);
+        id
+    };
+    // The hash id sorts after the ids that carry their time, and its prompt came first.
+    let mut h = H::new();
+    let first = prompt(&mut h, Some("f0000001-0000-4000-8000-000000000000"));
+    prompt(&mut h, None);
+    h.restart();
+    assert_eq!(h.svc().engine().task_id("copilot-cli", "s"), Some(first.as_str()));
+    // The hash id sorts before them, and its prompt came second.
+    let mut h = H::new();
+    let first = prompt(&mut h, None);
+    prompt(&mut h, Some("00000001-0000-4000-8000-000000000000"));
+    h.restart();
+    assert_eq!(h.svc().engine().task_id("copilot-cli", "s"), Some(first.as_str()));
+}
+
+/// The sessions of `the_live_task_is_the_read_views_task_through_idle_ticks_and_core_restarts`: two Copilot CLI
+/// sessions, each its own stream of tasks, and two VS Code sessions, which are one stream.
+const STREAMS: [(&str, &str); 4] = [("copilot-cli", "c0"), ("copilot-cli", "c1"), ("vscode", "v0"), ("vscode", "v1")];
+
+/// Each session's task as the read views split it: `split_tasks` over every stored prompt and turn end, in the order
+/// AIQ home gives them (by time, a prompt before a turn end at the same instant, then by id).
+fn read_views_tasks(store: &Store, pack: &aiq_contracts::pack::PackV1) -> Vec<Option<String>> {
+    use aiq_domain::reprompt::{TaskPrompt, split_tasks, task_key};
+    let span = &pack.reprompt.span_surfaces;
+    let mut rows = store.prompts_for_rebuild(0).unwrap();
+    rows.sort_by(|a, b| (a.ts_utc_ms, a.agent_stop, &a.event_id).cmp(&(b.ts_utc_ms, b.agent_stop, &b.event_id)));
+    let tasks = split_tasks(
+        rows.iter().map(|r| TaskPrompt {
+            event_id: &r.event_id,
+            surface: &r.surface,
+            session: &r.session,
+            utc_ms: r.ts_utc_ms,
+            agent_stop: r.agent_stop,
+        }),
+        span,
+        pack.idle_gap_min as i64 * MIN,
+    );
+    let last = |surface: &str, session: &str| {
+        let key = task_key(span, surface, session);
+        tasks.iter().rfind(|t| task_key(span, &t.surface, &t.session) == key).map(|t| t.task_id.clone())
+    };
+    STREAMS.iter().map(|(surface, session)| last(surface, session)).collect()
+}
+
+/// Left in place and pinned (DC-170's rule): an event that reaches the core after a later one, such as a turn end
+/// that waited in the spool. By then the live side has split in the order of arrival; the read views split by time.
+/// The next core start replays the store by time and the two agree again. Measured on one computer: 8 of 2,226
+/// stored events arrived after a later one (2026-12-04). When the live side learns to split again on a late arrival,
+/// this test fails and is rewritten.
+#[test]
+fn a_turn_end_that_arrives_after_the_follow_up_splits_the_live_task_until_the_next_start() {
+    let pack = BundledPack.load().unwrap();
+    let (surface, session) = STREAMS[0];
+    let mut h = H::new();
+    h.cp_send(session, BASE);
+    let run = h.svc().engine().task_id(surface, session).map(str::to_owned);
+    h.clock.advance(6 * 60 * MIN);
+    let (end_id, end_ms) = (h.id(), h.clock.now().utc_ms);
+    h.cp_send(session, "now also cover the logout handler");
+    let stop = EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None });
+    h.svc().ingest(&ev_on(surface, &end_id, session, end_ms, stop), None);
+    let live = h.svc().engine().task_id(surface, session).map(str::to_owned);
+    assert_eq!(read_views_tasks(h.svc().store(), &pack)[0], run, "by time: one task, the run's");
+    assert_ne!(live, run, "by arrival: the follow-up had started a task before the turn end came");
+    h.restart();
+    assert_eq!(h.svc().engine().task_id(surface, session).map(str::to_owned), run);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 64, .. ProptestConfig::default() })]
+    /// DC-073, the class control (second instance, 2026-12-05). After every step of any history of prompts, turn
+    /// ends, waits, idle ticks and core restarts, the task the live side holds for each session is the task the read
+    /// views give it. Before: the live side forgot a task 30 minutes after a turn end (at an idle tick) and at a
+    /// restart during a long turn, so a later turn end decided nothing for it and the follow-up started a second
+    /// live task. The earlier property compared the two sides and never made the live side tick or restart.
+    /// A third of the prompts carry an id that says nothing of their time, as a message typed while the agent works
+    /// does (`copilot_log::event_id` is a hash): the core at start replayed its rows by id, so such a prompt came
+    /// before or after all the others and the task could come back under its id.
+    /// A history stays under `TASK_MEMORY_MS` (40 steps of at most 4 hours); past it the sides part on purpose
+    /// (`past_a_week_the_live_side_lets_a_task_go`).
+    #[test]
+    fn the_live_task_is_the_read_views_task_through_idle_ticks_and_core_restarts(
+        steps in proptest::collection::vec((0usize..8, 0usize..7, 0usize..4), 1..40),
+    ) {
+        const WAIT_MIN: [i64; 8] = [0, 1, 10, 29, 31, 45, 120, 240];
+        let pack = BundledPack.load().unwrap();
+        let mut h = H::new();
+        for (i, (wait, action, stream)) in steps.iter().enumerate() {
+            h.clock.advance(WAIT_MIN[*wait] * MIN + 1);
+            let (surface, session) = STREAMS[*stream];
+            let now = h.clock.now().utc_ms;
+            match action {
+                0..=2 => {
+                    // Every other hash id sorts before the ids that carry their time, the rest after.
+                    let id = match action {
+                        2 => format!("{}{i:06x}-0000-4000-8000-000000000000", if i % 2 == 0 { "00" } else { "f0" }),
+                        _ => h.id(),
+                    };
+                    let text = format!("step {i}: cover the next case in the parser tests");
+                    let body = EventBody::Prompt(PromptPayload {
+                        chars: text.len() as u64,
+                        text: Some(text),
+                        prompt_id: None,
+                        truncated: false,
+                    });
+                    let e = ev_on(surface, &id, session, now, body);
+                    h.svc().ingest(&e, None);
+                }
+                3 | 4 => {
+                    let body = EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None });
+                    let e = ev_on(surface, &h.id(), session, now, body);
+                    h.svc().ingest(&e, None);
+                }
+                5 => {
+                    h.svc().prune();
+                    h.svc().expire_stale().unwrap();
+                }
+                _ => h.restart(),
+            }
+            let live: Vec<Option<String>> = STREAMS
+                .iter()
+                .map(|(surface, session)| h.svc().engine().task_id(surface, session).map(str::to_owned))
+                .collect();
+            prop_assert_eq!(&live, &read_views_tasks(h.svc().store(), &pack), "after step {} of {:?}", i, steps);
+        }
+    }
+}
+
 #[test]
 fn signal_after_stop_delivered_at_next_stop() {
     let mut h = H::new();

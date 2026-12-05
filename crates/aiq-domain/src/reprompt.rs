@@ -9,6 +9,17 @@ use crate::text::{Features, features, jaccard};
 use aiq_contracts::pack::{PackV1, RepromptParams};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+/// How long the live side remembers a Task after its last activity (`Engine::prune`, the core's replay at start).
+/// No prompt joins a Task after the idle gap, but the agent's next turn end still keeps it open, however long the
+/// agent worked (`split_tasks`), and the live side must know the Task when that turn end comes. It let go after 30
+/// minutes, so a tip held for the Task was never decided again and the follow-up started a second live Task that
+/// no read view has (DC-073, second instance: 13 of 30 follow-ups after a long run on one computer, 2026-11-15 to
+/// 12-04).
+// simplify: a fixed week, where read views have no limit. Ceiling: a turn end more than a week after its Task's last
+// activity starts nothing live (`past_a_week_the_live_side_lets_a_task_go`). The longest wait measured before a turn
+// end that kept its Task open is 23.4 hours (four computers, 2026-12-04). Upgrade trigger: one arrives later.
+pub const TASK_MEMORY_MS: i64 = 7 * 24 * 3_600_000;
+
 /// One prompt as the detector sees it.
 #[derive(Debug, Clone)]
 pub struct PromptObs<'a> {
@@ -34,8 +45,6 @@ pub struct SignalDraft {
 pub struct TaskState {
     pub task_id: String,
     pub last_ms: i64,
-    /// The last activity was a prompt the agent has not finished answering: the Task stays open (DC-073).
-    working: bool,
     seen_words: BTreeSet<String>,
     seen_mentions: BTreeSet<String>,
     /// Word sets of the last `window` content prompts (not cue-only ones) of the current request.
@@ -52,7 +61,6 @@ impl TaskState {
         Self {
             task_id: task_id.to_owned(),
             last_ms: utc_ms,
-            working: true,
             seen_words: BTreeSet::new(),
             seen_mentions: BTreeSet::new(),
             request: VecDeque::new(),
@@ -142,7 +150,10 @@ impl Engine {
         self.idle_gap_ms
     }
 
-    /// Feed one prompt, in event order. Returns a Signal when a request reaches the threshold.
+    /// Feed one prompt, in event order. A running core feeds events as they arrive: one that arrives after a later
+    /// one is split as it came, until the next core start replays the store by time (left in place, pinned by
+    /// `a_turn_end_that_arrives_after_the_follow_up_splits_the_live_task_until_the_next_start`).
+    /// Returns a Signal when a request reaches the threshold.
     /// Empty or whitespace-only prompts are ignored: they neither count nor reset.
     pub fn observe(&mut self, surface: &str, session: &str, obs: PromptObs<'_>) -> Option<SignalDraft> {
         if obs.text.trim().is_empty() {
@@ -160,7 +171,6 @@ impl Engine {
             })
             .or_insert_with(|| TaskState::new(obs.event_id, obs.utc_ms));
         task.last_ms = task.last_ms.max(obs.utc_ms);
-        task.working = true;
         let f = features(obs.text, &self.params);
         let out = task.observe(&f, obs.event_id, &self.params);
         task.seen_words.extend(f.words);
@@ -172,9 +182,10 @@ impl Engine {
     /// rule `split_tasks` reads, so live and read-side Task ids agree.
     pub fn agent_stop(&mut self, surface: &str, session: &str, utc_ms: i64) {
         let key = self.key(surface, session);
-        if let Some(t) = self.tasks.get_mut(&key) {
+        if let Some(t) = self.tasks.get_mut(&key)
+            && utc_ms - t.last_ms <= TASK_MEMORY_MS
+        {
             t.last_ms = t.last_ms.max(utc_ms);
-            t.working = false;
         }
     }
 
@@ -188,11 +199,10 @@ impl Engine {
         task_key(&self.params.span_surfaces, surface, session)
     }
 
-    /// Drop Tasks idle for longer than the idle gap whose agent has finished; they can never receive another prompt.
-    /// A Task whose agent is still working is kept: its turn end keeps it open (DC-073).
+    /// Drop Tasks with no activity for longer than `TASK_MEMORY_MS`. Until then a Task stays, though no prompt joins
+    /// it after the idle gap: the agent's next turn end still keeps it open (DC-073).
     pub fn prune(&mut self, now_ms: i64) {
-        let gap = self.idle_gap_ms;
-        self.tasks.retain(|_, t| t.working || now_ms - t.last_ms <= gap);
+        self.tasks.retain(|_, t| now_ms - t.last_ms <= TASK_MEMORY_MS);
     }
 
     pub fn open_tasks(&self) -> usize {
@@ -546,15 +556,45 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn prune_drops_idle_tasks_only() {
+    fn prune_drops_only_tasks_idle_past_the_task_memory() {
         let mut e = Engine::new(&pack());
         e.observe("claude-code", "old", PromptObs { event_id: "o", utc_ms: 0, text: BASE });
         e.agent_stop("claude-code", "old", MIN);
         e.observe("claude-code", "new", PromptObs { event_id: "n", utc_ms: 40 * MIN, text: BASE });
-        assert_eq!(e.open_tasks(), 2);
-        e.prune(41 * MIN);
+        e.prune(MIN + TASK_MEMORY_MS);
+        assert_eq!(e.open_tasks(), 2, "to the millisecond a week after its turn end: still known");
+        e.prune(MIN + TASK_MEMORY_MS + 1);
         assert_eq!(e.open_tasks(), 1);
         assert_eq!(e.task_id("claude-code", "new"), Some("n"));
+    }
+
+    /// One of the two places where the live side and the read views part, pinned where the code is (DC-170's rule;
+    /// the other is an event that arrives after a later one, pinned in aiq-core's service tests): a turn end more
+    /// than `TASK_MEMORY_MS` after its Task's last activity. `split_tasks` keeps the Task open for it; the Engine
+    /// does not, whether or not it has pruned the Task yet, so the follow-up starts a new live Task. Give the read
+    /// views the same limit, or the Engine none, and this test fails until it is rewritten.
+    #[test]
+    fn past_a_week_the_live_side_lets_a_task_go() {
+        let late = TASK_MEMORY_MS + MIN;
+        for pruned in [false, true] {
+            let mut e = Engine::new(&pack());
+            e.observe("copilot-cli", "s", PromptObs { event_id: "plan", utc_ms: 0, text: BASE });
+            if pruned {
+                e.prune(late);
+            }
+            e.agent_stop("copilot-cli", "s", late);
+            e.observe("copilot-cli", "s", PromptObs { event_id: "keep", utc_ms: late + MIN, text: "keep going" });
+            assert_eq!(e.task_id("copilot-cli", "s"), Some("keep"), "pruned first: {pruned}");
+        }
+        let p = |id: &'static str, utc_ms: i64, agent_stop: bool| TaskPrompt {
+            event_id: id,
+            surface: "copilot-cli",
+            session: "s",
+            utc_ms,
+            agent_stop,
+        };
+        let read = split_tasks([p("plan", 0, false), p("x", late, true), p("keep", late + MIN, false)], &[], 30 * MIN);
+        assert_eq!(read.iter().map(|t| (t.task_id.as_str(), t.prompts)).collect::<Vec<_>>(), vec![("plan", 2)]);
     }
 
     #[test]
@@ -631,6 +671,23 @@ pub(crate) mod tests {
         assert_eq!(e.task_id("copilot-cli", "s"), Some("new"), "31 min after the last activity");
     }
 
+    /// DC-073, second instance (2026-12-05). A long run has several turn ends (the tool's own turns, a fleet's
+    /// workers), and one can come hours after the one before. `split_tasks` keeps the Task open at each of them.
+    /// The Engine dropped the Task 30 minutes after the first turn end, at the core's next idle tick, so the last
+    /// turn end found no Task and the follow-up started a second live Task that no read view has.
+    #[test]
+    fn engine_keeps_the_task_through_a_quiet_stretch_after_a_turn_end() {
+        let mut e = Engine::new(&pack());
+        e.observe("copilot-cli", "s", PromptObs { event_id: "plan", utc_ms: 0, text: BASE });
+        e.agent_stop("copilot-cli", "s", 10 * MIN);
+        e.prune(45 * MIN); // the idle tick, 35 minutes after the turn end
+        assert_eq!(e.task_id("copilot-cli", "s"), Some("plan"), "the agent can still end a turn of this Task");
+        e.agent_stop("copilot-cli", "s", 360 * MIN);
+        e.prune(361 * MIN);
+        e.observe("copilot-cli", "s", PromptObs { event_id: "keep", utc_ms: 365 * MIN, text: "keep going" });
+        assert_eq!(e.task_id("copilot-cli", "s"), Some("plan"), "as split_tasks reads it");
+    }
+
     proptest::proptest! {
         /// Read views and the live detector agree on every prompt's Task.
         #[test]
@@ -640,6 +697,8 @@ pub(crate) mod tests {
             let mut obs = Vec::new();
             for (i, (gap, sess, surf, stop)) in gaps.iter().enumerate() {
                 t += gap * MIN;
+                // The core's idle tick can come before any event; it must never drop a Task a read view keeps.
+                e.prune(t);
                 let surface = ["claude-code", "vscode"][*surf];
                 let session = ["s0", "s1", "s2"][*sess];
                 let id = format!("e{i:04}");
