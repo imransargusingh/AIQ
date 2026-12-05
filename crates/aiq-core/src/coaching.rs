@@ -164,7 +164,7 @@ pub fn mode(store: &Store) -> String {
 // rebuild time (`coach.cache` in core.log) passes 50 ms.
 #[derive(Debug, Clone)]
 pub struct Cache {
-    pub fingerprint: (i64, i64, i64, i64),
+    pub fingerprint: (i64, i64, i64, i64, i64),
     pub guesses: usize,
     pub built_ms: i64,
     pub build_ms: u64,
@@ -183,7 +183,7 @@ pub struct Cache {
     pub label_check: GuessCheck,
     /// Per pack job: the job-confidence bar its own labels earned (`label::job_bar`), and whether labels of that
     /// job may coach (`label::earned`).
-    pub label_jobs: BTreeMap<String, (f64, bool)>,
+    pub label_jobs: LabelBars,
     pub feedback: Vec<Feedback>,
     /// Every "This doesn't fit" answer and undo: the live tip skips a move flagged for the task's own kind.
     pub flags: Vec<Flag>,
@@ -195,12 +195,52 @@ pub struct Cache {
 
 pub const REBUILD_EVERY_MS: i64 = 3_600_000;
 
+/// The one list of counted tasks (AIQ home's Tasks list, `aiq_home::tasks`), as task ids. The `aiq` program provides
+/// it, since the list is built above the core. Coaching reads only analyses of these tasks, so a task that is
+/// "Automated, not counted" counts nowhere (DC-171, one_fact "kind row", "estimate", "milestone").
+pub type TaskList = Box<dyn Fn(&Store) -> Result<std::collections::HashSet<String>, String> + Send>;
+
+/// Per pack job: the job-confidence bar its first-prompt labels must reach on this computer, and whether its labels
+/// may coach (`label_jobs`). The one rule for "Kind known" on every screen (DC-171, one_fact "kind known").
+pub type LabelBars = BTreeMap<String, (f64, bool)>;
+
+/// A job's bar and whether it may coach; a job with no entry gets the coaching bar, and may coach unless it must earn
+/// it (`label::EARN_JOBS`).
+pub fn label_of(bars: &LabelBars, job: &str) -> (f64, bool) {
+    bars.get(job).copied().unwrap_or((aiq_domain::rung::COACH_THRESHOLD, !label::EARN_JOBS.contains(&job)))
+}
+
+/// `label_jobs` over the analyses of the counted tasks (`counted`; None: every analysis), as the coaching cache builds
+/// them. AIQ home reads its bars here, so its card and list name a Kind exactly when the tip path would.
+pub fn label_bars(
+    store: &Store,
+    pack: &PackV1,
+    counted: Option<&std::collections::HashSet<String>>,
+) -> Result<LabelBars, StoreError> {
+    let mut all = judged_tasks(store)?;
+    if let Some(ids) = counted {
+        all.retain(|(t, _)| ids.contains(&t.task_id));
+    }
+    let by_id: BTreeMap<&str, &JudgedTask> = all.iter().map(|(t, _)| (t.task_id.as_str(), t)).collect();
+    label_jobs(store, &by_id, &pack.coach)
+}
+
 impl Cache {
-    pub fn build(store: &Store, pack: &PackV1, now: Now) -> Result<Self, StoreError> {
+    /// `counted`: the ids of the one task list (`TaskList`); analyses of other tasks are left out. None reads every
+    /// analysis (a test, or a list that could not be read).
+    pub fn build(
+        store: &Store,
+        pack: &PackV1,
+        now: Now,
+        counted: Option<&std::collections::HashSet<String>>,
+    ) -> Result<Self, StoreError> {
         let started = Instant::now();
         let p = &pack.coach;
         let since = now.utc_ms - p.window_days as i64 * coach::DAY_MS;
-        let all = judged_tasks(store)?;
+        let mut all = judged_tasks(store)?;
+        if let Some(ids) = counted {
+            all.retain(|(t, _)| ids.contains(&t.task_id));
+        }
         let neighbours = all
             .iter()
             .filter(|(t, _)| t.first_ms >= since && !t.uncertain())
@@ -254,10 +294,7 @@ impl Cache {
 
     /// The job-confidence bar for labels of `job`, and whether that job's labels may coach.
     pub fn label_job(&self, job: &str) -> (f64, bool) {
-        self.label_jobs
-            .get(job)
-            .copied()
-            .unwrap_or((aiq_domain::rung::COACH_THRESHOLD, !label::EARN_JOBS.contains(&job)))
+        label_of(&self.label_jobs, job)
     }
 
     pub fn stale(&self, store: &Store, now_ms: i64) -> bool {

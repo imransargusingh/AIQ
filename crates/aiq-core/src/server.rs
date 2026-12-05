@@ -4,7 +4,7 @@ use crate::counters::Counters;
 use crate::ipc;
 use crate::pack::BundledPack;
 use crate::paths::{Paths, write_user_only};
-use crate::service::{SETTING_PAUSED, SETTING_TIP_HIGHLIGHT, Service, TipLineOut, VSCODE};
+use crate::service::{SETTING_TIP_HIGHLIGHT, Service, TipLineOut, VSCODE};
 use crate::spool;
 use crate::sysclock::SystemClock;
 use aiq_contracts::codes;
@@ -119,11 +119,16 @@ pub enum Cmd {
 
 /// Run the core until it is killed or told to forget everything.
 pub fn run(paths: &Paths) -> Result<(), CoreError> {
-    run_with(paths, None)
+    run_with(paths, None, None)
 }
 
-/// `run`, with the background kind labeller the `aiq` binary provides (design kind-label).
-pub fn run_with(paths: &Paths, labeller: Option<crate::service::LabelRequester>) -> Result<(), CoreError> {
+/// `run`, with the background kind labeller (design kind-label) and the one list of counted tasks (DC-171) the `aiq`
+/// binary provides.
+pub fn run_with(
+    paths: &Paths,
+    labeller: Option<crate::service::LabelRequester>,
+    task_list: Option<crate::coaching::TaskList>,
+) -> Result<(), CoreError> {
     let fail = |code: &'static str| move |e: std::io::Error| CoreError { code, detail: e.to_string() };
     paths.ensure_dirs().map_err(fail(codes::STORE_OPEN))?;
     let mut lock_opts = std::fs::OpenOptions::new();
@@ -162,7 +167,10 @@ pub fn run_with(paths: &Paths, labeller: Option<crate::service::LabelRequester>)
     if let Some(l) = labeller {
         svc.set_label_requester(l);
     }
-    reconcile_pause(paths, &mut svc);
+    svc.set_pause_flag(paths.pause_flag());
+    if let Some(t) = task_list {
+        svc.set_task_list(t);
+    }
 
     let token = ipc::new_token();
     write_user_only(&paths.token(), token.as_bytes()).map_err(fail(codes::STORE_OPEN))?;
@@ -219,14 +227,6 @@ pub fn run_with(paths: &Paths, labeller: Option<crate::service::LabelRequester>)
         }
     }
     Ok(())
-}
-
-/// The hook honours the pause flag file even with the core down; make the stored setting agree with it.
-fn reconcile_pause(paths: &Paths, svc: &mut Service<SystemClock>) {
-    let flag = paths.pause_flag().exists();
-    if flag != svc.paused() {
-        let _ = svc.set(SETTING_PAUSED, if flag { "true" } else { "false" });
-    }
 }
 
 fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, counters: &Counters) {

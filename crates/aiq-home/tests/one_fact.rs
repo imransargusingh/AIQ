@@ -51,78 +51,7 @@ const FACTS: [&str; 9] = [
 ];
 
 /// Readers that answer differently today: (fact, case, what each says). See the module text.
-const KNOWN: &[(&str, &str, &str)] = &[
-    (
-        "kind known",
-        "between-the-bars",
-        "The card and the list name a label's kind from 0.7. The tip rule needs 0.8, so the task's page and the tip \
-         counts say AIQ wasn't sure what kind of task it was.",
-    ),
-    (
-        "kind known",
-        "question",
-        "The card and the list name a question label's kind. The tip path counts that kind as not known until question \
-         labels have proved right.",
-    ),
-    (
-        "kind known",
-        "job-unsure-kind-sure",
-        "A code-change label under 0.7 on its job still gives a tip worded by its kind (that job's own bar is lower). \
-         The card and the list name no kind.",
-    ),
-    (
-        "rung of its own",
-        "progress-check",
-        "The tip path says a check on running work needs no tip, because such a task has no rung of its own. The card \
-         and the status line still draw a rung for it while it is open.",
-    ),
-    (
-        "estimate",
-        "kind-with-a-task-left-out",
-        "\"Could reach\" on the status line comes from the core's kinds, on the card from Home's (see kind row).",
-    ),
-    (
-        "kind row",
-        "code_change/fix_bug",
-        "The core counts every analyzed task. Home leaves out a one-prompt task whose folder was set aside later, so \
-         the kind has one task fewer there and no next step yet.",
-    ),
-    (
-        "milestone",
-        "code_change/fix_bug",
-        "The status line named this milestone and said \"see it in AIQ Home\". Home's list no longer has it, for the \
-         reason under kind row.",
-    ),
-    (
-        "waiting for analysis",
-        "every computer",
-        "Another computer's finished task says \"queued\" on its page and counts as ahead of this computer's tasks. \
-         Home's card counts this computer's tasks only, and this computer never analyzes the other one's.",
-    ),
-    (
-        "prompts",
-        "after-a-core-start",
-        "The core tells a turn-end hook's prompt by the turn end it remembers; after a start it remembers none and \
-         stores the prompt. The card counts every stored prompt; the list and the page leave that one out.",
-    ),
-    (
-        "prompts",
-        "folder-the-person-counts",
-        "In a folder the person told AIQ to count, the core stores a turn-end hook's prompt. The card counts it; the \
-         list and the page have no such rule and leave it out.",
-    ),
-    (
-        "paused",
-        "resume did not reach the core",
-        "Home, the hooks and the status line read the pause file; the core reads its own setting and takes the file's \
-         value only when it starts. Until then Home says AIQ is running and the core stores nothing.",
-    ),
-    (
-        "paused",
-        "pause did not reach the core",
-        "The same two sources the other way round: Home says paused, `aiq status` says running.",
-    ),
-];
+const KNOWN: &[(&str, &str, &str)] = &[];
 
 /// One fact, checked case by case against `KNOWN`.
 struct Fact {
@@ -219,6 +148,12 @@ impl World {
         let mut svc =
             Service::new(store, self.pack.clone(), self.clock.clone(), Arc::new(Counters::default())).unwrap();
         svc.set_copilot_home(self.copilot.path().to_owned());
+        svc.set_pause_flag(self.paths.pause_flag());
+        // The one list of counted tasks, as the `aiq` program wires it (`aiq::cli::task_list`).
+        let pack = self.pack.clone();
+        svc.set_task_list(Box::new(move |store| {
+            Ok(aiq_home::tasks(store, &pack, 0)?.into_iter().map(|t| t.task_id).collect())
+        }));
         let asked = self.asked.clone();
         svc.set_label_requester(Box::new(move |r| asked.lock().unwrap().push(r)));
         self.svc = Some(svc);
@@ -532,13 +467,15 @@ fn an_open_tasks_kind_reads_alike_on_the_card_the_list_and_the_tip_path() {
         known += u32::from(step.kind_known() && step != Step::ProgressCheck);
     }
     fact.done();
+    // One measured rule (Imran 2026-12-05): a kind 0.7 to 0.8 sure and a question not yet earned name none; a
+    // code change sure of its kind at its job's lower bar names it.
     assert_eq!(
         named,
         [
             Some("Writing a spec or PRD"),
-            Some("Writing a spec or PRD"),
-            Some("Looking up a fact"),
             None,
+            None,
+            Some("Fixing a bug, test or build error"),
             Some("Checking on progress"),
             Some("Fixing a bug, test or build error"),
         ]
@@ -563,10 +500,6 @@ fn an_open_tasks_estimate_reads_alike_on_the_card_and_the_status_line() {
         match w.status_line(case) {
             Some(TipLineOut::Trend(line)) => {
                 estimate.case(case, line == from_card, (&line, &from_card));
-                if *case == "kind-with-a-task-left-out" {
-                    // What differs: the line adds the rung the core's row says this kind could reach.
-                    assert_eq!(Some(line), status_text(&card.trend, Some(3)));
-                }
             }
             // The tip this task got stays on its line until the next prompt: no estimate to compare.
             Some(TipLineOut::Full(_)) if *case == "sure" => {}
@@ -577,8 +510,14 @@ fn an_open_tasks_estimate_reads_alike_on_the_card_and_the_status_line() {
     estimate.done();
     rung.done();
     // The full brief heads for Delegated; a one-line prompt for Assisted. Specs could reach Delegated (four analyzed).
+    // A check on running work draws no rung on the card, and the status line says it needs none.
     let assisted = (Some(1), None);
-    assert_eq!(on_card, [(Some(3), None), (Some(1), Some(3)), assisted, assisted, assisted, assisted]);
+    // The between-the-bars spec names no kind now, so no "could reach" either.
+    assert_eq!(on_card, [(Some(3), None), assisted, assisted, assisted, (None, None), assisted]);
+    assert!(
+        matches!(w.status_line("progress-check"), Some(TipLineOut::Trend(l)) if l.starts_with("AIQ: checking on running work, no rung needed · turn ")),
+        "the status line names the check, with no rung"
+    );
 }
 
 /// The core coaches from its own list of analyzed tasks (tips, "could reach", the milestone note); Home shows the
@@ -612,12 +551,14 @@ fn the_core_and_home_coach_from_one_set_of_analyzed_tasks() {
             .iter()
             .any(|m| (m.job.as_str(), m.task_type.as_str(), m.kind, m.rung) == (job, kind, how, rung))
     };
-    assert_eq!(cache.milestones.len(), 2, "{:?}", cache.milestones);
+    // The fixes' milestone rested on the nightly folder's one-prompt task, set aside since: it counts nowhere now.
+    assert_eq!(cache.milestones.len(), 1, "{:?}", cache.milestones);
     for m in &cache.milestones {
         let on_home = listed(&m.job, &m.task_type, m.kind.as_str(), m.rung);
         milestones.case(&format!("{}/{}", m.job, m.task_type), on_home, (m.label, m.rung, on_home));
     }
     milestones.done();
+    // Said before the folder was set aside, when that task still counted: what was said stays said.
     let said = "AIQ milestone: Fixing a bug, test or build error reached Directed · see it in AIQ Home";
     assert_eq!(after_fixes.1, Some(TipLineOut::Milestone(said.into())), "the one the status line named");
 }
@@ -651,8 +592,13 @@ fn a_task_waits_for_analysis_on_its_page_when_homes_card_counts_it() {
         .filter(|(_, a)| a.state == "queued")
         .map(|(t, a)| (t.task_id.as_str(), t.computer.is_none(), a.ahead))
         .collect();
-    // Newest first. The 1 is the other computer's task, counted as ahead of this computer's (see KNOWN).
-    assert_eq!(waiting, [(other_computers_task.as_str(), false, 0), (after_fixes.0.as_str(), true, 1)]);
+    // Only this computer's task waits here, with nothing ahead of it. The other computer's task is analyzed there.
+    assert_eq!(waiting, [(after_fixes.0.as_str(), true, 0)]);
+    assert_eq!(
+        w.page(&other_computers_task).analysis.state,
+        "elsewhere",
+        "its page says where its analysis comes from"
+    );
     let on_card = home.home.analysis.waiting as usize;
     let here = waiting.iter().filter(|(_, here, _)| *here).count();
     let mut fact = Fact::new("waiting for analysis");
@@ -676,7 +622,8 @@ fn an_open_tasks_prompts_are_counted_alike_on_the_card_the_list_and_its_page() {
         counted.push((card.trend.prompts, row.prompts));
     }
     fact.done();
-    assert_eq!(counted, [(2, 1), (1, 1), (2, 1)]);
+    // After a core start the hook prompt is left out (the stored turn end), and in a counted folder it counts.
+    assert_eq!(counted, [(1, 1), (1, 1), (2, 2)]);
 }
 
 /// Prompts left out as automated today: `aiq status` and AIQ home.
@@ -692,7 +639,8 @@ fn prompts_left_out_today_read_alike_in_status_and_home() {
     assert_eq!(said, [(CLI, "not-typed", 1)], "the plain folder's hook prompt; the other two were stored");
 }
 
-/// Paused: the core's own setting (`aiq status`, what it stores) and the pause file (AIQ home, the hooks).
+/// Paused: the core (`aiq status`, what it stores) and AIQ home both read the pause file (DC-185), so a pause or
+/// resume whose ask never reached the core changes both at once.
 #[test]
 fn paused_reads_alike_in_the_core_and_home() {
     let mut w = World::starting_at(NOW - HOUR);
@@ -712,12 +660,13 @@ fn paused_reads_alike_in_the_core_and_home() {
     case(&mut w, "paused", (true, true));
     // `aiq resume` removes the file, and its ask never arrives.
     aiq_core::control::set_paused(&w.paths, false, no_core_listens).unwrap();
-    case(&mut w, "resume did not reach the core", (true, false));
+    case(&mut w, "resume did not reach the core", (false, false));
     w.says("s1", APP, "add a changelog entry for the fix");
-    assert_eq!(prompts(&mut w), 0, "the core stores nothing while Home says AIQ is running");
-    w.svc().set("paused", "false").unwrap();
-    case(&mut w, "running again", (false, false));
+    assert_eq!(prompts(&mut w), 1, "a prompt sent after a resume the core did not hear is stored");
+    // `aiq pause` writes the file, and its ask never arrives.
     aiq_core::control::set_paused(&w.paths, true, no_core_listens).unwrap();
-    case(&mut w, "pause did not reach the core", (false, true));
+    case(&mut w, "pause did not reach the core", (true, true));
+    w.says("s2", APP, "rename the flag in the docs");
+    assert_eq!(prompts(&mut w), 1, "nothing is stored while Home says paused");
     fact.done();
 }

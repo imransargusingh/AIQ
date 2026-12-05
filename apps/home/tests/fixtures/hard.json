@@ -14954,6 +14954,7 @@
         }
       ],
       "rung": 1,
+      "checks_running_work": false,
       "could": null,
       "did_turns": [
         3
@@ -15005,6 +15006,7 @@
         }
       ],
       "rung": 2,
+      "checks_running_work": false,
       "could": 3,
       "did_turns": [
         2,
@@ -15047,6 +15049,7 @@
         }
       ],
       "rung": null,
+      "checks_running_work": false,
       "could": null,
       "did_turns": [],
       "did_is_lookup": false,
@@ -15082,6 +15085,7 @@
         }
       ],
       "rung": null,
+      "checks_running_work": false,
       "could": null,
       "did_turns": [],
       "did_is_lookup": false,
@@ -15117,6 +15121,7 @@
         }
       ],
       "rung": null,
+      "checks_running_work": false,
       "could": null,
       "did_turns": [],
       "did_is_lookup": false,
@@ -15152,6 +15157,7 @@
         }
       ],
       "rung": 3,
+      "checks_running_work": false,
       "could": 4,
       "did_turns": [
         1

@@ -10,6 +10,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const CLI_TIMEOUT: Duration = Duration::from_secs(5);
 const NOT_RUNNING: &str = "AIQ is not running. It starts with your next Claude Code prompt, or run `aiq core`.";
 
+/// The one list of counted tasks, as the core's coaching reads it (DC-171): AIQ home's Tasks list, all history.
+pub fn task_list() -> aiq_core::coaching::TaskList {
+    Box::new(|store| {
+        let pack = aiq_domain::PackSource::load(&aiq_core::pack::BundledPack).map_err(|e| e.to_string())?;
+        Ok(aiq_home::tasks(store, &pack, 0)?.into_iter().map(|t| t.task_id).collect())
+    })
+}
+
 pub fn core() -> ExitCode {
     let paths = Paths::from_env();
     crate::judge::start_background(paths.clone());
@@ -18,7 +26,7 @@ pub fn core() -> ExitCode {
     crate::tray::start_background(paths.clone());
     // A tool installed after setup is connected at the next core start (or AIQ home open), not left waiting.
     std::thread::spawn(|| crate::install::install_new(true));
-    match server::run_with(&paths, Some(crate::label::requester())) {
+    match server::run_with(&paths, Some(crate::label::requester()), Some(task_list())) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) if e.code == aiq_contracts::codes::CORE_ALREADY_RUNNING => {
             eprintln!("AIQ core is already running ({}).", e.code);
@@ -1265,7 +1273,8 @@ pub fn tips() -> ExitCode {
     };
     let utc_ms = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
     let now = aiq_domain::clock::Now { utc_ms, offset_min: 0 };
-    let cache = match aiq_core::coaching::Cache::build(&store, &pack, now) {
+    let counted = task_list()(&store).ok();
+    let cache = match aiq_core::coaching::Cache::build(&store, &pack, now, counted.as_ref()) {
         Ok(c) => c,
         Err(e) => {
             eprintln!("Could not read AIQ's store ({}): {}", e.code, e.detail);

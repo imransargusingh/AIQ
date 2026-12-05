@@ -116,7 +116,7 @@ fn task_tips(c: &rusqlite::Connection, tips: &[TipRow], task_id: &str) -> TaskTi
 /// Where one task's analysis stands. Every field is read from the store or judge.log; nothing is forecast.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct TaskAnalysis {
-    /// analyzed · off · paused · no_tool · blocked · open · gave_up · retrying · today_done · queued
+    /// analyzed · elsewhere · off · paused · no_tool · blocked · open · gave_up · retrying · today_done · queued
     pub state: &'static str,
     /// open: when the task counts as finished (quiet for the idle gap).
     pub closes_ms: Option<i64>,
@@ -164,6 +164,9 @@ pub fn task_analysis(
     let blocked = home.blocked.as_ref().filter(|b| Some(b.tool.as_str()) == provider);
     a.state = if t.judgment.is_some() {
         "analyzed"
+    } else if t.computer.is_some() {
+        // Another computer's task: that computer analyzes it and its analysis arrives by sync (`own_tasks`).
+        "elsewhere"
     } else if home.state == "off" {
         "off"
     } else if home.state == "paused" {
@@ -192,7 +195,9 @@ pub fn task_analysis(
             |o: &TaskRow| fails.get(o.task_id.as_str()).is_none_or(|r| r.next_try_ms().is_some_and(|at| at <= now_ms));
         a.ahead = tasks
             .iter()
-            .filter(|o| o.task_id != t.task_id && o.first_ms > t.first_ms && o.judgment.is_none())
+            .filter(|o| {
+                o.task_id != t.task_id && o.first_ms > t.first_ms && o.judgment.is_none() && o.computer.is_none()
+            })
             .filter(|o| analysis_provider(&o.tool).is_some() && o.last_ms + idle_gap_ms < now_ms && due(o))
             .count() as u32;
     }
