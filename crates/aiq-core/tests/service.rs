@@ -607,7 +607,7 @@ fn paused_nothing_captured() {
     assert_eq!(h.svc().status().events_by_kind, vec![("prompt".to_string(), 1)]);
 }
 
-/// DC-181: the pause file is the switch. A resume or pause whose ask never reached the core (the file changed, the
+/// DC-185: the pause file is the switch. A resume or pause whose ask never reached the core (the file changed, the
 /// setting did not) is followed at the next prompt: a prompt sent after an unheard resume is stored.
 #[test]
 fn pause_file_is_the_switch_when_the_ask_is_lost() {

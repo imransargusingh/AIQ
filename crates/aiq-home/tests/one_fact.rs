@@ -682,7 +682,7 @@ fn prompts_left_out_today_read_alike_in_status_and_home() {
     assert_eq!(said, [(CLI, "not-typed", 1)], "the plain folder's hook prompt; the other two were stored");
 }
 
-/// Paused: the core (`aiq status`, what it stores) and AIQ home both read the pause file (DC-181), so a pause or
+/// Paused: the core (`aiq status`, what it stores) and AIQ home both read the pause file (DC-185), so a pause or
 /// resume whose ask never reached the core changes both at once.
 #[test]
 fn paused_reads_alike_in_the_core_and_home() {

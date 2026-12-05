@@ -75,7 +75,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-33 | DC-174 | A prompt in a frame the core has read from the pipe and not yet handled (milliseconds; longer behind a slow command), or in the loop turn in which it starts to wait, is not yet in the held-prompt file. | The core is killed in that instant: that prompt is lost. |
 | P-34 | DC-175 | AIQ home's "waiting" counts only tasks with no analysis (`aiq_home::analysis_state`), so a task sent back for a new analysis never shows as waiting. The second-pass test sees a rule keyed on a time only while that time is ahead. | A version change sends many tasks back: AIQ home shows nothing waiting while calls are spent. |
 | P-35 | DC-176 | A sync pass's own error codes reach the log and `sync-status.json` only. Nothing in AIQ home reads them. | A computer cannot cut or copy its change files: sync stops for it and no screen says so. |
-| P-36 | DC-176 | No test compares what several computers hold after random passes, stops and failures. A store put back from an older copy does not get back the rows only it held. | A sync change loses or doubles rows in an order of events no hand-written test has: nothing fails. |
+| P-36 | DC-181 | A store put back from an older copy does not get back the rows only it held. The convergence test (`sync_converge.rs`) does not generate a store copied with its identity, a computer wiped without "Delete everything", one imported session read on two computers, or "Forget imported history" racing rows still on their way. | Any of these happens on a person's computers: rows can differ between computers and no test would show it. Each needs the owner to say which end state is right first. |
 | P-37 | DC-173 | The random-history test (`tip_conservation.rs`) does not walk events that arrive late or out of order, a clock or time zone that moves back, or tips shown on another computer. | A tip or a prompt is lost only under one of those: the test stays green. |
 | P-38 | DC-173 | Four tip behaviours the random-history test showed and nobody chose: a tip decided after its turn's end can show up to four hours later; an older held tip of a task that has a newer one is not decided again; the VS Code poll gets nothing when its first candidate is dropped; after a core restart the Copilot CLI status line can take a VS Code tip until the extension asks. | A person sees a tip hours after the task it is about, or a held tip never comes back. Each is the owner's call. |
 | P-39 | DC-030 | F9 (a saved workflow that others run) is never read from the log (`rung.rs`), so AIQ cannot be sure of Factory for any task, and the `saved_workflow` step is guide text only. | A person reaches Orchestrated: AIQ cannot see the step after it. |
@@ -2611,7 +2611,7 @@ an area, read its rows here: they are what earlier work knew and left.
   running). A difference nobody listed fails, and a listed one that has gone fails until its line is deleted (DC-170's
   rule). Red first: sixteen planted faults, twelve in a reader and four in the list, each failed the intended test.
   A new reader of one of these facts, or a new fact shown in two places, is added to that file.
-  Paused (two lines) fixed by DC-181: the core reads the pause file too.
+  Paused (two lines) fixed by DC-185: the core reads the pause file too.
   Not covered: the analysis queue (inside the `aiq` program), what the UI combines itself, the text the `aiq`
   commands print, the VS Code and Claude Code readers, and a day's edge in a time zone other than UTC. `open(P-31)`
 
@@ -2858,9 +2858,8 @@ an area, read its rows here: they are what earlier work knew and left.
   store put back from an older copy keeps its folder's numbers, but rows only the lost store held are gone on this
   computer; the others hold them and never send rows back. After a skipped number the next file sends that file's
   rows a second time. A pass's own error codes reach the log and `sync-status.json` only: nothing in AIQ home
-  reads them, so a computer that cannot cut or copy says nothing on screen. `open(P-35)` No test yet compares what
-  several computers hold after random passes, stops and failures (the review's convergence test, still open).
-  `open(P-36)`
+  reads them, so a computer that cannot cut or copy says nothing on screen. `open(P-35)` What several computers
+  hold after random passes, stops and failures is compared by the convergence test of DC-181. `closed(DC-181)`
 - **Control (tests):** crates/aiq-store/tests/sync.rs:
   `a_commit_while_the_file_is_written_neither_fails_the_cut_nor_loses_rows` (red before: `AIQ-STORE-WRITE`),
   `an_unmarked_files_number_is_never_cut_again_and_its_rows_go_in_the_next_file`. crates/aiq-core/tests/sync.rs:
@@ -3010,7 +3009,48 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Rule:** a gate on a recording compares the recorded input itself, or its hash, with today's, never only a
   name for it. A bless takes a change of rules, never a change of what the model was sent.
 
-### DC-181 — A switch kept in two places, a file and the core's setting, joined only when the core starts
+### DC-181 — A queue that names a row by its number: the number is used again, and the queue sends the new row early
+- **Signature:** 2026-12-05, review gap R7 (the convergence test). The sync queue (`sync_outbox`) holds the table
+  and the row number of each row to send, filled by insert triggers. "Delete this prompt" removes the prompt's
+  words (`content`), and SQLite gives the freed number to the next words stored if they were the newest. The old
+  queue entry then named the new words, and the export sent them at the old entry's place, ahead of their prompt.
+  Every other computer refused that file (`AIQ-SYNC-APPLY`, a foreign key) and tried again every pass, so no later
+  file from that computer reached them: its prompts, tips and analyses stopped arriving for good, while Home
+  showed the other computer as in error with no reason a person could act on. Found by the first run of
+  `sync_converges_for_any_number_of_computers` (four computers, 20 steps: a prompt deleted before it was sent,
+  then a new prompt). The trigger needs a delete of the newest prompt before the next pass, then a new prompt. On
+  Imran's laptop it cannot have happened by 2026-12-04: that store copy holds no deleted prompts (review lead
+  notes). Not measured on the Devboxes. `accepted(a field count reads a Devbox store; the fix ships either way)`
+- **Why it survives:** each sync test deletes a prompt that was sent already, or sends nothing after it. No test
+  compared what several computers hold after random steps, so the order of lines in a file was never under test,
+  and a refused file says only "error" (finding R7-2).
+- **Sweep:** every queue or list that names a row by `rowid`. `sync_outbox` is the only one (the other tables
+  name rows by their own keys). Every synced table can lose a row while its queue entry waits: `content` (a
+  deleted prompt), `import_session` and `import_event` (a session read again, or "Forget imported history").
+  The fix covers all of them in one place: the export sends a row only at the newest entry that names its number.
+  A row that is gone is still skipped, as before. Files an older AIQ already cut with this fault sit at the other
+  computers: `sync_apply` now checks foreign keys when the whole file is in, so such a file applies and the
+  computers held behind it catch up after the update. A file whose rows still point at nothing once all of it is
+  in is refused as before.
+- **Not covered:** see row P-36: the cases the convergence test does not generate. `open(P-36)`
+- **Control (tests):** crates/aiq-core/tests/sync_converge.rs: `sync_converges_for_any_number_of_computers`
+  (3 to 5 computers, a chain in one history of four, 20 to 60 steps: prompts, deletes, tips handed over,
+  sessions read again, sync off and on, late joins, computers out of reach, short passes, a copy cut short at
+  the hub, a file left unmarked, a prompt committed while a file is cut). At the end every synced table holds the
+  same rows from each computer on every computer, no row carries its own computer's id, no deleted words are in
+  any table or file, every computer lists every other as "ok" with nothing left, and every copy of a file has
+  the same bytes. `the_sync_histories_walk_every_road` runs 120 fixed histories and fails when one of its twelve
+  roads is never reached. crates/aiq-store/tests/sync.rs:
+  `a_deleted_prompt_whose_row_number_is_used_again_never_sends_the_new_words_before_their_prompt` and
+  `a_file_already_cut_with_words_before_their_prompt_still_applies`. Red first: both store tests failed before the
+  fix, and the convergence test failed on its first random cases. Planted bugs, each red on the 120 fixed
+  histories: an unmarked file left alone (DC-176), a delete not repeated, a cut-short copy kept, an older
+  imported session kept, and this fault with both halves undone. Removing the `Gap` answer stays green: a pass
+  asks for each file by its number, so `Gap` is a backstop no pass reaches. `accepted(no pass reaches it)`
+- **Rule:** a row's place in a queue is the newest entry that names it; a file applies or fails as a whole, never
+  on the order of its lines.
+
+### DC-185 — A switch kept in two places, a file and the core's setting, joined only when the core starts
 - **Signature:** 2026-12-05, found by `one_fact.rs` (DC-171's class control), not seen in the field. AIQ home, the
   hooks and the status line read pause from the pause file. The core read its own stored setting and took the
   file's value only at start (`reconcile_pause`). `aiq resume` removes the file and then asks the core, and drops the

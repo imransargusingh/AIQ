@@ -547,7 +547,7 @@ impl<C: Clock> Service<C> {
         self.copilot_home = Some(home);
     }
 
-    /// The pause file is the switch (DC-181): wired, `paused()` reads it at every call and `set("paused")` writes it.
+    /// The pause file is the switch (DC-185): wired, `paused()` reads it at every call and `set("paused")` writes it.
     /// A pause or resume whose ask never reached the core is followed at the next event, not at the next core start.
     pub fn set_pause_flag(&mut self, flag: std::path::PathBuf) {
         self.pause_flag = Some(flag);

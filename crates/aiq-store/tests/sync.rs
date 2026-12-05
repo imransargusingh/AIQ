@@ -424,3 +424,44 @@ fn an_unmarked_files_number_is_never_cut_again_and_its_rows_go_in_the_next_file(
     }
     assert_eq!(count(&b, "SELECT count(*) FROM event"), 4);
 }
+
+#[test]
+fn a_deleted_prompt_whose_row_number_is_used_again_never_sends_the_new_words_before_their_prompt() {
+    // Found by sync_converges_for_any_number_of_computers (DC-181): the queue names a row by its number, and a
+    // deleted prompt's words free their number for the next prompt's words. The old queue entry then sent the new
+    // words ahead of their prompt; every other computer refused that file (a foreign key) and every later file from
+    // this computer waited behind it, for good.
+    let (_a, mut a) = open();
+    let (_b, mut b) = open();
+    a.insert_event(&ev("e1", "s1", Some("deleted before it was sent"), 1), 1).unwrap();
+    assert!(a.forget_content("e1").unwrap());
+    a.insert_event(&ev("e2", "s2", Some("the next prompt"), 2), 2).unwrap();
+    let seg = cut(&mut a).unwrap();
+    let words_before_prompt = seg.lines.iter().position(|l| l["t"] == "content" && l["r"]["event_id"] == "e2");
+    let prompt = seg.lines.iter().position(|l| l["t"] == "event" && l["r"]["event_id"] == "e2");
+    assert!(words_before_prompt > prompt, "the words go after their prompt: {:?}", seg.lines);
+    assert!(matches!(b.sync_apply(&seg, 3).unwrap(), Applied::Done { .. }));
+    assert_eq!(count(&b, "SELECT count(*) FROM content WHERE event_id = 'e2'"), 1);
+    assert_eq!(count(&b, "SELECT count(*) FROM content WHERE event_id = 'e1'"), 0);
+}
+
+#[test]
+fn a_file_already_cut_with_words_before_their_prompt_still_applies() {
+    // The same fault, in a file an older AIQ already cut and another computer holds: it applies whole, so the
+    // computers stuck behind it catch up after the update.
+    let (_a, mut a) = open();
+    let (_b, mut b) = open();
+    a.insert_event(&ev("e2", "s2", Some("the next prompt"), 2), 2).unwrap();
+    let mut seg = cut(&mut a).unwrap();
+    let words = seg.lines.iter().position(|l| l["t"] == "content").unwrap();
+    let line = seg.lines.remove(words);
+    seg.lines.insert(0, line);
+    assert!(matches!(b.sync_apply(&seg, 3).unwrap(), Applied::Done { .. }));
+    assert_eq!(count(&b, "SELECT count(*) FROM content WHERE event_id = 'e2'"), 1);
+    // A file whose rows still point at nothing once it is all in is refused, as before.
+    let (_c, mut c) = open();
+    let mut orphan = seg.clone();
+    orphan.lines.retain(|l| l["t"] == "content");
+    assert_eq!(c.sync_apply(&orphan, 3).unwrap_err().code, aiq_contracts::codes::SYNC_APPLY);
+    assert_eq!(count(&c, "SELECT count(*) FROM content"), 0);
+}
