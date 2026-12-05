@@ -70,8 +70,11 @@ pub fn waiting_update(st: &crate::update::State, mode: Option<&str>) -> Option<W
     if st.state.as_deref() != Some("waiting") {
         return None;
     }
-    let v = st.available.as_deref().or(st.latest.as_deref())?.trim_start_matches('v').to_owned();
-    Some(Waiting { version: v, auto: mode.unwrap_or(crate::update::DEFAULT_MODE) == "auto" })
+    let v = st.available.as_deref().or(st.latest.as_deref()).filter(|v| crate::update::worth_offering(v))?;
+    Some(Waiting {
+        version: v.trim_start_matches('v').to_owned(),
+        auto: mode.unwrap_or(crate::update::DEFAULT_MODE) == "auto",
+    })
 }
 
 /// How the line is coloured.
@@ -305,13 +308,35 @@ mod tests {
     fn only_a_waiting_update_is_said() {
         let mut st = crate::update::State {
             state: Some("current".into()),
-            available: Some("v0.1.82".into()),
+            available: Some("v99.0.0".into()),
             ..Default::default()
         };
         assert_eq!(waiting_update(&st, None), None);
         st.state = Some("waiting".into());
-        assert_eq!(waiting_update(&st, None), Some(Waiting { version: "0.1.82".into(), auto: true }));
+        assert_eq!(waiting_update(&st, None), Some(Waiting { version: "99.0.0".into(), auto: true }));
         assert_eq!(waiting_update(&st, Some("ask")).map(|w| w.auto), Some(false));
+    }
+
+    /// The status line and the tray say an update waits exactly when AIQ home and `aiq update` do (`update::view`):
+    /// never for a release that is this build or older (DC-171).
+    #[test]
+    fn a_waiting_release_is_said_only_where_aiq_home_offers_it() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = Paths::at(d.path());
+        let me = env!("CARGO_PKG_VERSION");
+        for (tag, said) in [
+            (format!("v{me}"), None),
+            ("v0.0.1".into(), None),
+            ("v99.0.0".into(), Some("99.0.0")),
+            ("v99.0.0-rc1".into(), Some("99.0.0-rc1")),
+        ] {
+            let json = format!(r#"{{"state":"waiting","available":"{tag}","latest":"{tag}"}}"#);
+            std::fs::write(crate::update::state_path(&paths), json).unwrap();
+            let st = crate::update::read_state(&paths);
+            assert_eq!(waiting_update(&st, None).map(|w| w.version).as_deref(), said, "{tag}");
+            let home_offers = crate::update::view(&paths, None, NOON).note == "waiting";
+            assert_eq!(home_offers, said.is_some(), "{tag}: AIQ home and the status line say the same");
+        }
     }
 
     #[test]
