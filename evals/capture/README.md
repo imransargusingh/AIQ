@@ -18,7 +18,7 @@ readers on each log and compares them with one answer written beside it (DC-186)
 | `known.json` | Every difference between a reader and a recording that is known today, with the reason and the open row of the register that carries it. |
 | `tools/capture.py` | Cleans a real log into a recording (`clean`), and checks a tree of recordings (`check`). Standard library only. |
 | `tools/by_hand.py` | Sessions written by hand in the tools' shapes, for turns no real recording holds yet. |
-| `tools/survey.py` | Counts what the Copilot logs of a computer hold (`copilot`, `report`) and cleans cuts of sessions that together hold every shape it saw (`record`). |
+| `tools/survey.py` | Counts what the Copilot logs and Claude Code transcripts of a computer hold (`copilot`, `claude`, `report`) and cleans cuts of Copilot sessions that together hold every shape it saw (`record`). |
 | `tools/test_capture.py`, `tools/test_survey.py` | The tools' own tests. |
 | `crates/aiq/src/capture_replay.rs` | The replay and the checks on `fields.json`. |
 
@@ -163,6 +163,21 @@ The first count (one computer, 2026-12-05, 76 sessions): 292 messages a person w
 writes a message to its log after the prompt hooks ran: within 5 s of their start for 254 of 257, later for 3.
 A message sent while the agent works reached its hook after the turn's end, both times the log shows it.
 
+Claude Code's transcripts are counted the same way, and only counted (no `record` yet):
+
+    python3 evals/capture/tools/survey.py claude <Claude Code projects folder> <state file> --days 60 --store <aiq.db>
+    python3 evals/capture/tools/survey.py report <state file>
+
+For each turn it prints who wrote it, as a recording would say it (`capture.claude_turns`), beside what the core
+makes of the turn's record (`projects::turn_at`), and whether the core reads the head of the transcript as a
+Projects session. It also counts the messages a person sent while the agent worked: Claude Code 2.1.101 and later
+hands them to the running turn as an `attachment` of type `queued_command`, not as a typed record, and no reader
+of AIQ's reads them from the transcript: AIQ has one only if the prompt hook ran for them, which the store answers.
+With `--store` (AIQ's store, opened read-only, or a copy; rows synced from another computer are
+left out) a turn is stored when a prompt of its session carries its `promptId`, else when one is matched by time
+as the core matches a prompt to a record. Each stored prompt explains one turn, and the ones no turn explains are
+counted too.
+
 ## What this does not prove
 
 - The real recordings are ten cuts of one computer's Copilot logs. No Claude Code log is recorded, and a shape
@@ -174,4 +189,4 @@ A message sent while the agent works reached its hook after the turn's end, both
 - Sessions of sub-agents and the rule that leaves them out, the text the analysis is sent, and the VS Code
   extension's own code are outside the replay.
 - The 2 s of `slow log` is a choice inside what was counted for Copilot (see above). No Claude Code log has been
-  counted.
+  counted yet (`survey.py claude` is the tool for it).
