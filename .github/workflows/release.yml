@@ -10,15 +10,18 @@ on:
   push:
     tags: ["v*"]
   pull_request:
+    # Everything that can change a file in the zip, or how it installs, updates and starts. The list used to name
+    # single files: a change to the Copilot wrapper, to AIQ home's updater or to the version itself reached the
+    # install and update tests only in the release run (DC-178). A run takes about 11 minutes, beside the rust
+    # workflow's own Windows job. crates/aiq/tests/workflows_pinned.rs keeps this list this wide.
     paths:
+      - "crates/**"
+      - "apps/home/**"
+      - "extensions/vscode/**"
       - "packaging/**"
       - "site/install.ps1"
-      - "crates/aiq/src/install.rs"
-      - "crates/aiq/src/install_vscode.rs"
-      - "extensions/vscode/**"
-      - "crates/aiq-core/src/update.rs"
-      - "crates/aiq-core/src/autostart.rs"
-      - "crates/aiq-store/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
       - ".github/workflows/release.yml"
   workflow_dispatch:
     inputs:

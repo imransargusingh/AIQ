@@ -527,6 +527,14 @@ pub fn copilot_answer(stdout: &str) -> Result<String, Outcome> {
     })
 }
 
+/// What Copilot is sent: the system text, the task and the answer schema as one prompt. The analysis gate's prompt
+/// pin hashes this wording (`judge_eval::prompt_pin`).
+pub fn copilot_prompt(system: &str, user: &str, schema: &Value) -> String {
+    format!(
+        "{system}\n\n{user}\n\nReply with ONLY one JSON object that matches this JSON Schema, and nothing else:\n{schema}"
+    )
+}
+
 impl Provider for CopilotCli {
     fn call(&self, req: &CallReq<'_>) -> CallResult {
         let Some(exe) = &self.exe else { return CallResult::failed(Outcome::Missing, 0) };
@@ -535,10 +543,7 @@ impl Provider for CopilotCli {
             return CallResult::failed(Outcome::Error(format!("work folder: {e}")), 0);
         }
         let usage = self.work.join(format!("usage-{}.json", req.session_id));
-        let prompt = format!(
-            "{}\n\n{}\n\nReply with ONLY one JSON object that matches this JSON Schema, and nothing else:\n{}",
-            req.system, req.user, req.schema
-        );
+        let prompt = copilot_prompt(req.system, req.user, req.schema);
         let mut c = Command::new(exe);
         c.args(self.args(req.session_id, &usage)).env("COPILOT_HOME", &home).current_dir(&home);
         let run = run_child(c, &prompt, CALL_TIMEOUT);

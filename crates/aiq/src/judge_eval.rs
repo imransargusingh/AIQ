@@ -334,6 +334,29 @@ fn versions() -> Value {
     })
 }
 
+/// The fence the pinned user messages are built with; a live call draws a new one each time.
+pub(crate) const PIN_FENCE: &str = "AIQ-QUOTE-pin";
+
+/// One text a model is sent, as a short hash that is the same in every build.
+pub(crate) fn pin(text: &str) -> String {
+    format!("{:016x}", crate::import::fnv1a(text))
+}
+
+/// What a model is sent for the golden set, as short stable hashes: the system text, the answer schema, every
+/// case's user message, and the wording Copilot gets the three in (DC-180). A recording carries them beside its
+/// versions, and `replay_gate` compares them with today's. The versions are constants someone has to remember to
+/// change; these are the text itself. The label gate holds its schema and messages the same way (`prompt_pin` in
+/// label.rs).
+fn prompt_pin() -> Value {
+    let user: String = golden().cases.iter().map(|c| format!("{}\n{}\n", c.id, envelope(c, PIN_FENCE))).collect();
+    json!({
+        "system": pin(rung::SYSTEM),
+        "schema": pin(&response_schema().to_string()),
+        "user_messages": pin(&user),
+        "copilot_wording": pin(&crate::judge::copilot_prompt("<system>", "<task>", &json!("<schema>"))),
+    })
+}
+
 /// Text for one report (live or replay).
 pub fn render(rep: &Value) -> String {
     let mut o = String::new();
@@ -599,8 +622,8 @@ pub fn replay_file(rep: &Value, answers: &BTreeMap<String, Vec<Value>>) -> Value
     json!({
         "about": "Recorded analysis answers for the golden set, replayed by CI through today's parser and placement. \
                   Re-record with: aiq analyze --eval --record evals/judge/replay.json (needs a signed-in Copilot or Claude Code).",
-        "recorded_utc": rep["at_utc"], "versions": rep["versions"], "provider": rep["provider"], "model": rep["model"],
-        "runs": rep["runs"], "totals": rep["totals"], "placed": placed, "answers": answers,
+        "recorded_utc": rep["at_utc"], "versions": rep["versions"], "prompt": prompt_pin(), "provider": rep["provider"],
+        "model": rep["model"], "runs": rep["runs"], "totals": rep["totals"], "placed": placed, "answers": answers,
     })
 }
 
@@ -1176,10 +1199,6 @@ mod tests {
         assert_eq!((r.job_ok, r.kind_ok, r.rung_exact), (Some(true), None, None));
     }
 
-    /// CI's replay gate. The recorded answers must come from today's judge prompt and versions (else
-    /// re-record), and today's parser and placement must give exactly the recorded answers' scores. A rule
-    /// change that moves a score fails here; bless an intended move with `AIQ_EVAL_BLESS=1 cargo test -p aiq
-    /// replay_gate`, which rewrites `placed` and `totals` in evals/judge/replay.json for review in the diff.
     /// The live trend's last estimate against the golden set's labelled rungs (design live-rung-trend T1).
     /// Measured 2026-11-14 on g2: exact 27/40, within one 36/40, higher than the label 8/40. A rule change that
     /// does worse fails here. On g1 (2026-11-03) it was 22/32, 29/32 and 4/32. The same 32 cases give 22, 29
@@ -1210,6 +1229,10 @@ mod tests {
         assert!(exact >= 31 && within >= 40 && high <= 10, "exact {exact}, within one {within}, higher {high} of {n}");
     }
 
+    /// CI's replay gate. The recorded answers must come from today's versions and today's prompt text (else
+    /// re-record), and today's parser and placement must give exactly the recorded answers' scores. A rule
+    /// change that moves a score fails here; bless an intended move with `AIQ_EVAL_BLESS=1 cargo test -p aiq
+    /// replay_gate`, which rewrites `placed` and `totals` in evals/judge/replay.json for review in the diff.
     #[test]
     fn replay_gate() {
         let rec: Value = serde_json::from_str(REPLAY).unwrap();
@@ -1218,6 +1241,15 @@ mod tests {
             versions(),
             "The analysis prompt, fact set, rubric or golden set changed since the answers were recorded. \
              Re-record with a signed-in Copilot or Claude Code: aiq analyze --eval --record evals/judge/replay.json"
+        );
+        // Before any bless: a bless takes a rule change, never a prompt change.
+        assert_eq!(
+            rec["prompt"],
+            prompt_pin(),
+            "The text a model is sent for the golden set (system text, answer schema, a case's user message or \
+             the wording Copilot gets them in) is not the text the recorded answers came from, and no version \
+             says so. Give the change its version (JUDGE_VERSION for the prompt, the golden set's version for a \
+             case) and re-record: aiq analyze --eval --record evals/judge/replay.json"
         );
         let (rep, results) = replay(REPLAY).unwrap();
         for r in &results {

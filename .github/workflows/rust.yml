@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # Every file the Rust tests read, not only the Rust code. crates/aiq/tests/workflows_pinned.rs finds the files
+    # they read and fails when this list misses one.
     paths:
       - "crates/**"
       - "contracts/**"
@@ -17,6 +19,14 @@ on:
       - "site/install.ps1"
       # Every workflow: crates/aiq/tests/workflows_pinned.rs checks each takes its actions by commit (DC-111).
       - ".github/workflows/**"
+      # crates/aiq-store/tests/read_only_scripts.rs reads the scripts here (DC-090).
+      - "docs/investigations/**"
+      # crates/aiq-core/tests/team_tips_repo.rs reads the example and the habit id list, and walks every folder for
+      # a team tips file, which is a .toml file wherever it is.
+      - "docs/team-tips/**"
+      - "**.toml"
+      # crates/aiq/tests/workflows_pinned.rs reads the docs generator, to see which files it reads.
+      - "docs/tools/gen_rungs_and_habits.py"
   workflow_dispatch:
 
 permissions:

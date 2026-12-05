@@ -604,6 +604,16 @@ fn totals_json(e: &Eval) -> serde_json::Value {
     })
 }
 
+/// What the label model is sent for the golden set beside the system text, which a recording holds whole: the
+/// answer schema and every case's user message, as short stable hashes (DC-180). A recording carries them, and
+/// `label_replay_gate` compares them with today's.
+fn prompt_pin(g: &Golden) -> serde_json::Value {
+    use crate::judge_eval::{PIN_FENCE, pin};
+    let user: String =
+        g.cases.iter().map(|c| format!("{}\n{}\n", c.id, label::envelope(&c.tool, &c.prompt, PIN_FENCE))).collect();
+    serde_json::json!({ "schema": pin(&label::schema().to_string()), "user_messages": pin(&user) })
+}
+
 /// What `--record` writes: the prompt it was recorded with (CI refuses the answers once the prompt changes),
 /// the answers by case, and their totals.
 pub fn replay_file(
@@ -627,6 +637,7 @@ pub fn replay_file(
         "golden": g.version,
         "provider": provider, "model": model, "runs": runs,
         "system": label::system(),
+        "prompt": prompt_pin(g),
         "totals": totals_json(e),
         "answers": by,
     })
@@ -955,6 +966,14 @@ mod tests {
             rec["system"].as_str(),
             Some(label::system().as_str()),
             "the label prompt changed without a PROMPT_VERSION bump and a new recording"
+        );
+        // Before any bless: a bless takes a rule change, never a prompt change.
+        assert_eq!(
+            rec["prompt"],
+            prompt_pin(&g),
+            "The label's answer schema or a golden case's user message is not the text the recorded answers came \
+             from, and no version says so. Give the change its version (PROMPT_VERSION, or the golden set's) and \
+             re-record evals/label/replay.json"
         );
         let answers = replay_answers(&rec);
         let e = score_golden(&g, &answers);

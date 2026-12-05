@@ -18,7 +18,73 @@ summary: >-
 
 *Governed by `continuous-improvement.md` (CI1–CI12). One entry per class, not per bug.*
 
-**Status counts:** controlled 5 · partially-controlled 0 · uncontrolled 0
+**What a check holds this register to** (DC-179). `docs/tools/register_check.py` runs on every pull request
+(`.github/workflows/register.yml`) and fails when:
+
+- an entry has no Signature, no "Why it survives" or no Control, or an id heads two entries;
+- a Control names a test or a file that is no longer in the repository;
+- a sentence says that something is knowingly left open ("not covered", "left as is", "not measured" and the
+  other wordings the check lists) and no marker follows it.
+
+The three markers, each written in back-ticks after the sentence it belongs to:
+
+- `open(P-n)`: still open. Row P-n of the table below says what is open and when it would matter.
+- `closed(DC-n)` or `closed(#pr)`: a later entry or pull request closed it.
+- `accepted(reason)`: a limit that stays, with the reason in a few words.
+
+To close a row: do the work, change its markers to `closed(...)` and delete the row. The check fails on a row that
+no entry points at, on a marker that names no row, and on a row whose Entry cell and markers differ. Before work in
+an area, read its rows here: they are what earlier work knew and left.
+
+## Open promises
+
+| Row | Entry | What is open | It matters when |
+|---|---|---|---|
+| P-1 | DC-014 | The model named for a Copilot analysis call is the first key of Copilot's `modelMetrics` map. The shape of its entries was never recorded (`judge.rs`, `main_model`). | Copilot lists a second model beside the one that did the work: reports can name the helper. |
+| P-2 | DC-019 | The log facts are read from lists of names: edits from `EDIT_TOOLS` and checks from `CHECK_PROGRAMS` (`rung.rs`), sub-agents from two tool names (`agent_actions.rs`). | Claude Code or Copilot renames or adds an edit, check or sub-agent tool: the analysis is told "none" for work that was done. |
+| P-3 | DC-028 | Copilot counts as present when the `~/.copilot` folder exists (`tools.rs`). The Copilot app makes that folder too, and any tool could. | A computer has the folder and no Copilot that reads AIQ's hook file: AIQ says Copilot is connected and nothing arrives. |
+| P-4 | DC-031 | The path after `--record` is first used after the paid calls, in `aiq analyze --eval` and `aiq label --eval --golden`. A path that cannot be written loses the answers, and `aiq analyze --eval` still exits 0. | An eval is recorded to a wrong or read-only path: the calls are paid and nothing is kept. |
+| P-5 | DC-034 | A turn end that finds the core's command channel full (1,024 deep) gets "no tip", is not stored, and no counter moves (`server.rs`, `Request::TakeCard`). | The core's writer is slow long enough to fill the channel: turn ends and their tips are lost with no trace. |
+| P-6 | DC-043 | Import's rule RC sets aside a whole imported Claude Code session that a Projects session marks (`import.rs`, `automated`). The live rule decides turn by turn. | A person imports history that holds desktop sessions they typed in: those turns are not counted. |
+| P-7 | DC-044 | The Rung guide and the landing page were not swept for copy that restates a number the code computes (a window, a cap, a count). | A cap or a window changes: those two places can still say the old number. |
+| P-8 | DC-051 | A Rust log (`aiq.log`, `label.log`, `judge.log`, `hook-errors.log`) that another program holds loses the line: there is no held file as the install scripts have (`logging::open_rotating`, `paths::bounded_append`). How often is not measured. | A watcher or a scanner holds one of those logs while AIQ writes: that line is gone. |
+| P-9 | DC-055, DC-067, DC-068 | Claude Code's program for analysis calls is the first `claude` on PATH (`judge::find_exe`): no check that it answers, no kept pick and no report of a stand-in, where Copilot's finder has all three (`find_copilot`). | A stand-in `claude` is first on a PATH: every Claude Code analysis call fails, as Copilot's did in DC-055. |
+| P-10 | DC-066 | The VS Code extension does not say that analysis is stuck (a tool signed out or not found). AIQ home's banner and the Copilot CLI status line do. | A person works only in VS Code with AIQ home closed: analysis stops and nothing tells them. |
+| P-11 | DC-069 | A log line held while `upgrade-log.txt` was busy comes back with the next line written. When it was a run's last line, it waits in `upgrade-log-held.txt` for the next run. | Someone reads the log right after an update for the run's last line: it is only in the held file. |
+| P-12 | DC-073 | The Right now card (`open_task`) and the analysis queue call a task finished 30 minutes after its last activity, also while its agent still works. Every read view agrees; whether such a task should show as open is the owner's decision. | An agent works longer than 30 minutes on one prompt: the card shows no open task, and the task can be analyzed before the agent has finished. |
+| P-13 | DC-080 | A tip at a task's start is decided before any analysis exists, so it cannot know that the task is a progress check or a release notice. | A task that AIQ later gives no rung of its own opens with a prompt that reads like real work: a tip can show on it. |
+| P-14 | DC-081 | The analysis gate asks that every recorded answer parses (`replay_gate`, `answered == calls` for each case). The label gate pins the count instead. | A new recording holds one answer that does not parse: it cannot pass until the gate pins the count the same way. |
+| P-15 | DC-082 | No gate compares the README screenshots with what AIQ home renders from the test data. | Names or numbers on those screens change: the README pictures go out of date and nothing fails. |
+| P-16 | DC-092 | Claude Code's history reader has no version key (`import.rs` has `COPILOT_READER` only), so nothing reads past Claude Code sessions again after a fix to that reader. | A fix to how Claude Code transcripts are read: it reaches new sessions only. |
+| P-17 | DC-093 | Only `aiq import` refuses an argument it does not know. Every other command runs: `aiq pause --hlep` paused AIQ and exited 0 (2026-12-05). | A flag is mistyped on a command that writes or spends (`pause`, `resume`, `analyze`, `include`): it runs as if the flag were not there. |
+| P-18 | DC-100 | The guide, the README, the landing page and AIQ home (`format.ts`) say Directed means you "check what it gives you", while the rule assumes the check. No check reopens a spec past its review date (four specs on 2026-12-05). | A person reads what Directed means and expects AIQ to have seen their check; a spec past its date is read as current. |
+| P-19 | DC-101 | Going back to an older AIQ after an update that changed the store's format is not tested. The older build refuses a newer store (`aiq-store`: "newer than this aiq knows"). | An update that changed the store's format is rolled back: the older AIQ cannot open the store. |
+| P-20 | DC-120 | A steering message read from Copilot's log is taken as the hook's copy of a stored prompt when the words match within 10 s (`HOOK_COPY_WINDOW_MS`, an `assume:` in `service.rs`). | A hook's time and the log's time for one message are more than 10 s apart: that message is stored twice. |
+| P-21 | DC-123 | The memory of decided events (`Service::decided`, the newest 4,096 ids) is in the core's process. | A copy of an event that AIQ left out arrives after a core restart: it is decided again as new. |
+| P-22 | DC-130 | On a computer that receives a delete through sync, the core's in-memory detector keeps the deleted words until the core restarts (a local delete rebuilds it at once). Text a provider kept from an analysis call is outside AIQ. | A person deletes a prompt on one computer: on the others its words stay in the core's memory, never on disk or on screen, until the next restart. |
+| P-23 | DC-161 | The reason an update failed stays on that computer, in `upgrade-log.txt` and its diagnostics file. Sync carries analysis health only (`computer.json`). | A computer nobody sits at fails its updates: no other computer can say why. |
+| P-24 | DC-163 | An analysis that ran while a turn-end hook's message counted as the person's prompt keeps its result until the task is analyzed again. | Tasks analyzed before the fix on a computer with such a hook: their rung and next step can rest on a prompt nobody typed. |
+| P-25 | DC-163 | The rule that reads a turn-end hook's output from Copilot's log (`copilot_log::stop_hook_text`) was built from a record written by hand. No real session with a blocking turn-end hook has been read (an `assume:` in `copilot_log.rs`). | Copilot writes that record another way: such a hook's message counts as typed again when the hook runs longer than 15 s. |
+| P-26 | DC-164 | The typed-turn check (`aiq_home::typed_check`) reads counted live prompts only, not imported ones. | An automated prompt of a shape no rule knows sits in imported history: it counts as typed and the check does not flag it. |
+| P-27 | DC-165 | The live per-turn estimate (`trend`) does not read modes (plan, fleet, goal). Checks that `/fleet` sub-agents run do not reach the parent task. | A task is run through `/fleet` or plan mode: the status line's estimate ignores the mode, and checks the sub-agents ran are not counted for the task. |
+| P-28 | DC-167, DC-168 | Not measured: that the Copilot app's own program answers an analysis call with the person's sign-in, and how an app version after 1.1.35 behaves. Chats the app runs in GitHub's cloud leave nothing on the computer. | A person has the Copilot app and no Copilot CLI: analysis may not run for them, and their cloud chats are not counted. |
+| P-29 | DC-170 | Defender's antivirus flagged one user's `aiq-home.exe` 0.1.71 as unwanted software (2026-12-01). That class has no entry and no control. | Another release's AIQ home is flagged on a user's computer: AIQ home does not start, and AIQ cannot say why. |
+| P-30 | DC-170 | The Copilot status line is started by `cmd.exe` (`aiq-statusline.exe`). The script check does not cover that start; it needs a design first. | A computer whose Defender rule refuses that start: the status line stays blank, or the person sees "Risky action blocked". |
+| P-31 | DC-171 | `one_fact.rs` does not reach the analysis queue (in the `aiq` program), what the UI combines itself, the text the `aiq` commands print, the VS Code and Claude Code readers, or a day's edge in a time zone other than UTC. | Two of those readers come to say different things about one fact: no test fails. |
+| P-32 | DC-173 | The VS Code extension does not confirm that it drew a tip, so one it received and never drew counts as shown, and so does a reply queued in the instant the poll gives up. A tip that waited while AIQ was paused reads `expired`. One tip a session means little in VS Code, where each turn is a session. | A VS Code window reloads as a tip arrives, or AIQ is paused while a tip waits: the tip's record names an end that did not happen. |
+| P-33 | DC-174 | A prompt in a frame the core has read from the pipe and not yet handled (milliseconds; longer behind a slow command), or in the loop turn in which it starts to wait, is not yet in the held-prompt file. | The core is killed in that instant: that prompt is lost. |
+| P-34 | DC-175 | AIQ home's "waiting" counts only tasks with no analysis (`aiq_home::analysis_state`), so a task sent back for a new analysis never shows as waiting. The second-pass test sees a rule keyed on a time only while that time is ahead. | A version change sends many tasks back: AIQ home shows nothing waiting while calls are spent. |
+| P-35 | DC-176 | A sync pass's own error codes reach the log and `sync-status.json` only. Nothing in AIQ home reads them. | A computer cannot cut or copy its change files: sync stops for it and no screen says so. |
+| P-36 | DC-176 | No test compares what several computers hold after random passes, stops and failures. A store put back from an older copy does not get back the rows only it held. | A sync change loses or doubles rows in an order of events no hand-written test has: nothing fails. |
+| P-37 | DC-173 | The random-history test (`tip_conservation.rs`) does not walk events that arrive late or out of order, a clock or time zone that moves back, or tips shown on another computer. | A tip or a prompt is lost only under one of those: the test stays green. |
+| P-38 | DC-173 | Four tip behaviours the random-history test showed and nobody chose: a tip decided after its turn's end can show up to four hours later; an older held tip of a task that has a newer one is not decided again; the VS Code poll gets nothing when its first candidate is dropped; after a core restart the Copilot CLI status line can take a VS Code tip until the extension asks. | A person sees a tip hours after the task it is about, or a held tip never comes back. Each is the owner's call. |
+| P-39 | DC-030 | F9 (a saved workflow that others run) is never read from the log (`rung.rs`), so AIQ cannot be sure of Factory for any task, and the `saved_workflow` step is guide text only. | A person reaches Orchestrated: AIQ cannot see the step after it. |
+| P-40 | DC-178 | No test derives the path lists of `home.yml` and `site.yml`: they were read by hand on 2026-12-05. The search behind the Rust list does not see a path built from one-word pieces, or a walk of the whole repository: the test names those by hand. | A Home or site check starts to read a file outside its list, or a Rust test reads a file in a way the search does not see: the check skips the pull request that breaks it. |
+| P-41 | DC-178 | The rest of review finding R8-5 on the release run. The draft job waits only for the release run's own two jobs and takes a commit from any branch. The step that reuses the published status-line program reads any `gh` error as "no published release" and compares no hash. The script tests skip their PowerShell 7 runs when `pwsh.exe` is missing. Nothing checks that `config set update off` worked. The build tools (Rust `stable`, `windows-latest`, Node 22) can move between a pull request's run and the release run. | A release is drafted from a commit whose Rust or Home checks are red, or ships a rebuilt status-line program under an unchanged version (DC-170 keeps that file the same from release to release). |
+| P-42 | DC-179 | The code's own `assume:` lines (57 on 2026-12-05) and `simplify:` lines (35) are promises of the same kind, and the register check does not read them. | An assumption written beside the code stops being true: nothing fails. |
+| P-43 | DC-180 | The recorded scores have no floor (review R5-1, part 2): a bless (`AIQ_EVAL_BLESS`) takes any drop in rung, job or Kind agreement on the recorded answers. | A rule change lowers the agreement on the recorded answers and is blessed: the gate is green on the lower numbers. |
+| P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. Copilot has no recording on today's prompt: its last numbers on the golden set are from 2026-11-05, and both recordings are Claude's. | A model name starts to mean a newer model, or Copilot reads today's prompt differently: rungs and Kinds move for people and no check says so. A Copilot recording needs a signed-in computer and about 100 premium requests. |
+| P-45 | DC-180 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
 
 ---
 
@@ -129,7 +195,8 @@ summary: >-
 - **Sweep:** the judge's eval (`judge.rs`, which maps `unclassified` to `other`) already did this. The
   check's `judge_view` did not. No other place compares stored judgments with a model answer.
 - **Control:** `judge_view` maps the stored value. Domain test
-  `no_job_agrees_with_other_and_records_what_the_grader_picked` and the `judge_view` asserts in `only_unclassified_judgments_of_the_last_version_are_judged_again` cover it, and the report prints what the
+  `no_job_agrees_with_other_and_records_what_the_grader_picked` and the `judge_view` asserts in
+  `an_earlier_versions_analysis_stays_only_with_a_kind_on_todays_list` cover it, and the report prints what the
   second reader said for no-job tasks.
 
 ### DC-010 — An `Option` serialised to JSON loses the difference between "absent" and "null"
@@ -203,8 +270,8 @@ summary: >-
 - **Sweep:** `grep -rn "keys().next()" crates`: the two judge sites only.
 - **Control:** `main_model` picks the entry that cost most, else wrote most; test
   `the_judge_model_is_the_one_that_did_the_work_not_the_first_key`. Copilot's entry shape is not recorded,
-  so there it still keeps the first key (marked `assume:` in the code). Rule: never read meaning from a
-  JSON map's key order.
+  so there it still keeps the first key (marked `assume:` in the code). `open(P-1)` Rule: never read meaning
+  from a JSON map's key order.
 
 ### DC-015 — A fact the judge always hedges, read as unknown, demotes the rungs it should support
 - **Signature:** golden g1 cases h02, h11, h20: every run said F6 (output checked) yes at 0.5 to 0.55, under
@@ -231,7 +298,9 @@ summary: >-
   only shows on a slow shared runner.
 - **Instances:** 2026-11-03, Windows CI, found by the Copilot capture thread (passed on re-run).
 - **Sweep:** `grep -n "recv_timeout(TICK)" crates`: the writer loop is the only idle-scheduled work; its tick
-  also prunes and expires stale cards (harmless to delay; left on the tick).
+  also prunes and expires stale cards (harmless to delay; left on the tick then). Since then a stale tip is also
+  expired wherever a tip is decided or handed over (the callers of `Service::expire_stale`); the prune is still on
+  the tick alone.
 - **Control:** the writer loop drains a non-empty spool before any command; test
   `e2e_spooled_frame_goes_in_at_the_next_command_not_the_idle_tick` (red without the fix). Rule: work that
   must happen soon is triggered by the event that makes it needed, never only by an idle timeout.
@@ -261,8 +330,8 @@ summary: >-
   `import:<tool>:<session>:<seq>`), so no key collides. The overlap only exists once a person both runs the
   hooks and imports history, and VS Code's live surface (`vscode`) differs from the file's tool
   (`copilot-cli`), so even a session-id join by surface misses it.
-- **Instances:** 2026-11-02 reinstall + import (noted then, not fixed); measured 2026-11-03 by the
-  intent-sessions thread.
+- **Instances:** 2026-11-02 reinstall + import (noted then; fixed by this entry's control); measured 2026-11-03
+  by the intent-sessions thread.
 - **Sweep:** every reader of `import_event`/`import_session` (`grep -rn "FROM import_" crates`): only the task
   list builds tasks; the judge, task detail and kind label read prompts by the task list's member ids. Data-tab
   counts (`imported_sessions`, `imported_events`) count stored rows, which is what they say.
@@ -282,8 +351,9 @@ summary: >-
   linters and evals.
 - **Instances:** 2026-11-03, Copilot eval on the laptop (68 premium requests): 4 of 6 rung misses.
 - **Sweep:** every command in golden g1 (`jq` over `steps[].command`): r04's `pre-commit run` was missed too
-  (added); r02's `sha256sum -c` is still not a check (left: the model placed r02 right from the text). Same class elsewhere: any log fact rendered as trusted (`agent edited files`, `sub-agents`,
-  `spec named`) is an allow-list too.
+  (added); r02's `sha256sum -c` is still not a check (left: the model placed r02 right from the text). Same class
+  elsewhere: any log fact rendered as trusted (`agent edited files`, `sub-agents`, `spec named`) is an allow-list
+  too. `open(P-2)`
 - **Control:** fact set fs2 (linters, script names, test-name arguments); test
   `checks_are_read_as_command_lines_not_substrings` holds the four g1 commands and six near-misses; the Copilot
   eval runs on both providers before a fact-set change ships. Rule: a "trusted" device fact must say what it
@@ -301,7 +371,7 @@ summary: >-
   calls inside their prompts' windows, except 2 prompts below.
 - **Sweep:** the Copilot import reader closes a turn at the first `assistant.turn_end`; 2 prompts lost 248 tool
   calls that came after it, and 1 prompt's 314 sub-agent calls (and its `subagent.started`) are not counted.
-  Same family (an under-read stated as fact); its own change, not this one.
+  Same family (an under-read stated as fact); its own change, not this one. `closed(DC-021)`
 - **Control:** fact set fs3: `log_facts` keeps a yes seen in recorded turns and makes every no unknown when a turn
   is not recorded; the envelope says "not recorded" and how many prompts. Tests
   `a_turn_not_recorded_makes_a_no_unknown_and_never_none`,
@@ -469,8 +539,8 @@ summary: >-
   `e2e_install_new_connects_a_tool_installed_after_setup_once`; Home e2e "a tool that isn't installed says so".
 - **Sweep:** Copilot still counts as present when `~/.copilot` exists; Copilot CLI and VS Code agent mode both
   create it and both read the hook file AIQ writes there, so the folder is the right signal (assume: no other tool
-  creates `~/.copilot`; if one does, the same symptom appears for Copilot). `import` and `judge` read tool folders
-  only to find transcripts, so a bare folder gives them nothing to do.
+  creates `~/.copilot`; if one does, the same symptom appears for Copilot). `open(P-3)` `import` and `judge` read
+  tool folders only to find transcripts, so a bare folder gives them nothing to do.
 - **Rule:** detect a tool by the tool (its program or the files only it writes), never by a folder others can make.
 
 ### DC-029 — Background work whose start, progress and failure reason never reach the screen
@@ -496,12 +566,13 @@ summary: >-
   next step, so its kind read "AIQ isn't sure yet". 11 job × step × fact gaps in all (docs F1/F12/F3, questions
   F12/F3, runs F12/F3, every job F9).
 - **Why it survives:** `bundled_moves_…` asserted only that each job had *a* move at steps 1 to 3. One move per
-  step passed while the other facts of that step's guardrail had none, and step 4 was not checked at all.
+  step passed while the other facts of that step's guardrail had none, and step 4 had no check at all.
 - **Control (tests):** `pack::tests::every_guardrail_fact_a_job_can_fail_has_a_move` fails each fact the next
   rung's guardrail reads, for each job and step 1 to 4, on a task that can sit at that step, and asserts a move
   of that step and job names it. Red on bundled-8 with the 11 gaps; green on bundled-9.
 - **Sweep:** the guardrails are the only source of moves (`coach::moves_for`), so the test covers every way a
   move is chosen. F9 is unknown until it is read from the log, so `saved_workflow` is guide text only for now.
+  `open(P-39)`
 - **Rule:** test coverage against the rule's own inputs (each fact it reads), never against a count per group.
 
 ### DC-031 — A usage guard that runs after the paid work it guards
@@ -513,7 +584,11 @@ summary: >-
 - **Control:** `parse_opts` refuses `--record` with `--cases` before any call;
   `judge_eval::tests::record_with_cases_is_refused_before_any_call`.
 - **Sweep:** no other flag check sits after the paid loop in `judge_eval.rs` (read). `aiq label --eval` and
-  `aiq analyze --check` were not read for this shape (assume: they parse first; if not, the same loss repeats there).
+  `aiq analyze --check` were read on 2026-12-05: `check_cli` refuses a bad `--sample`, `--kind` or `--job`,
+  `eval_cli` a bad `--only` and `golden_cli` a bad `--with`, each before any call, and none checks a flag after its
+  calls. One sibling is open: the path after `--record` is first used after the paid calls, in `aiq analyze --eval`
+  and in `aiq label --eval --golden`. A path that cannot be written loses the answers, and `aiq analyze --eval`
+  still exits 0. `open(P-4)`
 - **Rule:** validate every argument before the first paid or slow call, never beside the step that uses it.
 
 ### DC-032 — An accessibility check that reads colours while a theme change is still fading in
@@ -539,7 +614,7 @@ summary: >-
   unguarded line only ran on the person's machine, and only failed there when Defender stepped in.
 - **Sweep:** `Start-Process` in packaging/windows: upgrade.ps1's five `-Relaunch` lines (now `Start-Home`) and its
   core start; install.ps1 lines 137–138 start the import and AIQ home as the last step of a manual install the
-  person watches, so an error there is shown to them; left as is.
+  person watches, so an error there is shown to them; left as is. `closed(DC-170)`
 - **Control (product):** `Start-Again` in upgrade.ps1: never throws, tries again after 1, 2, 4 and 8 s, skips a
   process already up, tries AIQ home through Explorer, and logs one `AIQ-UPDATE-CORE` / `AIQ-UPDATE-HOME` line for
   every outcome.
@@ -552,7 +627,7 @@ summary: >-
   not readable" right after "Rolled back to AIQ" (the test's stand-in hook was reading the log), and the rollback
   exited non-zero. Same class: the log write is best-effort too. **Control:** `Log` tries 5 times, 100 ms apart, and
   never throws; release.yml runs a `-Apply` with the log held open and wants exit 0. install.ps1's two log lines are
-  left: the person watches that run.
+  left: the person watches that run. `closed(DC-051)`
 
 ### DC-034 — A send that gives up on a timer and drops the frame without knowing whether it went out
 - **Signature:** 2026-11-08, Imran's laptop on 0.1.18: a Copilot CLI prompt (04:20:57Z) and a Claude Code prompt
@@ -568,7 +643,7 @@ summary: >-
 - **Sweep:** every `ipc::request` caller in crates/aiq: the prompt and Copilot ingest paths already spool on any
   error, timeout included (a duplicate is ignored by event id); `Shown` counts `AIQ-HOOK-SHOWN-UNSENT` and the
   tip stays deliverable; only the Stop path dropped the frame. Core side: `dispatch` drops a `TakeCard` when its
-  1024-deep channel is full, with no counter; noted, not changed (never seen full).
+  1024-deep channel is full, with no counter; noted, not changed (never seen full). `open(P-5)`
 - **Control (product):** `ipc::request_tracked` reports whether the whole frame was written. On a timeout the
   hook spools an unwritten stop (`stop-timeout-spooled`) and keeps `stop-timeout` for a written one, so the
   timing log now measures which case happens.
@@ -613,7 +688,7 @@ summary: >-
   the same way. Home Settings computed one check over words and labels together while the core kept two: now
   both use `check_guesses` per method. The accuracy pause (K6b) reads separate `aiq analyze --check` runs that
   keep running while it pauses, so it does not have this shape. `judge.rs` N3 is an all-time report line, not a
-  switch: left as is.
+  switch: left as is. `accepted(a report line, not a switch)`
 - **Control (product):** while a check holds tips, the core still makes and stores word guesses and still asks for
   labels; only the tip is held. The hold is logged once per core run (`AIQ-COACH-GUESS-LOW`, with the counts).
   `check_guesses` counts only the newest `2 × guess_check_min` checked guesses.
@@ -693,12 +768,14 @@ summary: >-
 - **Why it survives:** the label is right about the prompt and wrong about the task, so reading the prompt
   never shows the bug; only the score against later outcomes does, and no test held that score.
 - **Sweep:** other first-prompt decisions checked against the whole task: the word guess (4 of 4, too few to
-  say) and the Right-now card (reads the live session, not checked against analysis). Copilot labels used
-  Copilot's own model pick when no model was set while analysis used AIQ's default: fixed (`copilot_models`).
-- **Control (product):** `label::NOT_COACHED` (troubleshoot labels never coach); labels use the analysis models.
+  say) and the Right-now card (reads the live session, not checked against analysis). `closed(DC-171)` Copilot
+  labels used Copilot's own model pick when no model was set while analysis used AIQ's default: fixed
+  (`copilot_models`).
+- **Control (product):** `label::EARN_JOBS` (a question label coaches only once its own labels cleared the bar; its
+  first form, a list named NOT_COACHED, kept troubleshoot labels from coaching); labels use the analysis models.
 - **Control (tests):** `label_replay_gate` (synthetic set, prompt pinned by `PROMPT_VERSION` and text, 8-in-10
   floor, coverage floor, injection), `measured_labels_clear_the_bar` (real measured labels, no text),
-  `accept_needs_a_pack_job_a_named_kind_and_both_confidences_at_the_bar`; `aiq label --eval` exits 3 under the bar.
+  `accept_needs_a_pack_job_at_its_bar_and_keeps_the_kind_only_when_sure`; `aiq label --eval` exits 3 under the bar.
 - **Rule:** when a model predicts something checked later against a fuller reading, measure it against that
   reading on real data before it acts, keep the measurement as a replayed fixture, and fail CI when it drops.
 - **Recurrence (same day):** the first fix (troubleshoot labels only) was chosen on 10 confident labels and
@@ -734,7 +811,7 @@ summary: >-
   old. Each release writes new exes, so the window reopens on every update.
 - **Sweep:** every place AIQ starts its own exe from a script host: upgrade.ps1 (core and AIQ home after a swap:
   PR #170 starts them through Explorer first), the Copilot status line (cmd.exe; this fix), install.ps1's last
-  step (starts the import and AIQ home while the person watches; left). Hooks are started by the tools directly;
+  step (starts the import and AIQ home while the person watches; left `closed(DC-170)`). Hooks are started by the tools directly;
   the tip pop-up starts powershell.exe itself, not an AIQ exe.
 - **Control (product):** `aiq-statusline.exe`, the same file across releases (U5n); upgrade.ps1 starts through
   Explorer (U5m).
@@ -754,7 +831,8 @@ summary: >-
   "hi".
 - **Sweep:** other first-prompt-only decisions: the word guess (runs once at the first prompt; a sure word guess
   needs no retry, and an unmatched one falls to the label, which now retries); the Right-now card (reads the live
-  session each time, not one-shot); the label's `NOT_COACHED` question rule (a sure answer, not a vague one: left).
+  session each time, not one-shot); the label's question rule (`NOT_COACHED` then, `EARN_JOBS` today; a sure
+  answer, not a vague one: left).
 - **Control (product):** one second label try per task from the next prompt with at least 4 content words
   (`RETRY_MIN_WORDS`), at most two labels per task (`MAX_LABELS_PER_TASK`), counted as funnel step `label_retry`.
 - **Control (tests):** `next_rung::a_hi_then_a_real_ask_labels_the_real_ask_once_and_the_tip_shows` (one tip, one
@@ -778,7 +856,7 @@ summary: >-
   Claude's" was the expected result. The card took its last-activity time from counted events only, so it called a
   busy tool idle and never showed the loss.
 - **Sweep:** import's rule RC (`import::automated`, `"RC"`) still sets aside a whole imported session: same shape,
-  not changed here (past sessions only; a follow-up). The folder rules (`template`, `burst`, `folder`) set aside a
+  not changed here (past sessions only; a follow-up). `open(P-6)` The folder rules (`template`, `burst`, `folder`) set aside a
   folder, but H ≥ 2 keeps a session where a person sends a second prompt, and the card now names their activity.
   The `aiq-check` rule is folder-only on purpose (AIQ's own test folders).
 - **Control (product):** rule RC decides per turn. A prompt counts when its own transcript record is the person's
@@ -836,7 +914,7 @@ summary: >-
   found its element.
 - **Sweep:** the tour's nine steps (all rewritten). Other copy that restates a window already reads it from the
   snapshot (`Tasks` header `progress_days`, Tips `daily_cap`, Home `shift_days`). Not swept: the Rung guide and the
-  landing page.
+  landing page. `open(P-7)`
 - **Control:** tour bodies are functions of the snapshot; `tour.test.ts` sets odd values (47, 23, 19) and fails if
   any step types a digit or misses one, and checks the tips step names every tool that shows tips. The e2e asserts the
   example data fills what each step names (a growing habit under the ladder map and on Habits, a set-aside folder
@@ -888,7 +966,7 @@ summary: >-
   the core's budget (one a session, 30-min quiet, 72 h same tip). Tools step: Copilot CLI tips also show in the
   conversation (`copilot_tip_in_chat`, default on). Analysis step already reads `judge_daily_tasks`; Privacy and
   Your history steps match current behaviour. Specs D3 and H9 updated. Not changed: the signed-off mockup
-  (`docs/mockups/aiq-home.html`), a historical record.
+  (`docs/mockups/aiq-home.html`), a historical record. `accepted(a signed-off mockup is a record of that day)`
 - **Control:** `apps/home/src/tipsCap.tsx` is the only place the choices (`CAPS`, `MAX_CAP`) and the rules line
   (`TIP_RULES`) live; Settings and Setup both render `TipsCap`. The setup e2e asserts the setup group's buttons are
   exactly 5 / 15 / 30 / Custom, Custom sets 8, and the stale sentence is gone.
@@ -945,12 +1023,12 @@ summary: >-
 - **Why it survives:** judge.log kept the message for analysis calls, so the gap looked closed. The label path was
   copied from the judge path without its log line. Tests checked the stored outcome, which was right.
 - **Sweep:** every external call AIQ makes and where its failure text goes. Analysis calls go to judge.log (kept).
-  Label calls now write `why <task> <message>` to label.log. Update checks keep `check_error` in the updater
+  Label calls now write `why <task> <message>` to label.log (a cause word since DC-110). Update checks keep `check_error` in the updater
   state. Hook errors go to hook-errors.log. A person can now hand all of these over in one scrubbed file
   (design diagnostics-file).
-- **Control (tests):** `a_failed_call_writes_the_tools_own_words_to_label_log_and_not_to_the_store` and
-  `a_failed_label_carries_the_tools_words_scrubbed`. The second proves the message reaches the diagnostics file,
-  scrubbed.
+- **Control (tests):** `a_failed_call_writes_only_a_cause_word_to_label_log_and_nothing_to_the_store` and
+  `a_failed_label_carries_only_its_cause_word`. The second proves the cause reaches the diagnostics file. Both were
+  renamed with DC-110: the log line holds a cause word and never the tool's own words.
 - **Rule:** a failure that happens on someone else's machine is recorded with its cause, and the person can hand it
   over in one step, with nothing private in it.
 
@@ -967,6 +1045,7 @@ summary: >-
 - **Sweep:** every append-only record a script or AIQ writes. `upgrade.ps1` and `install.ps1` now share the rule.
   The Rust logs (`aiq.log`, `label.log`, `judge.log`, `hook-errors.log`) open with Rust's default share mode and
   are appended by AIQ only; a held file there makes the write fail into `tracing`, unmeasured (no report so far).
+  `open(P-8)`
 - **Control (CI, release.yml):** with the log held, the `AIQ-UPDATE-NOT-NEWER` line must be in
   `upgrade-log-held.txt` with "could not be written: <reason>"; the next run must bring it back into
   `upgrade-log.txt` and remove the held file.
@@ -996,7 +1075,7 @@ summary: >-
 - **Sweep:** every empty list in the old `tour.json`: `tip_funnel` (this one), `aside` and `starting` (Right now's
   idle and starting states, which the tour's open task replaces by design), `accuracy_paused` and `droughts`
   (shown only when something is wrong). Steps 1, 7 and 9 also read on the rendered tour. Not covered: Rung guide and
-  Your data, which the tour does not visit.
+  Your data, which the tour does not visit. `accepted(the tour does not visit these two pages)`
 - **Control:** the tips step spotlights Tips this week, and the e2e asserts its "Why tasks had no tip" list on the
   example, so the card can't go back to empty unnoticed.
 - **Rule:** a section added to a page the tour visits extends `seed::tour` in the same PR.
@@ -1029,7 +1108,7 @@ summary: >-
   never the designed 1. The task page showed one sentence for queued, waiting out a retry, given up and blocked.
 - **Why it survives:** the laptop has one `copilot` on PATH, so every measured call ran the real CLI; the queue tests
   built one failed call per try; no test asked what the task page says for a task that isn't analyzed.
-- **Sweep:** every `find_exe` caller (Claude Code `claude`: no stand-in seen, left as is; Copilot: now
+- **Sweep:** every `find_exe` caller (Claude Code `claude`: no stand-in seen, left as is `open(P-9)`; Copilot: now
   `find_copilot`); every outcome the Copilot and Claude Code providers can return (only `missing` and
   `not_signed_in` block a tool, and now neither counts against a task); every reader of the back-off and give-up rules
   (the judge queue, Home's waiting count, the task page: now one `aiq_home::retries`).
@@ -1077,7 +1156,7 @@ summary: >-
   159 VS Code Stops), so nothing looked at those tools' turns.
 - **Sweep:** every tool whose hook names no transcript (VS Code, Copilot CLI): now rule FAST. Claude Code keeps
   its record-based rule. Imported history: not covered (import reads the tools' own logs, which mark turns
-  differently); left as a next step.
+  differently); left as a next step. `closed(DC-164)`
 - **Control:** `a_long_prompt_just_after_a_turn_end_was_sent_by_a_hook` (domain bounds) and
   `a_long_prompt_a_turn_end_hook_sends_is_left_out_with_its_stop` (core: the hook prompt and its Stop left out;
   short, pasted and 5-second prompts kept).
@@ -1103,6 +1182,7 @@ summary: >-
   `typed_gate`, RC release) and Copilot mid-turn messages. Held events leave `rc_held` before they are ingested
   again, so the check skips only true copies. Not covered: a copy of a first prompt the automation guard holds
   (`held`, not stored yet) still reaches the guard a second time; not measured, left as a next step.
+  `closed(DC-123)`
 - **Control:** `ingest_inner` drops an event already stored or already waiting, before any rule; the core test above.
 - **Rule:** dedupe at the door, before any rule that keeps state, not only where the row is written.
 
@@ -1135,8 +1215,9 @@ summary: >-
 - **Sweep:** every write `sync.rs` makes across the link: change files, `computer.json` (both now go through one
   `write_whole` that retries the rename and then writes in place), and the status file (local). The reader already
   rejects a file whose line count doesn't match its header, so writing in place is safe. The cause of the refused
-  rename (a scanner holding the fresh file is the leading guess) is still **not measured**. The new
-  `sync rename refused` warning in `aiq.log` records the OS error text the next time it happens.
+  rename (a scanner holding the fresh file is the leading guess) is still **not measured**. `closed(DC-091)` The new
+  `sync rename refused` warning in `aiq.log` records the OS error text the next time it happens (it did, four times
+  on 2026-11-15: OS error 5, a file the other computer held open; DC-091).
 - **Control (tests):** `a_file_that_will_not_copy_to_the_laptop_still_lets_the_laptop_see_the_devbox` (red before
   the fix), `a_rename_the_drive_refuses_still_leaves_the_whole_file_and_no_part`, and
   `a_rename_that_works_on_a_later_try_is_used`.
@@ -1154,7 +1235,7 @@ summary: >-
 - **Sweep:** ingest (`service::automated`, now rules TOOL and AGENT before rule FAST, all surfaces) and every reader
   of live prompts that builds tasks (`aiq_home::task_list`, which also feeds the analysis queue through `own_tasks`).
   Imported sessions keep the import's own rule. Not covered: a tool's hook text such as `tacit:` (35 rows), which
-  rule FAST only catches inside 5 s.
+  rule FAST only catches inside 5 s. `closed(DC-163)`
 - **Control (tests):** `a_sub_agents_brief_and_tool_written_prompts_are_not_counted` (core),
   `sub_agent_briefs_and_tool_written_prompts_are_not_tasks` (Home, rows already stored or synced),
   `tool_written_openings_are_not_typed`, `a_brief_naming_another_session_lists_that_id_once` (domain).
@@ -1201,6 +1282,8 @@ summary: >-
   length), the TOOL rule (no human words = not typed), Home's task list, the task page, and the analysis turns.
   Rows stored before the fix are unwrapped at read time. Not covered yet: `session_events` (live trend) and
   `prompts_for_rebuild` read raw text; `tacit:` hook text and mid-session agent messages are not envelopes.
+  `accepted(rows stored since this fix hold the person's own words, and the two readers look back a week at most)`
+  The hook text became DC-163 and the messages between sessions DC-166. `closed(DC-163)` `closed(DC-166)`
 - **Control (tests):** `an_envelope_counts_only_the_persons_own_words` (domain),
   `an_envelope_is_stored_as_the_persons_words_and_one_without_them_is_not_typed` (core),
   `an_envelope_shows_the_persons_words_and_one_without_them_is_not_a_task` (Home snapshot + task page).
@@ -1218,7 +1301,8 @@ summary: >-
 - **Sweep:** every reader of a tool's newest call (`newest_judge_call_per_provider`, new `tools_down`) is now limited to
   this computer's rows. Home's banner (`Banners`, every page) and the status line (`Service::quiet_line`) both read
   the same store query. Not covered: Claude Code's own conversation (signed out, Claude Code says so itself) and
-  VS Code notifications. Seen, not fixed here: `judge_calls_since` (Home's "today" count) also counts synced rows.
+  VS Code notifications. `open(P-10)` Seen, not fixed here: `judge_calls_since` (Home's "today" count) also counts
+  synced rows. `closed(DC-075)`
 - **Control (tests):** `a_tool_is_down_from_the_first_of_its_unbroken_signed_out_calls_and_up_after_one_good_call`
   (store), `copilot_status_line_says_analysis_is_stuck_until_the_tool_is_signed_in_again` (core), e2e "an expired
   sign-in shows on every page of a settled install, with since when and the one button".
@@ -1233,9 +1317,10 @@ summary: >-
   isn't `copilot` (a Node runtime, or a Copilot that moved after updating itself) replaced the good path. With it
   gone, the only candidate was the PATH stand-in, and `pick_working` returned a lone candidate without checking it.
   Inferred from the code; the Devbox's file was not read.
+  `accepted(the fix checks every pick and keeps every program that worked, whatever that file held)`
 - **Sweep:** every reader of the hook-seen path (`find_copilot`, the only caller of `copilot_exe`); every place a
   pick is kept (`copilot-exe.txt`, written only by `find_copilot`). The Claude Code finder (`find_exe("claude")`) keeps
-  no pick and has no stand-in reported.
+  no pick and has no stand-in reported. `open(P-9)`
 - **Control (tests):** `a_hook_from_another_loader_never_erases_the_copilot_that_worked` (core),
   `analysis_keeps_calling_the_copilot_a_hook_ran_from_and_never_keeps_a_broken_pick`, and the updated
   `pick_working` cases.
@@ -1251,7 +1336,7 @@ summary: >-
   it runs.
 - **Sweep:** every reader of a hook-seen path (`copilot_exe`, `copilot_programs`, `record`) undoes the rename.
   `find_copilot` also looks in Copilot CLI's own `~/.copilot-cli/<version>/` folders, newest first. Claude Code's
-  finder reads PATH only and has no such report.
+  finder reads PATH only and has no such report. `open(P-9)`
 - **Control (tests):** `a_hook_from_another_loader_never_erases_the_copilot_that_worked` (rename undone, versions
   newest first); every candidate check is logged to judge.log (`copilot-check …`), so the next case is measured.
 - **Rule:** a path read from a running process can be mid-update. Map it back to the program's stable name, and also
@@ -1269,11 +1354,11 @@ summary: >-
 - **Why it survives:** the hook read the log with `Select-String`, whose open in Windows PowerShell can conflict with
   `Add-Content`. Each collision is short, so it fails rarely. A delayed line is correct product behaviour (nothing is
   lost), so only a watcher with a deadline notices. Inferred, not measured: exactly which open denies which; the
-  timing above is measured.
+  timing above is measured. `accepted(the hook now opens the log with full sharing, whichever open it was)`
 - **Sweep:** release.yml and packaging/windows/tests: the hook is the only reader of a log while upgrade.ps1 is still
   running. Every other check reads after the run has exited. Product readers (`aiq status`, scanners, a tail) can
   delay a line the same way. The line is held, not lost, but a held line that is a run's last line waits for the
-  next run's first line. Not changed here.
+  next run's first line. Not changed here. `open(P-11)`
 - **Control (test):** the hook now reads with share Read+Write+Delete through `IO.File.Open`, reads
   upgrade-log-held.txt too, and records where it saw the line and how many reads failed. On failure the step prints
   the log's last lines with their write times and the held file, so the next failure is measured.
@@ -1305,6 +1390,7 @@ summary: >-
   and "tomorrow" untrue (the next check downloads again, within 15 minutes while Home is open). The diagnostics file
   held neither upgrade-log.txt nor update.json, so none of this could be read without copying files by hand. What
   held aiq.exe was not logged; a hook that started after Stop-Aiq is inferred, not measured.
+  `accepted(the install now renames a held file aside whatever holds it, and logs the holders)`
 - **Why it survives:** `-Apply` stopped AIQ, then copied the new exe over the old one. Any process that starts or
   survives between the stop and the copy makes Windows refuse the overwrite. The CI runner has no hooks firing, so
   the race never happened there. The failed copy also overwrote `.old` with the current version first, so "Go back"
@@ -1345,6 +1431,7 @@ summary: >-
 - **Rule:** the code that installs a release must be the release's own, verified like the rest of it. A fix to an
   installer must not depend on the old installer working. Honest limit: this only helps machines whose bin script
   already hands off; a machine stuck before that still needs one install by other means.
+  `accepted(an installed script cannot be changed from here; the one-command install is the other means)`
 
 ### DC-073 — A task boundary that counts the person's silence while the agent works
 - **Signature:** 2026-11-13. Imran: "why are no tasks being classified as orchestrated?" Of 1,090 analyzed tasks on
@@ -1383,7 +1470,7 @@ summary: >-
   restarted within minutes of the last prompt, and with ids that carry their time.
   **Fix:** the live side knows a task for `TASK_MEMORY_MS` (a week) after its last activity. `prune`, `agent_stop`
   and the replay at start read that one constant, and the replay sorts as the read views do (time, a prompt before a
-  turn end, id). Read views are not changed, so no task and no analysis changes. The replay now reads a week, not 30
+  turn end, id). Read views stay as they were, so no task and no analysis changes. The replay now reads a week, not 30
   minutes: 165 ms for four times the busiest week measured (2,012 prompts of 1,907 characters, release build). The
   core logs its rows, tasks and time at each start ("live tasks replayed from the store").
   **Sweep:** every reader of the live task goes through `Engine::task_id`: `redecide_held`, `later_prompt`,
@@ -1397,7 +1484,7 @@ summary: >-
   on one computer).
   **Not changed here:** `open_task` (the Right now card) and the analysis queue treat a task as finished 30 minutes
   after its last activity, also while its agent still works on it. All read views agree on that, so it is no
-  difference between readers; whether such a task should show as open is the owner's decision.
+  difference between readers; whether such a task should show as open is the owner's decision. `open(P-12)`
   **Class control:** crates/aiq-core/tests/service.rs
   `the_live_task_is_the_read_views_task_through_idle_ticks_and_core_restarts`. After every step of a random history
   of prompts (a third with hash ids), turn ends, waits, idle ticks and core restarts, on two Copilot CLI sessions and
@@ -1443,6 +1530,9 @@ summary: >-
 - **Signature:** 2026-11-13, after 0.1.59. judge.log said `run judged=24 ... waiting=0` while about 70 more outdated
   tasks had left the queue. Alpha could not tell whether AIQ would release them later or they no longer qualified.
   They were restamped (log facts unchanged, no model call), which the line never counted.
+- **Why it survives:** the run line names the Report's fields one at a time, and no test compared the line with
+  the fields. A path that counted into a field the line does not name left no trace, and the line still read as a
+  full account of the run.
 - **Sweep:** the Report fields not in the run line: `restamped`, `skipped_no_text`. Both added.
 - **Control (test):** `the_run_line_says_how_many_were_restamped_or_had_no_text`.
 - **Rule:** a summary line accounts for every item that left the queue, by the path it took.
@@ -1456,7 +1546,7 @@ summary: >-
 - **Sweep:** every `rungLabel` reader in Home (strip, Right now, Day view, Kind chart axis, Tasks, Kinds, chips).
   On screen the number is now a badge before the name (`RungNo`, `Rung`); text (aria labels, titles) uses the
   name alone. Not swept: the terminal status line and `aiq progress` text (no counts beside the rung there);
-  follow-up if they confuse.
+  follow-up if they confuse. `accepted(no count stands beside the rung in those two texts)`
 - **Control (test):** `rungno.test.ts` fails if any Home source writes a rung name followed by "(1)"–"(5)" or the
   old template; e2e "rung numbers are badges, never \"(n)\" beside counts" reads the rendered Home, Tasks and Day
   text and checks the ladder's per-rung counts against the snapshot.
@@ -1471,6 +1561,7 @@ summary: >-
 - **Sweep:** every Home read of `event` for the live card (`live`, `seen`, `starting`). All three now carry the
   computer; the card names the other computer on each. Not changed (deliberately local): judge calls and their
   finder (`judge_call ... computer IS NULL`), `aiq show` with no id, `latest_session`, tip offers.
+  `accepted(each of these is about this computer only)`
 - **Control (test):** `right_now_shows_every_computers_open_task_and_names_the_computer` (a real sync change file;
   red with the old filter); e2e "nothing open: the other computer's newer turn is named"; unit "keeps this
   computer's last turn and names the other computer's".
@@ -1503,8 +1594,9 @@ summary: >-
   added a second signal for the same thing, and nothing ties a kind to the rules about what it names.
 - **Sweep:** every new or widened kind against every rule that keeps a task off the ladder or out of coaching.
   `progress`: fixed here. `run_ship/release`: the release-notice decision (kinds-recut K10) has the same shape and is
-  not built yet. `review`, `plan`, `deck`, `source_control`: no such rule. Not covered: a tip at task start is
-  decided before any analysis exists, so it reads neither signal (kinds-recut, "Gaps that stay open").
+  not built yet (built since: `NoRung::ReleaseNotice`). `closed(DC-083)` `review`, `plan`, `deck`,
+  `source_control`: no such rule. Not covered: a tip at task start is decided before any analysis exists, so it
+  reads neither signal (kinds-recut, "Gaps that stay open"). `open(P-13)`
 - **Control (tests):** `a_task_the_analysis_names_checking_on_progress_is_a_progress_check_whatever_its_words`
   (domain); `a_progress_check_has_no_rung_of_its_own_on_home` (Home snapshot; red with the kind ignored: the row
   read `("progress", "coach")`).
@@ -1521,7 +1613,7 @@ summary: >-
 - **Sweep:** both replay gates. Label: the assert is now a floor (19 in 20 parse) and the recorded totals pin the
   exact count, so a parser change still fails. Analysis (`replay_gate`): the same demand (`answered == calls` for
   each case). Its `j7` recording holds no such answer (84 of 84 parse), so it is unchanged. If a recording ever
-  holds one, pin it the same way there.
+  holds one, pin it the same way there. `open(P-14)`
 - **Control (gate):** `label_replay_gate`: the totals are equal, and `answered * 20 >= sent * 19`.
 - **Rule:** a gate on recorded answers pins what was measured. It never asks the sample to be clean.
 
@@ -1537,6 +1629,7 @@ summary: >-
 - **Control:** none automated yet. The change surfaces in design kinds-recut name the README screenshots. A gate
   would save each shot's visible text beside it and have the screen tests compare it with today's render; that
   makes every text change on those screens retake images, so it is a decision of its own and is not built here.
+  `open(P-15)`
 - **Rule:** after a change to names people read, run the scripts that make pictures from the data, and open the
   pictures.
 
@@ -1743,6 +1836,7 @@ summary: >-
 - **Sweep:** the versions AIQ stores: `JUDGE_VERSION`, `FACT_SET_VERSION`, `RUBRIC_VERSION` (background pass,
   `current_version`), label `PROMPT_VERSION` (new labels), `CHECK_VERSION` (next check, weekly re-check),
   `COPILOT_READER` (this one). Claude Code's reader has no version key: a change there reaches only new sessions.
+  `open(P-16)`
 - **Control (build):** `import::catch_up` runs in the background analysis pass, before analysis, when the person
   imported history once and a reader changed since; it reads past sessions again like `aiq import`, logs one line
   to judge.log, and a try that could not finish waits a day (`import.catch_up_ms`).
@@ -1763,7 +1857,8 @@ summary: >-
   count the folder. `install --help` fell through to the general help (exit 2), and `uninstall` / `forget` ask first.
 - **Control (build):** `main` answers `--help` / `-h` after any command (except `hook`) with that command's help
   lines and exits 0 before dispatch. `aiq import` refuses any argument other than `--dry-run` with exit 2 before it
-  opens the store.
+  opens the store. Only `import` refuses: every other command still runs when it is given a flag it does not know
+  (`aiq pause --hlep` paused AIQ and exited 0, run on 2026-12-05). `open(P-17)`
 - **Control (tests):** `tests/help_runs_nothing.rs`: `every_command_given_help_prints_its_usage_and_writes_nothing`
   (19 commands, both spellings, an empty home stays empty), `help_for_one_command_shows_only_its_lines`,
   `import_refuses_an_argument_it_does_not_know_before_reading_anything`. Red first: the 0.1.69 binary wrote
@@ -1809,7 +1904,7 @@ summary: >-
   copy can't see the new prompts). A computer silent for 14 days (`ELSEWHERE_HEARD_WITHIN_MS`) hands its tasks
   back. After one sync both stores agree on the newest analysis, so a version change is redone by one computer.
 - **Not covered:** two computers that analyze the same new task before either syncs still both pay once. Neither
-  can know of the other until a file arrives.
+  can know of the other until a file arrives. `accepted(neither computer can know of the other before a file arrives)`
 - **Control (tests):** `a_task_another_computer_analyzed_last_is_left_to_it` (red with the guard off: "the Devbox
   redoes it").
 - **Rule:** when two copies can share one id, "who owns it" must be decided from data both sides end up holding,
@@ -1828,7 +1923,7 @@ summary: >-
 - **Sweep:** kind rows and job rows (both through `rate`); a row whose tasks are all Uncertain (no rung at all) took
   the same early return. The live tip, Home's "could reach" and the reach split all read these rows. The funnel and
   dry-day note read `tip_path` steps, where progress checks fell into `label_not_coached`.
-- **Control (build):** `coach::next_habit_row`: when no move clears the majority, coach the habit these tasks show
+- **Control (build):** `coach::next_habits` (named next_habit_row at first): when no move clears the majority, coach the habit these tasks show
   least, from the lowest step at or above today with one not adopted, not flagged, and missing on most of at least
   `recurring_min` tasks where AIQ could see it (Uncertain tasks included, through `observe_seen`). A sure
   `ask_research`/`progress` label records `Step::ProgressCheck`, which leaves the funnel's tasks, lost list and dry days.
@@ -1911,6 +2006,7 @@ summary: >-
   merge takes it into main's history; for that the job checks out the whole history, and a run that cannot read
   the pull request's commits fails. It prints a path and a line number, never the text it found. A run that should
   have the address and does not fails; a pull request from a fork cannot read the secret and is not checked.
+  `accepted(a fork's run has no secret; the push to main after its merge is checked)`
 - **Control (tests):** `.github/scripts/test_private_names.py` runs in the same workflow before the check: a name
   planted in a logged prompt, a comment, a UTF-16 file, a path, a pull request description, a commit message of
   the pull request and a pushed commit message each fail, and no output holds the planted name. Red before the
@@ -1922,6 +2018,7 @@ summary: >-
   deletes the revision there.
 - **Not covered:** a branch that has no pull request yet (nothing runs until one opens); Actions logs; a fork. Old
   commits, tags and release files are unchanged: rewriting history is the owner's decision.
+  `accepted(a check on the server runs after the push; the rule for agents below is the control before it)`
 - **Rule:** a rule about a name that must never be written needs a check that reads the secret itself. An agent
   that knows a private name writes "the team's git host", never the name: in code, logs, commit messages and pull
   request text.
@@ -1944,9 +2041,9 @@ summary: >-
   the threat model and privacy review listed SQLCipher, signed packs, the WASM sandbox and signed updates as
   controls and had no rows for sync, updates, team tips or kind labels (brought up to date). Not swept here: the
   guide, README and landing page say Directed means you "check what it gives you" while the rule assumes the check
-  (review "Plans", three meanings of Directed); four specs and five ADRs past their review date.
+  (review "Plans", three meanings of Directed); four specs and five ADRs past their review date. `open(P-18)`
 - **Control (build):** the generator fingerprints the bodies of the rule functions its prose restates
-  (`RULE_SOURCES`: `checked`, `directed`, `delegated`, `place`, `rate`, `next_habit_row`, `moves_for`, `tip_pref`
+  (`RULE_SOURCES`: `checked`, `directed`, `delegated`, `place`, `rate`, `next_habits`, `moves_for`, `tip_pref`
   and others, plus `FACT_THRESHOLD`) into the doc. `--check` fails with "a rung or coaching rule changed" when one
   of them changes and the doc was not regenerated, and fails when a listed function is renamed or removed.
   `docs.yml` now runs on `rung.rs` and `coach.rs`. It cannot read the prose: it forces a look at the sentences, not
@@ -1966,7 +2063,8 @@ summary: >-
   stayed "Not run" in `docs/design/private-alpha.md` since the alpha started.
 - **Sweep:** release.yml steps (all over-itself or stand-in zips); `packaging/windows/tests/*` (network stand-ins);
   `aiq-store` tests migrate stores built by this build's own earlier migrations (`Store::open_with(.., &MIGRATIONS[..n])`
-  in tests/store.rs and tests/sync.rs), never a store a released build wrote. Not covered still: going back across a store-format change (finding U, a separate fix).
+  in tests/store.rs and tests/sync.rs), never a store a released build wrote. Not covered still: going back across
+  a store-format change (finding U, a separate fix). `open(P-19)`
 - **Control (CI gate):** the release workflow's `upgrade-from-published` job
   (`packaging/windows/tests/upgrade-from-published.ps1`): installs the newest published release older than the build
   with its own install.ps1, seeds the store through that release's `aiq import`, hooks and settings, updates with that
@@ -2032,7 +2130,7 @@ summary: >-
 - **Sweep:** `prompt_text_seen` was the only text-equality match in the store; the import path dedupes by id. The
   counting line after the ingest used the same text check and is now `has_event` on the message's own id.
 - **Control (build):** `Store::prompt_text_near` matches the hook's copy by text **and** time (10 s,
-  `HOOK_COPY_WINDOW_MS`, with an `assume:` on the window).
+  `HOOK_COPY_WINDOW_MS`, with an `assume:` on the window). `open(P-20)`
 - **Control (test):** `a_steering_message_that_repeats_an_earlier_prompt_is_still_stored` (red: 2 of 4 stored).
 - **Rule:** a copy is the same event at the same moment. Never dedupe a person's words by text alone.
 
@@ -2076,6 +2174,7 @@ summary: >-
 - **Sweep:** every outcome of `ingest_inner` (stored, any skip, the per-turn rule's decision for a held prompt).
   Held events (`rc-pending`) are not decided yet and are re-ingested by id, so they are not remembered until decided.
   Not covered: a copy that arrives after a core restart (the memory is in process; copies arrive within seconds).
+  `open(P-21)`
 - **Control (build):** `Service::decided`, the newest 4,096 decided event ids, checked before any rule.
 - **Control (tests):** `a_second_copy_of_a_scheduled_turn_is_not_stored`,
   `a_second_copy_of_a_held_first_prompt_does_not_rescue_it` (both red before).
@@ -2096,7 +2195,7 @@ summary: >-
   clears every imported table and travels already; `event` rows keep no text; `judge_call`, `kind_label`,
   `type_guess`, `signal` and `turn_action` hold no prompt text; `aiq export` reads the store and so follows it. Not
   swept: the core's in-memory detector on a computer that receives a delete keeps the text until the next restart
-  (the local delete rebuilds it); text a provider kept from an analysis call is outside AIQ.
+  (the local delete rebuilds it); text a provider kept from an analysis call is outside AIQ. `open(P-22)`
 - **Control (build):** the delete is a standing fact. `sync_apply`, `put_import_session` and the change-file sweep
   (`sync::scrub`) pass every row through `Forgotten::redact`, so a copy that arrives after its delete is cleared
   before it is stored. The core sweeps the standing deletes once at start. "Delete everything" writes
@@ -2123,7 +2222,8 @@ summary: >-
 - **Sweep:** kind rows and job rows (`coach::rate`, both paths); the live decision (`decide_kind`); every hold reason
   of the trigger engine (budget holds vs tip holds); the ready rule in the store; the session's waiting tip at a new
   task; the judge run loop and the check run loop (the check loop keeps its own two stops: it samples, so a streak there
-  costs few calls; next step if checks grow); Home's analysis state, banner, sidebar, task page and the status-line note.
+  costs few calls; next step if checks grow `accepted(the check samples, so a streak of failures there costs few calls)`);
+  Home's analysis state, banner, sidebar, task page and the status-line note.
 - **Control (build):** `coach::skipped` folds tips turned off or snoozed into the skip set with adopted habits; a
   flagged move is skipped, never the row's end (`TypeRow.flagged` keeps Home's Undo); rows carry ranked `candidates`
   and the live tip takes the first the person has not answered, skipping a move flagged for the task's own kind only;
@@ -2211,6 +2311,7 @@ summary: >-
   label.log (on that computer only; they share the tool, so the analysis note covers the tool's health). Sync's own
   errors are already in each computer's status. Update failures stay in that computer's `upgrade-log.txt`: the next
   instance of this class if a Devbox's updates fail (not seen yet: J4TX3 installs each release within minutes).
+  `open(P-23)`
 - **Control (build):** `analysis_health` keeps the newest outcome per tool (cause word, `exit=… out=… err=…`, calls
   failed in a row) and the picked Copilot version in `analysis-health.json`; sync writes it into `computer.json`, and
   every computer's `sync-status.json` lists it per peer. Never the tool's words (DC-110): `cause_and_shape` lets only a
@@ -2235,6 +2336,7 @@ summary: >-
   Rows stored before this or synced from an older AIQ: Home, analysis, labels and tips read them through
   `text::own_words` (`MODE_WRAPPERS`) and rule TOOL (the nudge's opening). Not covered: a Stop hook's text that
   Copilot logs as a queued message with no source (a Devbox hook's lines; rule FAST catches those sent within 5 s).
+  `closed(DC-163)`
 - **Control (build):** `copilot_log::turn_at` matches a live prompt to the main-line message Copilot stamps 0 to 66 ms
   after its hook (memory messages and steering messages never match); `Other` when the tool wrote it, the person's
   `content` stored when the hook sent a wrapper. A prompt whose message is not written yet waits, like Claude Code's
@@ -2262,14 +2364,14 @@ summary: >-
   with no log read: rule FAST widened to 15 s. Rows stored before this, on any computer: Home applies rule FAST to
   stored rows against stored turn ends (`not_typed_out`). Import: reads only `idle` and `steering` messages, so a
   `queued` hook message was never imported. Claude Code: its transcript says who typed each turn (not affected).
-  Not covered: analysis already run on such a turn keeps its result until the task is analyzed again.
+  Not covered: analysis already run on such a turn keeps its result until the task is analyzed again. `open(P-24)`
 - **Control (tests):** `turn_at_reads_a_turn_end_hooks_reason_as_the_hooks`,
   `a_long_prompt_a_turn_end_hook_sends_is_left_out_with_its_stop` (6.6 s now left out, 15 s counts),
   `a_long_prompt_just_after_a_turn_end_was_sent_by_a_hook` (domain unit), `a_stored_turn_end_hook_prompt_is_not_the_persons`.
 - **Measured (laptop store with synced Devbox rows, 2026-12-04, Copilot CLI and VS Code):** 7 prompts of 150+
   characters came 5 to 15 s after a turn end, none typed by the person (the 2 hook texts, an autopilot nudge, a
   scheduled prompt, a shell notification, 2 messages between agents). The log rule cannot be measured on the laptop:
-  no Copilot CLI session there has a blocking turn-end hook (one `hook.end` with `"output":{}`).
+  no Copilot CLI session there has a blocking turn-end hook (one `hook.end` with `"output":{}`). `open(P-25)`
 - **Rule:** a hook's running time is not a constant; when the tool logs what a hook said, match the turn to it, and
   keep any time window as a measured backstop only.
 
@@ -2281,7 +2383,7 @@ summary: >-
   case found. Nothing reads the prompts that *were* counted for automated signs, so a new shape stays counted until
   someone happens to see it. DC-162 even listed DC-163's case as "not covered", in prose only.
 - **Sweep:** the counted live prompts of every tool (`aiq_home::counted_live`, shared by the task list and the check).
-  Imported prompts: not checked (import reads Copilot's `content` and Claude Code's typed records only).
+  Imported prompts: not checked (import reads Copilot's `content` and Claude Code's typed records only). `open(P-26)`
 - **Control (alarm):** `aiq_home::typed_check` flags counted prompts with an automated sign: the same 40-character
   opening on 3 or more prompts of 150+ characters, or a long unpasted prompt 15 to 60 s after its session's turn end
   (tools with no transcript). It changes nothing. `aiq status` gives the count, `aiq typed-check` lists the groups,
@@ -2325,7 +2427,7 @@ summary: >-
   transcript keeps a `<command-name>/goal</command-name>` record, now read as typed). Autopilot is left out: it is the
   default way of working on the laptop, so it says nothing about the task. Not covered: the live per-turn estimate
   (`trend`) does not read modes; tasks already analyzed keep their analysis (j10 and fs5 kept); `/fleet` sub-agents'
-  own checks still don't reach the parent task (measured next).
+  own checks still don't reach the parent task (measured next). `open(P-27)`
 - **Control (tests):** `plan_mode_and_fleet_reach_the_analysis` (imported plan mode from Copilot's log, a plan carried
   out reads as a written plan, a dropped one does not, live `/fleet` from the stored wrapper and from `payload_meta`),
   `mode_of_reads_a_wrapper_or_a_typed_fleet_command`, `goal_is_a_mode_only_with_a_condition_typed_or_as_the_transcript_keeps_it`,
@@ -2379,7 +2481,8 @@ summary: >-
   one that doesn't answer is never kept.
 - **Control (tests):** `the_copilot_apps_own_program_is_called`.
 - **Not covered:** that the app's `copilot.exe` answers `-p` with the person's sign-in. This is unmeasured: AIQ can't
-  run programs on the laptop from here. `pick_working` logs each check (`copilot-check … works=`) in `judge.log`.
+  run programs on the laptop from here. `open(P-28)` `pick_working` logs each check (`copilot-check … works=`) in
+  `judge.log`.
 - **Rule:** find a tool's program by every way the tool reaches the computer, and check each one before you call it.
 
 ### DC-168 — A surface that runs through another surface's hooks, read with that surface's name and text shape
@@ -2409,8 +2512,8 @@ summary: >-
   `app_tasks_analyzed_with_the_apps_blocks_are_analyzed_again_once`, `client_name_reads_the_top_level_line_only`,
   `session_client_reads_the_sessions_workspace_file`, and Home's `taskTool` unit test.
 - **Not covered:** chats the app runs in GitHub's cloud leave nothing on the computer. Analysis still runs through
-  Copilot CLI: a person with only the app sees "can't run Copilot CLI". The current app version is unmeasured (the
-  laptop last ran 1.1.35).
+  Copilot CLI: a person with only the app sees "can't run Copilot CLI". `closed(DC-167)` The current app version is
+  unmeasured (the laptop last ran 1.1.35). `open(P-28)`
 - **Rule:** name a surface by the client the tool records, not by the hook that fired; read every tool's text through
   the one `own_words`, rules included.
 
@@ -2425,7 +2528,8 @@ summary: >-
   that repeats. The check had no fact the person chose: the mode was dropped at ingest from DC-162 to DC-165.
 - **Sweep:** both signs (`Repeat`, `SoonAfterTurnEnd`); every reader of stored text that relies on `not_typed_out` to
   take a mode's wrapper off: the check (fixed: reads `own_words`); the analysis reads the wrapper on purpose (DC-165);
-  Home's task list still shows an old row's wrapper text (unchanged here).
+  Home's task list still showed an old row's wrapper text then (unchanged in that change; today `not_typed_out` takes
+  a mode's wrapper off a stored row as well).
 - **Fix:** `typed_check` never flags an opening the person sent through a mode at least once (`payload_meta.mode` since
   DC-165, or `text::mode_of` on an older row's wrapper), and counts those prompts as `through_mode`; `aiq typed-check`
   names the count. Measured: 54 flagged before, 8 after.
@@ -2445,7 +2549,7 @@ summary: >-
   install and update, and its first-run starts (`aiq import`, AIQ home) were marked "left as is". On 1 Dec, Defender's
   antivirus also flagged that user's `aiq-home.exe` 0.1.71 ("virus or potentially unwanted software"). AIQ home has not
   started since, and the person kept opening an old 0.1.70 copy from outside `bin`, which says "wasn't installed from a
-  release". That second failure is a different class, followed up separately.
+  release". That second failure is a different class, followed up separately. `open(P-29)`
 - **Why it survives:** on Imran's laptop the same rule never refused these starts in 70 updates (no failed install
   step and no "unknown" version), so the measurement that closed DC-041 saw nothing. The rule judges cloud
   reputation, and each release ships new exe files, so whether a start is refused depends on the machine and the
@@ -2457,7 +2561,7 @@ summary: >-
   starts (through Explorer; AIQ home's windowless `--first-import` starts the core and the import). Marked
   `script-start-ok`: a first install with -NoLaunch, upgrade.ps1's direct fallbacks (tried only after two rounds
   through Explorer), and the version question to an aiq.exe from before 0.1.82. Not covered here: the Copilot status
-  line (cmd.exe starts `aiq-statusline.exe`), which needs a design first.
+  line (cmd.exe starts `aiq-statusline.exe`), which needs a design first. `open(P-30)`
 - **Control (tests):** `crates/aiq/tests/scripts_start_no_aiq_exe.rs` fails when a script line starts an AIQ exe other
   than through Explorer and carries no `script-start-ok:` reason (plus planted shapes). release.yml's install smoke
   test checks that aiq.exe's version details equal the release version and that install.ps1 recorded that version.
@@ -2508,7 +2612,7 @@ summary: >-
   rule). Red first: sixteen planted faults, twelve in a reader and four in the list, each failed the intended test.
   A new reader of one of these facts, or a new fact shown in two places, is added to that file.
   Not covered: the analysis queue (inside the `aiq` program), what the UI combines itself, the text the `aiq`
-  commands print, the VS Code and Claude Code readers, and a day's edge in a time zone other than UTC.
+  commands print, the VS Code and Claude Code readers, and a day's edge in a time zone other than UTC. `open(P-31)`
 
 ### DC-172 — A promise of "never blank" kept only on the fast path, so a slow answer still shows nothing
 - **Signature:** 2026-12-04, 0.1.82 bump PR #363, Windows release run: `e2e_copilot_tip_stays_until_opened_setting`
@@ -2517,6 +2621,7 @@ summary: >-
   (`RENDER_WAIT`) for the writer, then replied with an empty `TipLineReply` (and also when the queue was full), so the
   status line printed nothing. Reproduced with a writer that answers after 200 ms (red test). Why the Windows writer
   passed 50 ms on that refresh is Inferred, not measured (likeliest: a store write or a first build on a loaded runner).
+  `accepted(the fix holds for any late writer, whatever made this one late)`
 - **Why it survives:** #361 changed what the writer renders when nothing else shows, but the fallback for a late writer
   sat one layer out, in `dispatch`, and still meant "blank". Before #361 the tests expected `""` there, so a late reply
   and a correct one looked the same.
@@ -2558,7 +2663,7 @@ summary: >-
 - **Not covered:** a reply queued in the instant the poll gives up still counts as shown; the extension does not
   confirm that it drew the tip as the hooks do, so a tip it received and never drew (a window reload) counts as shown;
   a tip that waited while AIQ was paused reads `expired`; one tip a session means little in VS Code, where each turn
-  is a session. The class-level control, a test that follows every decided tip to exactly one recorded end under
+  is a session. `open(P-32)` The class-level control, a test that follows every decided tip to exactly one recorded end under
   random orders of events, came on 2026-12-05 (below).
 - **Control (tests):** crates/aiq-core/tests/service.rs:
   `a_vscode_tip_whose_reply_could_not_be_sent_is_not_shown_and_is_offered_again`,
@@ -2617,7 +2722,13 @@ summary: >-
   rules for typed turns is DC-059's and DC-123's.
   Beyond the fixed set, 34,000 random histories (2026-12-05, `PROPTEST_CASES`) found nothing further.
   Not walked: events that arrive late or out of order (the live task under those is DC-073's class control), a clock
-  or time zone that moves back, tips shown on another computer.
+  or time zone that moves back, tips shown on another computer. `open(P-37)`
+  Found on the way and left as they are, each the owner's call: a tip decided after its turn's end can be shown up to
+  four hours later (`READY_TURN_MAX_MS`), where a task is finished 30 minutes after its last activity;
+  `Store::held_card` reads a task's newest tip only, so an older held tip of the same task is not decided again (the
+  test's last check uses the same lookup); `offer_card_any` gives the VS Code poll nothing when its first candidate
+  is dropped, and the next poll gets the next one; after a core restart the Copilot CLI status line can take a
+  VS Code tip until the extension has asked once (that memory is in the core's process). `open(P-38)`
 - **Rule, added:** a random test is proven twice: by what it reaches (count the states its checks stand on, and fail
   when one is never reached) and by what it catches (plant each known bug and see it fail). A sweep asks where a
   state begins as well as where it ends.
@@ -2644,7 +2755,7 @@ summary: >-
   memories (`decided`, `rc_own`, `rc_matched`, `rc_checked`) hold no prompt: a prompt decided after a stop is matched
   without them, as every prompt replayed from the spool already is.
 - **Not covered:** frames the core has read from the pipe and not yet handled (milliseconds; longer behind a slow
-  command) and the same loop turn in which a prompt starts to wait; the set-aside first prompt above. A decided
+  command) and the same loop turn in which a prompt starts to wait; the set-aside first prompt above. `open(P-33)` A decided
   prompt whose file could not be removed (`AIQ-INGEST-HELD-KEEP`, tried again at each step) is read again at the
   next start: a stored one is dropped as a copy, a left-out one is decided again from its transcript.
 - **Privacy:** the file holds the frame as the hook sent it (secrets already removed), user-only, in the spool's
@@ -2694,10 +2805,10 @@ summary: >-
   `--task` lacked `read_app_blocks`, so "Try now" did nothing for a task the next pass then analyzed again. Both
   now call `analyzed_again`.
 - **Not covered:** the analyses the two rules already redid stay as they are; each is a real analysis (Imran's
-  card, 2026-12-04: old analyses are not redone). A rule keyed on a time is still allowed, and the second-pass test
-  sees one only while its time is ahead on the day the test runs. Home's "waiting" counts tasks with no analysis
-  at all (`aiq_home::analysis_state`), so work these rules send back never shows there; only "analyzed today"
-  moves.
+  card, 2026-12-04: old analyses are not redone). `accepted(the owner's card of 2026-12-04: old analyses are not redone)`
+  A rule keyed on a time is still allowed, and the second-pass test sees one only while its time is ahead on the day
+  the test runs. Home's "waiting" counts tasks with no analysis at all (`aiq_home::analysis_state`), so work these
+  rules send back never shows there; only "analyzed today" moves. `open(P-34)`
 - **Control (tests):** crates/aiq/src/judge.rs: `a_second_pass_asks_nothing` (one stored analysis per rule; a first
   pass through the real run, so each new analysis carries the stamps a real one gets; then a second pass, and the
   queue up to 400 days later, ask nothing. Red before on the fs5 row, and red with a rule changed to name its own
@@ -2741,12 +2852,14 @@ summary: >-
   go the other way round: the store has the row before the file is removed, and a file read twice is dropped as a
   copy or decided again (DC-122, DC-123, DC-174).
 - **Not covered:** a leftover of the old code: a file applied elsewhere while whole, then left cut short by a
-  second write in place that stopped, is removed and its number used again (three things at once; not seen). A
+  second write in place that stopped, is removed and its number used again (three things at once; not seen).
+  `accepted(three faults at once, in files only the old code wrote)` A
   store put back from an older copy keeps its folder's numbers, but rows only the lost store held are gone on this
   computer; the others hold them and never send rows back. After a skipped number the next file sends that file's
   rows a second time. A pass's own error codes reach the log and `sync-status.json` only: nothing in AIQ home
-  reads them, so a computer that cannot cut or copy says nothing on screen. No test yet compares what several
-  computers hold after random passes, stops and failures (the review's convergence test, still open).
+  reads them, so a computer that cannot cut or copy says nothing on screen. `open(P-35)` No test yet compares what
+  several computers hold after random passes, stops and failures (the review's convergence test, still open).
+  `open(P-36)`
 - **Control (tests):** crates/aiq-store/tests/sync.rs:
   `a_commit_while_the_file_is_written_neither_fails_the_cut_nor_loses_rows` (red before: `AIQ-STORE-WRITE`),
   `an_unmarked_files_number_is_never_cut_again_and_its_rows_go_in_the_next_file`. crates/aiq-core/tests/sync.rs:
@@ -2782,3 +2895,116 @@ summary: >-
   (crates/aiq-domain/tests/architecture.rs) lists the manifest's dependency tables.
 - **Rule:** a check that skips part of what it reads has a test of the skip itself: planted cases on both sides
   of every kind of thing it skips.
+
+### DC-178 — A workflow that runs only for listed paths, and a list narrower than what its checks read
+- **Signature:** 2026-12-04, test-gap review (finding R8-5), then a sweep of every path list. The release
+  workflow runs its install, update and start tests on a pull request only when the pull request changes a
+  listed path, and the list named single files. A change to the Copilot wrapper, to AIQ home's updater, to
+  `crates/aiq/build.rs` (the version details that `install.ps1` reads) or to the version itself reached those
+  tests only in the release run: the 0.1.81 version change touched no listed path. The Rust workflow missed
+  three reads of its own tests: the scripts under `docs/investigations`
+  (`read_only_scripts_never_open_the_store_immutable`, DC-090), the two files under `docs/team-tips`, and a
+  team tips file in any folder (`team_tips_files_stay_out_of_the_repo` walks the whole repository). Found by
+  reading. No escape is known.
+- **Why it survives:** a path list is written once, for the files the checks read that day. A check that
+  starts to read another file does not change the list, and a run that was skipped looks the same on a pull
+  request as a run that passed: no red mark and no line. `private-names.yml` (DC-099) had the answer already,
+  no list at all, and nothing carried it to the other workflows.
+- **Sweep:** every workflow with a path list on pull requests. `rust.yml`: the three reads added, and the docs
+  generator, which the new test reads. `release.yml`: the list is now everything that ships or decides how it
+  installs (any file in a crate, in AIQ home, in the VS Code extension and in the packaging folder, the
+  one-command installer, the workspace manifest and lock file). That is one more run of about 11 minutes on a
+  pull request that changes code (measured on #372's head: 10 min 10 s and 43 s), beside the Rust workflow's
+  own Windows job. `docs.yml`: its list already held every file its generator reads, and a test now holds it
+  there. `home.yml` and `site.yml`: read by hand, complete today (Home's tests read only `apps/home` and
+  `crates`). `private-names.yml` and the new `register.yml` take no list. `docs.yml` and `site.yml` also list
+  paths for a push to main, and the tests read the pull request lists only.
+  `accepted(a change reaches main through a pull request, where the list is tested)`
+- **Not covered:** no test derives the lists of `home.yml` and `site.yml`. The search for what the Rust tests
+  read sees a path written as one literal with a slash; a path built from one-word pieces and a walk of the
+  whole repository are named by hand in the test. `open(P-40)` The rest of finding R8-5 is the release run's
+  own gate, which this entry leaves as it was: what the draft job waits for, the reuse of the published
+  status-line program, the PowerShell 7 runs, the update switch and the moving build tools. `open(P-41)`
+- **Control (tests):** `crates/aiq/tests/workflows_pinned.rs`.
+  `the_rust_workflow_runs_for_every_file_its_tests_read` finds the files the Rust tests read (`include_str!`,
+  and paths joined to the manifest folder or to the repository's root) and fails when a change to one would
+  not start the Rust workflow; it also fails when its search loses one known read of each shape.
+  `the_docs_workflow_runs_for_every_file_its_generator_reads`,
+  `the_release_workflow_runs_for_everything_that_ships` and `whole_repository_checks_take_no_path_list` hold
+  the other lists. `the_path_matcher_reads_githubs_examples` and `the_pull_request_block_is_read_to_its_end`
+  test the two readers the others stand on. Red first: main's `rust.yml` failed on seven changes and main's
+  `release.yml` on six of eleven; seven more plants (a list entry taken out of `rust.yml` three times, out of
+  `docs.yml` and `release.yml` once each, and a path list added to `register.yml` and to `private-names.yml`)
+  each turned one test red.
+- **Rule:** a path list holds every file its workflow's checks read, and a test derives the list from the
+  checks where it can. A check that reads the whole repository takes no path list.
+
+### DC-179 — A register whose promises are prose: nothing reads them, so they go untrue in silence
+- **Signature:** 2026-12-04, test-gap review (finding R1-1). The register says what is known and left open
+  (in words such as "not covered", "left as is" and "not measured"), and it names the tests that hold each
+  class. Nothing read either. Eight open lines had already come true as defects that a person or the owner's
+  own measurement met, 0 to 29 days after they were written: DC-058's imported history became DC-164's 546
+  prompts counted as typed, and the install starts that DC-033 and DC-041 left became DC-170's blocked
+  install. The first run of the check on the register found 74 things: 66 sentences with no mark, 7 names in
+  Control fields that the code no longer had (DC-009, DC-039 twice, DC-050 twice, DC-096, DC-100) and one
+  entry with no "Why it survives" (DC-076). Read one by one against the code, the pass wrote 15 `closed` marks
+  (later work had closed them and no entry said so: DC-061's refused rename was measured by DC-091), 17
+  `accepted` marks for limits that stay, and 39 rows for what was open. One of the rows: `aiq pause --hlep`
+  pauses AIQ, because an unknown flag still runs the command (DC-093). The head's "Status counts" line was
+  untrue as well.
+- **Why it survives:** an entry is written once, in the session that fixed its defect, and is never read as
+  data after. A sentence about what was left has no owner once that session ends. A Control names its test in
+  prose, so a rename of the test leaves the old name behind and the entry still reads as covered.
+- **Sweep:** all 129 entries, every field. Each marked sentence was checked against the code as it is on
+  2026-12-05, never against the entry's own words. Other prose that later work relies on: the design docs
+  carry a review date in their front matter, and the rows say which are past it (P-18).
+- **Not covered:** the code's `assume:` lines and `simplify:` lines are promises of the same kind, and this
+  check does not read them. `open(P-42)` The check knows a promise by its wording. It holds 22 wordings, and
+  two of them ("not walked", "only for now") were added during the first pass; a sentence that says the same
+  in other words passes. `accepted(a check cannot read meaning; a wording that escaped is added to its list)`
+  A marker counts for every wording up to 350 characters before it in its field, so one marker can stand for
+  two sentences. `accepted(one marker for a short run of sentences is how the entries are written)`
+- **Control (CI):** `.github/workflows/register.yml` runs `docs/tools/register_check.py` on every pull request
+  and every push to main, with no path list (DC-178). It fails on an id that heads two entries; an entry with
+  no Signature, no "Why it survives" or no Control; a Control that names a test, a constant or a file the
+  repository does not have; a wording with no marker after it; a marker that names no row or no entry; a row
+  that no marker names; a row whose Entry cell and markers differ; and a read of less than a whole register.
+- **Control (tests):** `docs/tools/test_register_check.py`, 18 tests: each rule on a small register, clean and
+  with one fault planted.
+- **Rule:** a promise in a register is data. It carries a marker, an open one has a row that says when it
+  would matter, and what a Control names must exist. Work in an area starts at its rows.
+
+### DC-180 — A recording tied to version names kept by hand: the text it stands for can change, and the gate stays green
+- **Signature:** 2026-12-04, test-gap review (finding R5-1). The analysis gate (`replay_gate`) replays recorded
+  model answers, and it asked only that four version names in the recording equal four constants in the code
+  (`j11`, `fs6`, `r5`, `g5`). An edit to the system text, to the answer schema, to a golden case's message or
+  to the wording Copilot gets them in, with no change of a constant, kept the gate green on answers that came
+  from another text. Commit 6f3136d (#325) changed the recording's rubric name from `r4` to `r5` by hand:
+  right for a rule change, and the same edit of the prompt's name would have passed. The Copilot wording was
+  in no recording. The label gate held its system text whole in its recording, and not its answer schema or
+  its cases' messages. No escape is known: the code as it was at each recording (8b462a8 for the analysis,
+  d8c7b65 for the label) was built again on 2026-12-05 and gives the same hashes as today's code, so the text
+  has not moved under either recording.
+- **Why it survives:** a version name is a constant that someone has to remember to change, and the gate
+  compared names with names. The prompt went from j5 to j11 in a month, six changes, each one a chance to
+  forget.
+- **Sweep:** every gate on recorded model answers. `replay_gate` (analysis): pinned, see Control.
+  `label_replay_gate`: its schema and messages are pinned the same way. The Copilot wording is one function
+  for every Copilot call (`copilot_prompt`), and its hash is in the analysis recording. The accuracy check's
+  reader (`opus`) has no recording, so no gate stands on one. `evals/label/measured.json` holds real labels
+  from the label-1 prompt and says so; the tests on it check the acceptance rule and tie the start bar to the
+  file, and nothing ties the file to today's prompt. `open(P-45)`
+- **Not covered:** the pin holds the text. It does not hold the numbers or the model. A bless still takes any
+  drop on the recorded answers. `open(P-43)` Nothing compares the model that answers on a person's computer
+  with the recording's, and Copilot has no recording on today's prompt. `open(P-44)`
+- **Control (tests):** `prompt_pin` in `crates/aiq/src/judge_eval.rs` hashes the system text, the answer
+  schema, every golden case's user message (built with the fixed fence `PIN_FENCE`) and the Copilot wording.
+  `evals/judge/replay.json` carries the four hashes, and `replay_gate` compares them with today's before it
+  reads `AIQ_EVAL_BLESS`. `prompt_pin` in `crates/aiq/src/label.rs` does the same for the label's schema and
+  messages, in `evals/label/replay.json` and `label_replay_gate`. Red first: eight plants, each one text
+  changed with no version change (the system text, the envelope's wording, the schema, a golden case, the
+  label's message, schema and golden case, and the Copilot wording). Each turned its own gate red at the pin
+  and left the other green. With a bless set, each gate still failed on its plant and its recording was not
+  rewritten.
+- **Rule:** a gate on a recording compares the recorded input itself, or its hash, with today's, never only a
+  name for it. A bless takes a change of rules, never a change of what the model was sent.

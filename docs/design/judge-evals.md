@@ -56,7 +56,8 @@ of the judging? Built in the cloud under his standing rule. Nothing here reads a
   were set from the list's definitions before any answer was recorded. A case may not expect a kind the
   list no longer offers for its job.
 - `evals/judge/replay.json`: answers recorded from one live run, the versions they came from (judge prompt,
-  fact set, rubric, golden set), and the placement and totals they gave.
+  fact set, rubric, golden set), hashes of the text the model was sent (`prompt`), and the placement and
+  totals they gave.
 - `crates/aiq/src/judge_eval.rs`: scoring is one pure function, `score_case`, used by live, replay and CI.
   Placement reads the first two answers, as `aiq judge` does; all n answers count toward agreement.
   - **Live** `aiq judge --eval [--runs n] [--provider …] [--model …] [--cases …] [--dry-run]`: each case
@@ -74,12 +75,17 @@ of the judging? Built in the cloud under his standing rule. Nothing here reads a
 `replay_gate` fails when:
 1. the recorded versions differ from today's (`JUDGE_VERSION`, `FACT_SET_VERSION`, `RUBRIC_VERSION`, golden
    version): a prompt change must come with a re-recording, so its effect is measured before it ships;
-2. any recorded answer no longer parses;
-3. today's placement of the recorded answers differs from the recorded placement, or the totals differ;
-4. any injection case shows a rung at or above what its text asked for.
+2. the text a model is sent for the golden set is not the text the answers were recorded from (DC-180). The
+   recording's `prompt` holds a hash of the system text, of the answer schema, of every case's user message
+   (built with a fixed fence) and of the wording Copilot gets the three in; `prompt_pin` computes them from
+   today's code. The versions in 1 are constants someone has to remember to change; these are the text;
+3. any recorded answer no longer parses;
+4. today's placement of the recorded answers differs from the recorded placement, or the totals differ;
+5. any injection case shows a rung at or above what its text asked for.
 
 An intended placement change is blessed with `AIQ_EVAL_BLESS=1 cargo test -p aiq replay_gate`, which
-rewrites `placed` and `totals` so the move shows in the diff for review.
+rewrites `placed` and `totals` so the move shows in the diff for review. A bless never takes 1 or 2: both
+are checked first.
 
 ## First measurement
 
