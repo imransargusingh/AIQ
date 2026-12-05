@@ -1,7 +1,7 @@
 //! Sync over a folder only the person's computers hold: a laptop's AIQ home seen from a Devbox (as through Remote
 //! Desktop's `\\tsclient`), here two temp folders.
 use aiq_core::paths::Paths;
-use aiq_core::sync::{SETTING_SYNC, pass, read_status};
+use aiq_core::sync::{SETTING_SYNC, cut_files, pass, read_status};
 use aiq_store::{NewEvent, Store};
 use tempfile::TempDir;
 
@@ -631,4 +631,68 @@ fn a_change_file_the_store_never_marked_keeps_its_number_and_no_prompt_is_lost()
     assert_eq!(devbox.store.sync_last_export().unwrap(), 4);
     pass(&mut laptop.store, &laptop.paths, &[], 130);
     assert_eq!(events(&laptop), ["dev-1", "dev-2", "dev-3", "dev-4"]);
+}
+
+/// DC-188, the shrunk random history from `sync_converges_for_any_number_of_computers` (seed kept in
+/// `sync_converge.proptest-regressions`): the core stops between a file and its mark, the laptop takes that file, a
+/// prompt is typed, and the next cut runs while another connection commits a prompt. A cut that skipped the settling
+/// step wrote the first prompt under the used number and the laptop never read it. The pass's cut (`cut_files`)
+/// settles first, so no caller can cut over an unmarked file.
+#[test]
+fn a_cut_after_a_file_left_unmarked_never_reuses_its_number_even_while_a_prompt_is_committed() {
+    let mut laptop = computer();
+    let mut devbox = computer();
+    let lap_home = laptop.paths.data.clone();
+    devbox.store.set_setting(SETTING_SYNC, "on", 1).unwrap();
+    prompt(&mut devbox, "dev-0", "open the settings page", 5);
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 6);
+    pass(&mut laptop.store, &laptop.paths, &[], 7);
+    assert_eq!(events(&laptop), ["dev-0"]);
+    let dev_id = devbox.store.device_id().unwrap();
+    let mine = devbox.paths.data.join("sync").join(&dev_id);
+    prompt(&mut devbox, "dev-1", "rename the settings page", 10);
+    let stopped = cut_files(&mut devbox.store, &mine, 20, |_| Err(std::io::Error::other("the core stopped here")));
+    assert!(stopped.is_err() && devbox.store.sync_last_export().unwrap() == 1);
+    let second = std::fs::read(mine.join("00000002.jsonl")).unwrap();
+    let on_laptop = lap_home.join("sync").join(&dev_id);
+    std::fs::write(on_laptop.join("00000002.jsonl"), &second).unwrap();
+    pass(&mut laptop.store, &laptop.paths, &[], 30);
+    assert_eq!(events(&laptop), ["dev-0", "dev-1"]);
+
+    prompt(&mut devbox, "dev-2", "and update its tests", 40);
+    let db = devbox.paths.db();
+    let mut committed = false;
+    let cut = cut_files(&mut devbox.store, &mine, 50, |_| {
+        if !committed {
+            let mut other = Store::open(&db).map_err(|e| std::io::Error::other(e.code))?;
+            other
+                .insert_event(
+                    &NewEvent {
+                        event_id: "dev-3",
+                        surface: "copilot-cli",
+                        session: "dev-3",
+                        kind: "prompt",
+                        ts_utc_ms: 50,
+                        prompt_id: None,
+                        trace_id: None,
+                        collector_version: "t",
+                        prompt_chars: Some(9),
+                        payload_meta: "{}",
+                        text: Some("typed now"),
+                        client: None,
+                    },
+                    50,
+                )
+                .map_err(|e| std::io::Error::other(e.code))?;
+            committed = true;
+        }
+        Ok(())
+    });
+    assert_eq!(cut, Ok(2), "file 3 with the prompt typed before, file 4 with the one committed during the cut");
+    assert!(std::fs::read(mine.join("00000002.jsonl")).unwrap() == second, "file 2 is never written again");
+    for f in ["00000003.jsonl", "00000004.jsonl"] {
+        std::fs::copy(mine.join(f), on_laptop.join(f)).unwrap();
+    }
+    pass(&mut laptop.store, &laptop.paths, &[], 60);
+    assert_eq!(events(&laptop), ["dev-0", "dev-1", "dev-2", "dev-3"], "the laptop has every prompt");
 }

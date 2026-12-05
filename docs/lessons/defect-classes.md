@@ -3184,6 +3184,30 @@ an area, read its rows here: they are what earlier work knew and left.
   setting again (the file ignored), both tests fail.
 - **Rule:** a switch has one home. A copy is read at every use from that home, never joined at start only.
 
+### DC-188 — A step a caller must take first, kept by the caller: the second caller skipped it and a prompt went missing
+- **Signature:** 2026-12-05, found by `sync_converges_for_any_number_of_computers` (DC-181's class control) on a
+  pull request's Windows run, then on main on Linux with the same seed. Five computers: computer 0 left a change
+  file unmarked, computer 4 applied it, a prompt was typed on computer 0, and the next cut ran while another
+  connection committed a prompt. Computer 4 ended with the later prompt and without the earlier one. Cause: the
+  store's `sync_export` cuts the next number after the last mark, so it must run only after `settle_unmarked` has
+  marked a file already on disk (DC-176). Only its doc comment said so. The pass took that step; the test's two
+  fault steps called `sync_export` on their own, re-cut the used number with the new prompt in it, and the
+  computer that held the first file never read the second. In the shipped AIQ only the pass cuts files, so this
+  history ran in the test alone; no person's prompt was lost this way. `accepted(the pass was the only caller)`
+- **Why it survives:** the precondition lived in a comment and in the one caller that existed. The fault steps were
+  written to copy the pass and copied all of it but that step; a red result then reads as a product loss.
+- **Sweep:** every call of `sync_export`: the pass (now `cut_files`), the store's own tests and Home's test seeds,
+  which cut into a folder with no file left unmarked, and the two fault steps in `sync_converge.rs`, which now cut
+  through `cut_files`. No other code cuts a change file.
+- **Control (tests):** `cut_files` (crates/aiq-core/src/sync.rs) settles and cuts in one step, and the pass and both
+  fault steps use it, so no caller can cut over an unmarked file. The seed is kept in
+  crates/aiq-core/tests/sync_converge.proptest-regressions and runs first on every run.
+  `a_cut_after_a_file_left_unmarked_never_reuses_its_number_even_while_a_prompt_is_committed`
+  (crates/aiq-core/tests/sync.rs) is the shrunk history written out. Red first: with the settling line taken out of
+  `cut_files`, the seed, the 120 fixed histories of `the_sync_histories_walk_every_road` and the new test all fail.
+- **Rule:** a step that must come before another lives in the same function as that step, never in a comment for
+  the caller.
+
 ### DC-184 — An update tested on a store today's code wrote: the step a released AIQ took is never replayed
 - **Signature:** 2026-12-04, test-gap review (finding R6-2). Every update test built its old store with today's
   code: `Store::open_with(&p, &MIGRATIONS[..n])` and then today's writers (`crates/aiq-store/tests/store.rs`). So an

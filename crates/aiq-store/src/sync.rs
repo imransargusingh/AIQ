@@ -202,8 +202,9 @@ impl Store {
     /// to `write` (which must store it whole, e.g. write a temp file then rename), and only then mark it written.
     /// Returns None when there is nothing new. If `write` fails nothing is marked, and the next call cuts the same
     /// file again with the same number. If `write` stored the file and the mark then fails, or the program stops
-    /// between the two, the file is there unmarked: the caller looks for such a file before the next cut and passes
-    /// its number to `sync_skip_to` (the sync pass does), so a file another computer may hold is never cut again.
+    /// between the two, the file is there unmarked: it must be settled with `sync_skip_to` before the next cut, so a
+    /// file another computer may hold is never cut again. Cut through `aiq_core::sync::cut_files`, which does both
+    /// (DC-188).
     pub fn sync_export(
         &mut self,
         max_lines: usize,

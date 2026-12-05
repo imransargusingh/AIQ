@@ -327,6 +327,37 @@ fn settle_unmarked_with(
     Ok(())
 }
 
+/// Cut every new change file into `mine` (this computer's own folder), once no file there is unmarked: a number is
+/// never cut twice. The settling and the cut are one step so that no caller can cut without settling first: a cut
+/// over an unmarked file reuses its number, and a computer that applied the first file under that number never reads
+/// the second, so the rows only the second holds never reach it (DC-188). `after` runs once each file is whole and
+/// before its mark; the pass gives a no-op, and a test gives the faults the field showed (the core stopping there,
+/// another connection committing there). Returns how many files were cut, or the first error's code.
+pub fn cut_files(
+    store: &mut Store,
+    mine: &Path,
+    now_ms: i64,
+    mut after: impl FnMut(&Segment) -> std::io::Result<()>,
+) -> Result<u32, &'static str> {
+    settle_unmarked(store, mine, now_ms)?;
+    let mut n = 0;
+    while store
+        .sync_export(
+            MAX_LINES,
+            |seg| {
+                write_whole(&mine.join(seg_name(seg.seq)), seg.to_jsonl(env!("CARGO_PKG_VERSION")).as_bytes())?;
+                after(seg)
+            },
+            now_ms,
+        )
+        .map_err(|e| e.code)?
+        .is_some()
+    {
+        n += 1;
+    }
+    Ok(n)
+}
+
 /// Copy the whole change files in `from` (one computer's folder) that `to` lacks, or holds cut short, oldest first.
 /// A file still being written is left for the next pass, so a half file is never passed on and then kept.
 fn mirror(from: &Path, to: &Path) -> std::io::Result<u32> {
@@ -510,22 +541,8 @@ pub fn pass_within(
     if let Err(e) = store.sync_queue_all_if_never_sent() {
         st.errors.push(e.code.to_owned());
     }
-    // Cut every new file, once no file here is unmarked: a number is never cut twice.
-    let mut cutting = settle_unmarked(store, &mine, now_ms).map_err(|code| st.errors.push(code.to_owned())).is_ok();
-    while cutting {
-        let cut = store.sync_export(
-            MAX_LINES,
-            |seg| write_whole(&mine.join(seg_name(seg.seq)), seg.to_jsonl(env!("CARGO_PKG_VERSION")).as_bytes()),
-            now_ms,
-        );
-        match cut {
-            Ok(Some(_)) => {}
-            Ok(None) => cutting = false,
-            Err(e) => {
-                st.errors.push(e.code.to_owned());
-                cutting = false;
-            }
-        }
+    if let Err(code) = cut_files(store, &mine, now_ms, |_| Ok(())) {
+        st.errors.push(code.to_owned());
     }
     if write_self(&mine.join(SELF_FILE), &me_as(true)).is_err() {
         st.errors.push(aiq_contracts::codes::SYNC_WRITE.into());
