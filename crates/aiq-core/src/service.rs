@@ -174,6 +174,8 @@ pub struct Service<C: Clock> {
     copilot_home: Option<std::path::PathBuf>,
     /// The pause file (`Paths::pause_flag`), the one switch that AIQ home, the hooks and the status line read too.
     pause_flag: Option<std::path::PathBuf>,
+    /// The one list of counted tasks (`coaching::TaskList`); None reads every analysis.
+    task_list: Option<coaching::TaskList>,
     /// How far each live Copilot session's log has been read (bounded; a forgotten session is read again
     /// from the start, and stable event ids make that store nothing twice).
     log_offsets: std::collections::HashMap<String, u64>,
@@ -505,6 +507,7 @@ impl<C: Clock> Service<C> {
             label_wait: Default::default(),
             copilot_home: None,
             pause_flag: None,
+            task_list: None,
             log_offsets: Default::default(),
         };
         s.rebuild()?;
@@ -551,6 +554,11 @@ impl<C: Clock> Service<C> {
     /// A pause or resume whose ask never reached the core is followed at the next event, not at the next core start.
     pub fn set_pause_flag(&mut self, flag: std::path::PathBuf) {
         self.pause_flag = Some(flag);
+    }
+
+    /// Coach from the one list of counted tasks (the `aiq` program wires `aiq_home::tasks`), DC-171.
+    pub fn set_task_list(&mut self, f: coaching::TaskList) {
+        self.task_list = Some(f);
     }
 
     /// Wire the background labeller (the `aiq` binary does; must return at once, never wait on a model).
@@ -1061,8 +1069,21 @@ impl<C: Clock> Service<C> {
     pub fn coach_cache(&mut self) -> Result<&coaching::Cache, StoreError> {
         let now = self.clock.now();
         if self.coach.as_ref().is_none_or(|c| c.stale(&self.store, now.utc_ms)) {
-            let c = coaching::Cache::build(&self.store, &self.pack, now)?;
+            let listed = std::time::Instant::now();
+            let counted = match self.task_list.as_ref().map(|f| f(&self.store)) {
+                Some(Ok(ids)) => Some(ids),
+                Some(Err(e)) => {
+                    // Degrades to every analysis, as before the one list, and says so.
+                    warn!(error.code = codes::STORE_OPEN, error = %e, "coach.task_list could not be read");
+                    None
+                }
+                None => None,
+            };
+            let list_ms = listed.elapsed().as_millis() as u64;
+            let c = coaching::Cache::build(&self.store, &self.pack, now, counted.as_ref())?;
             info!(
+                coach.task_list_ms = list_ms,
+                coach.counted = counted.as_ref().map_or(-1, |c| c.len() as i64),
                 coach.cache_ms = c.build_ms,
                 coach.tasks = c.tasks.len(),
                 coach.neighbours = c.neighbours.len(),

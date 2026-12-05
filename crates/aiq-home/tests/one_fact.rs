@@ -70,23 +70,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
         "A code-change label under 0.7 on its job still gives a tip worded by its kind (that job's own bar is lower). \
          The card and the list name no kind.",
     ),
-    (
-        "estimate",
-        "kind-with-a-task-left-out",
-        "\"Could reach\" on the status line comes from the core's kinds, on the card from Home's (see kind row).",
-    ),
-    (
-        "kind row",
-        "code_change/fix_bug",
-        "The core counts every analyzed task. Home leaves out a one-prompt task whose folder was set aside later, so \
-         the kind has one task fewer there and no next step yet.",
-    ),
-    (
-        "milestone",
-        "code_change/fix_bug",
-        "The status line named this milestone and said \"see it in AIQ Home\". Home's list no longer has it, for the \
-         reason under kind row.",
-    ),
 ];
 
 /// One fact, checked case by case against `KNOWN`.
@@ -185,6 +168,11 @@ impl World {
             Service::new(store, self.pack.clone(), self.clock.clone(), Arc::new(Counters::default())).unwrap();
         svc.set_copilot_home(self.copilot.path().to_owned());
         svc.set_pause_flag(self.paths.pause_flag());
+        // The one list of counted tasks, as the `aiq` program wires it (`aiq::cli::task_list`).
+        let pack = self.pack.clone();
+        svc.set_task_list(Box::new(move |store| {
+            Ok(aiq_home::tasks(store, &pack, 0)?.into_iter().map(|t| t.task_id).collect())
+        }));
         let asked = self.asked.clone();
         svc.set_label_requester(Box::new(move |r| asked.lock().unwrap().push(r)));
         self.svc = Some(svc);
@@ -529,10 +517,6 @@ fn an_open_tasks_estimate_reads_alike_on_the_card_and_the_status_line() {
         match w.status_line(case) {
             Some(TipLineOut::Trend(line)) => {
                 estimate.case(case, line == from_card, (&line, &from_card));
-                if *case == "kind-with-a-task-left-out" {
-                    // What differs: the line adds the rung the core's row says this kind could reach.
-                    assert_eq!(Some(line), status_text(&card.trend, Some(3)));
-                }
             }
             // The tip this task got stays on its line until the next prompt: no estimate to compare.
             Some(TipLineOut::Full(_)) if *case == "sure" => {}
@@ -583,12 +567,14 @@ fn the_core_and_home_coach_from_one_set_of_analyzed_tasks() {
             .iter()
             .any(|m| (m.job.as_str(), m.task_type.as_str(), m.kind, m.rung) == (job, kind, how, rung))
     };
-    assert_eq!(cache.milestones.len(), 2, "{:?}", cache.milestones);
+    // The fixes' milestone rested on the nightly folder's one-prompt task, set aside since: it counts nowhere now.
+    assert_eq!(cache.milestones.len(), 1, "{:?}", cache.milestones);
     for m in &cache.milestones {
         let on_home = listed(&m.job, &m.task_type, m.kind.as_str(), m.rung);
         milestones.case(&format!("{}/{}", m.job, m.task_type), on_home, (m.label, m.rung, on_home));
     }
     milestones.done();
+    // Said before the folder was set aside, when that task still counted: what was said stays said.
     let said = "AIQ milestone: Fixing a bug, test or build error reached Directed · see it in AIQ Home";
     assert_eq!(after_fixes.1, Some(TipLineOut::Milestone(said.into())), "the one the status line named");
 }

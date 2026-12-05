@@ -2628,6 +2628,16 @@ an area, read its rows here: they are what earlier work knew and left.
   check on running work. It needs no rung of its own." and the status line "AIQ: checking on running work, no rung
   needed". Tests: `an_open_tasks_estimate_reads_alike_on_the_card_and_the_status_line` (its `KNOWN` line is gone)
   and the card's check in tests/e2e.mjs.
+- **Instance (2026-12-05, one_fact "kind row", "estimate", "milestone"; the 12-01 review's finding C):** the core
+  coached from every stored analysis (`coaching::judged_tasks`) and Home from its Tasks list, which leaves out a
+  one-prompt task in a folder set aside later. A Kind could have one task more in the core: the status line said
+  "could reach" a rung the card did not, and named a milestone Home's list did not have. The core now coaches from
+  the same list: the `aiq` program hands it `aiq_home::tasks` (`aiq::cli::task_list`, `coaching::TaskList`), and
+  `coaching::Cache::build` keeps only analyses of those tasks. A new folder rule rebuilds the cache
+  (`coach_fingerprint` reads `folder_rule`). A list that cannot be read falls back to every analysis and logs
+  `coach.task_list could not be read`; each rebuild logs `coach.task_list_ms`. Test:
+  `the_core_and_home_coach_from_one_set_of_analyzed_tasks` and the estimate test (their three `KNOWN` lines are
+  gone). A milestone the status line said before the folder was set aside stays said.
 - **Instance (2026-12-05, one_fact "prompts"):** rule FAST (a prompt a turn-end hook sends seconds after a turn)
   read the session's last turn end from the core's memory only, so after a core start the core stored the hook's
   prompt and the Right now card counted it, while the Tasks list and the task's page left it out. In a folder the

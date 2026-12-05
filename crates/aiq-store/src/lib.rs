@@ -1008,9 +1008,9 @@ impl Store {
 
     /// A cheap fingerprint of everything the coaching cache is derived from: when it changes, rebuild.
     /// The fourth number is the newest accuracy-check reading (the pause rule, design K6b; 0 before v7).
-    pub fn coach_fingerprint(&self) -> Result<(i64, i64, i64, i64)> {
+    pub fn coach_fingerprint(&self) -> Result<(i64, i64, i64, i64, i64)> {
         if !self.has_table("guidance_flag")? {
-            return Ok((0, 0, 0, 0));
+            return Ok((0, 0, 0, 0, 0));
         }
         let (a, b, c) = self
             .conn
@@ -1028,7 +1028,15 @@ impl Store {
         } else {
             0
         };
-        Ok((a, b, c, d))
+        // A folder set aside (or counted) changes which tasks count, so coaching is rebuilt (DC-171, one task list).
+        let e = if self.has_table("folder_rule")? {
+            self.conn
+                .query_row("SELECT coalesce(max(rule_id), 0) FROM folder_rule", [], |r| r.get(0))
+                .map_err(err(codes::STORE_OPEN))?
+        } else {
+            0
+        };
+        Ok((a, b, c, d, e))
     }
 
     pub fn user_version(&self) -> Result<i64> {

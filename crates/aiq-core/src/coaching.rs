@@ -164,7 +164,7 @@ pub fn mode(store: &Store) -> String {
 // rebuild time (`coach.cache` in core.log) passes 50 ms.
 #[derive(Debug, Clone)]
 pub struct Cache {
-    pub fingerprint: (i64, i64, i64, i64),
+    pub fingerprint: (i64, i64, i64, i64, i64),
     pub guesses: usize,
     pub built_ms: i64,
     pub build_ms: u64,
@@ -195,12 +195,27 @@ pub struct Cache {
 
 pub const REBUILD_EVERY_MS: i64 = 3_600_000;
 
+/// The one list of counted tasks (AIQ home's Tasks list, `aiq_home::tasks`), as task ids. The `aiq` program provides
+/// it, since the list is built above the core. Coaching reads only analyses of these tasks, so a task that is
+/// "Automated, not counted" counts nowhere (DC-171, one_fact "kind row", "estimate", "milestone").
+pub type TaskList = Box<dyn Fn(&Store) -> Result<std::collections::HashSet<String>, String> + Send>;
+
 impl Cache {
-    pub fn build(store: &Store, pack: &PackV1, now: Now) -> Result<Self, StoreError> {
+    /// `counted`: the ids of the one task list (`TaskList`); analyses of other tasks are left out. None reads every
+    /// analysis (a test, or a list that could not be read).
+    pub fn build(
+        store: &Store,
+        pack: &PackV1,
+        now: Now,
+        counted: Option<&std::collections::HashSet<String>>,
+    ) -> Result<Self, StoreError> {
         let started = Instant::now();
         let p = &pack.coach;
         let since = now.utc_ms - p.window_days as i64 * coach::DAY_MS;
-        let all = judged_tasks(store)?;
+        let mut all = judged_tasks(store)?;
+        if let Some(ids) = counted {
+            all.retain(|(t, _)| ids.contains(&t.task_id));
+        }
         let neighbours = all
             .iter()
             .filter(|(t, _)| t.first_ms >= since && !t.uncertain())
