@@ -2621,6 +2621,13 @@ an area, read its rows here: they are what earlier work knew and left.
   there, so its analysis comes from there and arrives here by itself."), and counts only this computer's tasks as
   ahead. Tests: `a_task_waits_for_analysis_on_its_page_when_homes_card_counts_it` (its `KNOWN` line is gone) and the
   task page's analysis-state check in tests/e2e.mjs.
+- **Instance (2026-12-05, one_fact "rung of its own"):** for a sure "only checks on running work" label the tip
+  path said the task has no rung of its own and needs no tip, while the Right now card and the status line drew a
+  rung for it ("is the migration still running?" read "heading for Assisted"). All three now ask one test,
+  `coach::label_checks_running_work`; such an open task carries `checks_running_work` and no rung, the card says "A
+  check on running work. It needs no rung of its own." and the status line "AIQ: checking on running work, no rung
+  needed". Tests: `an_open_tasks_estimate_reads_alike_on_the_card_and_the_status_line` (its `KNOWN` line is gone)
+  and the card's check in tests/e2e.mjs.
 
 ### DC-172 — A promise of "never blank" kept only on the fast path, so a slow answer still shows nothing
 - **Signature:** 2026-12-04, 0.1.82 bump PR #363, Windows release run: `e2e_copilot_tip_stays_until_opened_setting`

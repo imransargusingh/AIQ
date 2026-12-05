@@ -2422,6 +2422,7 @@
         }
       ],
       "rung": 2,
+      "checks_running_work": false,
       "could": 3,
       "did_turns": [
         2,

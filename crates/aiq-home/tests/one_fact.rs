@@ -71,12 +71,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
          The card and the list name no kind.",
     ),
     (
-        "rung of its own",
-        "progress-check",
-        "The tip path says a check on running work needs no tip, because such a task has no rung of its own. The card \
-         and the status line still draw a rung for it while it is open.",
-    ),
-    (
         "estimate",
         "kind-with-a-task-left-out",
         "\"Could reach\" on the status line comes from the core's kinds, on the card from Home's (see kind row).",
@@ -561,8 +555,13 @@ fn an_open_tasks_estimate_reads_alike_on_the_card_and_the_status_line() {
     estimate.done();
     rung.done();
     // The full brief heads for Delegated; a one-line prompt for Assisted. Specs could reach Delegated (four analyzed).
+    // A check on running work draws no rung on the card, and the status line says it needs none.
     let assisted = (Some(1), None);
-    assert_eq!(on_card, [(Some(3), None), (Some(1), Some(3)), assisted, assisted, assisted, assisted]);
+    assert_eq!(on_card, [(Some(3), None), (Some(1), Some(3)), assisted, assisted, (None, None), assisted]);
+    assert!(
+        matches!(w.status_line("progress-check"), Some(TipLineOut::Trend(l)) if l.starts_with("AIQ: checking on running work, no rung needed · turn ")),
+        "the status line names the check, with no rung"
+    );
 }
 
 /// The core coaches from its own list of analyzed tasks (tips, "could reach", the milestone note); Home shows the

@@ -45,8 +45,11 @@ pub struct LiveTrend {
     pub job: Option<String>,
     pub task_type: Option<String>,
     pub steps: Vec<StepOut>,
-    /// The latest estimate (the last step that has one).
+    /// The latest estimate (the last step that has one). None for a check on running work.
     pub rung: Option<u8>,
+    /// The first-prompt label says, sure, that this task only checks on running work
+    /// (`coach::label_checks_running_work`): it has no rung of its own, so no step carries one.
+    pub checks_running_work: bool,
     /// The rung judged tasks of the same kind could reach (coaching row); filled by the caller.
     pub could: Option<u8>,
     /// Reasons, in words-ready facts. `did_turns`: turns where the agent made the edits (or looked things up,
@@ -91,8 +94,11 @@ pub fn open_task(
     let evs = &evs[first..];
     let (turns, whys, working) = turns_of(evs);
     let first_text = evs[0].text.as_deref();
-    let (job, task_type) = label(store, surface, session, evs[0].ts_utc_ms)?;
-    let (steps, why) = trend_with(&turns, job.as_deref(), first_text.map(briefed));
+    let ((job, task_type), checks_running_work) = label(store, surface, session, evs[0].ts_utc_ms)?;
+    let (mut steps, why) = trend_with(&turns, job.as_deref(), first_text.map(briefed));
+    if checks_running_work {
+        steps.iter_mut().for_each(|s| s.rung = None);
+    }
     let prompts = evs.iter().filter(|e| e.kind == "prompt").count() as u32;
     let tip = match store.delivered_card(surface, session)? {
         Some((card_id, json, at)) if at >= evs[0].ts_utc_ms => {
@@ -112,6 +118,7 @@ pub fn open_task(
         job,
         task_type,
         rung: steps.iter().rev().find_map(|s| s.rung),
+        checks_running_work,
         steps: steps
             .into_iter()
             .map(|s| StepOut { turn: s.turn, at_ms: s.at_ms, rung: s.rung, recorded: s.recorded })
@@ -170,21 +177,26 @@ fn turns_of(evs: &[SessionEvent]) -> (Vec<Turn>, Vec<Option<String>>, bool) {
     (turns, whys, working)
 }
 
-/// The session's first-prompt label at or after the task's start, kept only at the judge's own bars.
-fn label(
-    store: &Store,
-    surface: &str,
-    session: &str,
-    since_ms: i64,
-) -> Result<(Option<String>, Option<String>), StoreError> {
+/// The session's first-prompt label at or after the task's start, kept only at the judge's own bars, and whether
+/// it says the task only checks on running work.
+type Kept = (Option<String>, Option<String>);
+fn label(store: &Store, surface: &str, session: &str, since_ms: i64) -> Result<(Kept, bool), StoreError> {
     if !store.has_table("kind_label")? {
-        return Ok((None, None));
+        return Ok(((None, None), false));
     }
     let l = store
         .kind_labels_since(since_ms)?
         .into_iter()
         .rfind(|l| l.surface == surface && l.surface_session_id == session && l.outcome == "ok");
-    Ok(l.map(kept).unwrap_or((None, None)))
+    Ok(l.map_or(((None, None), false), |l| {
+        let checks = aiq_domain::coach::label_checks_running_work(
+            l.job.as_deref().unwrap_or(""),
+            l.job_confidence.unwrap_or(0.0),
+            l.task_type.as_deref().unwrap_or(""),
+            l.task_type_confidence.unwrap_or(0.0),
+        );
+        (kept(l), checks)
+    }))
 }
 
 /// A first-prompt label's job and kind, each kept only at the judge's own bars (the kind only with the job). Home's
@@ -204,11 +216,15 @@ pub fn could(cache: &crate::coaching::Cache, t: &LiveTrend) -> Option<u8> {
 }
 
 /// One status line: "AIQ: heading for Directed (2) so far · could reach Delegated (3) · turn 4". None with no
-/// estimate (nothing is shown rather than a guess).
+/// estimate (nothing is shown rather than a guess). A check on running work: "AIQ: checking on running work, no
+/// rung needed · turn 2".
 pub fn status_text(t: &LiveTrend, could: Option<u8>) -> Option<String> {
     use aiq_domain::rung::rung_name;
-    let r = t.rung?;
     let turn = t.steps.last().map_or(0, |s| s.turn);
+    if t.checks_running_work {
+        return Some(format!("AIQ: checking on running work, no rung needed · turn {turn}"));
+    }
+    let r = t.rung?;
     let mut s = format!("AIQ: heading for {} ({r}) so far", rung_name(r));
     if let Some(c) = could {
         s += &format!(" · could reach {} ({c})", rung_name(c));
