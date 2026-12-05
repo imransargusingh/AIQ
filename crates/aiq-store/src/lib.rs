@@ -1284,14 +1284,25 @@ impl Store {
             .next())
     }
 
-    /// Show-ready cards still undelivered whose turn ended (the session's first stop received after the
-    /// decision) before `ended_before_ms`, or that were decided before `decided_before_ms` with no turn
-    /// end seen. Both times are core-clock (`received_utc_ms`, `utc_ms`).
+    /// Show-ready cards still undelivered whose wait is over: their turn ended (the session's first stop received
+    /// after the decision) before `ended_before_ms`; or, with no turn end since, they were decided before
+    /// `decided_before_ms` while the session's turn was already over (a label that came back late) and no prompt has
+    /// come since. Both times are core-clock (`received_utc_ms`, `utc_ms`).
+    ///
+    /// A card whose turn is still running is never stale here, however long the turn runs: nothing is handed out
+    /// before a turn's end, so it cannot show in a wrong turn, and a new task in the session ends its wait
+    /// (`expire_other_tasks`). Before (DC-189): a card decided more than 4 h before its turn's end was dropped as
+    /// expired by the very turn end that should have shown it (Devbox, 2026-12-05: a 4 h 7 min Copilot CLI fleet turn).
     pub fn stale_ready(&self, ended_before_ms: i64, decided_before_ms: i64) -> Result<Vec<ReadyCard>> {
         self.ready_rows(
-            "AND (d.utc_ms < ?2 OR (SELECT min(e.received_utc_ms) FROM event e
-                   WHERE e.surface = d.surface AND e.surface_session_id = d.surface_session_id
-                     AND e.kind = 'stop' AND e.received_utc_ms >= d.utc_ms) < ?1)",
+            "AND (SELECT CASE WHEN ended IS NOT NULL THEN ended < ?1
+                              ELSE d.utc_ms < ?2 AND last_kind = 'stop' END
+                  FROM (SELECT (SELECT min(e.received_utc_ms) FROM event e
+                                 WHERE e.surface = d.surface AND e.surface_session_id = d.surface_session_id
+                                   AND e.kind = 'stop' AND e.received_utc_ms >= d.utc_ms) AS ended,
+                               (SELECT e.kind FROM event e
+                                 WHERE e.surface = d.surface AND e.surface_session_id = d.surface_session_id
+                                 ORDER BY e.ts_utc_ms DESC, e.event_id DESC LIMIT 1) AS last_kind))",
             &[&ended_before_ms, &decided_before_ms],
         )
     }

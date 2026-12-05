@@ -796,12 +796,18 @@ impl World {
         self.stops.iter().filter_map(since).min()
     }
 
-    /// The tip's wait has run out by the test's count: its turn ended longer ago than a tip waits, or it was decided
-    /// longer ago than the longest turn. It belongs to a turn long past.
+    /// The tip's wait has run out by the test's count: its turn ended longer ago than a tip waits, or, with no turn
+    /// end since and its session's turn over (a label that came back late), it was decided longer ago than such a tip
+    /// waits. A tip whose turn is still running never runs out (DC-189).
     fn stale(&self, waiting: &ReadyCard) -> bool {
         let now = self.now();
-        now - waiting.decided_utc_ms > READY_TURN_MAX_MS
-            || self.ended_since(waiting).is_some_and(|ended| now - ended > self.expiry_ms)
+        match self.ended_since(waiting) {
+            Some(ended) => now - ended > self.expiry_ms,
+            None => {
+                let running = self.running.iter().any(|(t, s)| *t == waiting.surface && *s == waiting.session);
+                !running && now - waiting.decided_utc_ms > READY_TURN_MAX_MS
+            }
+        }
     }
 
     /// What in the tip budget is in the way of a tip for this session now, by what the renderers printed.

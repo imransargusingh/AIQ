@@ -1376,13 +1376,36 @@ fn a_tip_decided_after_its_turn_ended_and_refused_for_the_quiet_time_is_held_not
     let shown = h.svc.take_card(&stop, None, true).expect("the other tool's tip shows: the quiet time starts");
     h.svc.card_shown(&shown.card_id, "claude-code", "cc");
     assert!(full(h.svc.tip_line("copilot-cli", Some("s"))).is_none(), "the status line asks inside the quiet time");
-    // The task goes on with a long turn. Four hours after the decision the tip's wait is over.
+    // The task goes on with a long turn, past four hours after the decision. A running turn keeps its task's tip
+    // waiting for its end (DC-189), so the wait is not over and nothing is recorded against the tip.
     h.advance(10 * MIN);
     h.prompt("copilot-cli", "s", "also check the remember-me cookie");
     h.advance(4 * HOUR);
     h.svc.expire_stale().unwrap();
-    assert!(h.decisions().contains(&("hold".into(), "quiet_period".into(), 1)), "{:?}", h.decisions());
+    assert!(h.decisions().contains(&("show_ready".into(), "ok".into(), 1)), "{:?}", h.decisions());
     assert!(h.decisions().iter().all(|(_, r, _)| r != "expired"), "{:?}", h.decisions());
     let card = full(h.cp_turn_end("s")).expect("the held tip shows at the task's next turn end");
     assert_eq!(card.tip_id, "next_rung.written_brief");
+}
+
+/// The same late-label tip with no new turn after it: its wait runs four hours from the decision, and what kept it
+/// back there (the quiet time) is what the record says, never "expired".
+#[test]
+fn a_late_label_tip_left_waiting_past_its_wait_is_held_for_the_quiet_time() {
+    let mut h = H::new();
+    h.seed();
+    with_labeller(&mut h);
+    let task = h.prompt("copilot-cli", "s", UNLIKE);
+    assert!(full(h.cp_turn_end("s")).is_none(), "a short turn: it ends before the label is back");
+    h.prompt("claude-code", "cc", NEW);
+    store_label(&h, &task, "s", "tests", 0.9);
+    h.svc.on_kind_label(&task).unwrap();
+    let stop = h.ev("claude-code", "cc", EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None }));
+    let shown = h.svc.take_card(&stop, None, true).expect("the other tool's tip shows: the quiet time starts");
+    h.svc.card_shown(&shown.card_id, "claude-code", "cc");
+    assert!(full(h.svc.tip_line("copilot-cli", Some("s"))).is_none(), "the status line asks inside the quiet time");
+    h.advance(4 * HOUR + MIN);
+    h.svc.expire_stale().unwrap();
+    assert!(h.decisions().contains(&("hold".into(), "quiet_period".into(), 1)), "{:?}", h.decisions());
+    assert!(h.decisions().iter().all(|(_, r, _)| r != "expired"), "{:?}", h.decisions());
 }

@@ -2735,7 +2735,7 @@ an area, read its rows here: they are what earlier work knew and left.
   `a_tip_the_quiet_time_kept_back_at_its_turn_end_shows_at_the_tasks_next_turn_end`,
   `a_tip_the_quiet_time_kept_back_is_recorded_as_held_for_it_not_as_expired`,
   `a_tip_the_days_limit_kept_back_is_recorded_as_held_for_it_not_as_expired`,
-  `a_tip_whose_turn_never_ended_expires_whatever_tips_showed_meanwhile`,
+  `a_tip_whose_turn_has_not_ended_waits_past_four_hours_and_shows_at_its_end` (rule changed by DC-189),
   `a_tip_shown_after_a_wait_was_over_did_not_keep_that_tip_back`; crates/aiq-core/tests/next_rung.rs:
   `a_tip_turned_off_while_it_is_held_for_another_task_is_dropped_not_shown`,
   `a_tip_turned_off_while_it_is_ready_for_another_task_is_dropped_not_shown`,
@@ -3336,3 +3336,36 @@ an area, read its rows here: they are what earlier work knew and left.
   test was run red on the old code.
 - **Rule:** a fallback runs only where the answer it stands in for is missing, and every reader of that answer
   reads the same stored fact.
+
+### DC-189 — A safety limit on a wait counted against a wait that had already ended
+- **Signature:** 2026-12-05, Imran's screenshot of a Copilot CLI task on a Devbox: "Ready, not shown.
+  Not shown: ready, but the session ended first", though the session went on for two more hours. Measured on the
+  laptop's synced store: the tip was decided at the first prompt (07:19:20 PT), the fleet turn ran 4 h 7 min, and at
+  its turn end (11:26:04) the hook's `take_card` first ran `expire_stale`. `Store::stale_ready` dropped a card whose
+  turn had ended less than 30 minutes before **or** that was decided more than `READY_TURN_MAX_MS` (4 h) before, with
+  no condition that no turn end had come. The turn end had just been stored, so the second clause dropped the tip as
+  `expired` in the moment it should have shown. The doc comment said "with no turn end seen"; the SQL did not. The
+  `assume:` on `READY_TURN_MAX_MS` ("a turn ends within 4 h") `closed(DC-189)` was also false: 15 turns over 4 h in 30 days across
+  four computers. In 31 days 3 tips ended `expired`; this was the only one with the shape.
+- **Why it survives:** the 4-hour tests stopped at `expire_stale` with no turn end at all, and the long-turn test
+  (37 minutes) never crossed the limit. No test sent a turn end after the limit. The random histories
+  (tests/tip_conservation.rs) modelled the same limit from the decision, so the model agreed with the bug.
+- **Sweep:** every place a wait ends. `stale_ready` (fixed): a card with a turn end since its decision is stale only
+  30 minutes after that turn end. A card with none is stale by its age only when its session's turn is over (a label
+  that came back late, `READY_TURN_MAX_MS` from the decision) and no prompt has come since. A card whose turn is
+  still running is never stale, so a sweep in the middle of a long turn (another session's prompt, a spool drain, a
+  status-line draw) no longer drops it either. `kept_back_by` already read the wait from the turn end (unchanged).
+  `expire_other_tasks` still ends a wait when a new task starts in the session, which is what keeps a waiting card
+  out of a later, unrelated turn. The random histories' `stale` now follows the same rule.
+- **Not covered:** `accepted(turn ends are spooled since DC-048 and #178, and a waiting card blocks only its own
+  session)` a turn whose turn-end event is lost for good keeps its card waiting in that session until a new task
+  starts there; it can show nowhere else.
+- **Control (tests):** crates/aiq-core/tests/service.rs:
+  `a_copilot_tip_decided_at_the_start_of_a_four_hour_turn_shows_at_that_turns_end` (the Devbox shape, with and
+  without a sweep in the middle of the turn), `a_tip_whose_turn_has_not_ended_waits_past_four_hours_and_shows_at_its_end`,
+  `ready_card_with_no_turn_end_waits_past_4_hours`; crates/aiq-store/tests/store.rs:
+  `a_long_turn_keeps_its_tip_until_it_ends_and_only_a_late_label_tip_ages_out`; crates/aiq-core/tests/next_rung.rs:
+  `a_late_label_tip_left_waiting_past_its_wait_is_held_for_the_quiet_time` (the late-label limit still holds). Each of
+  the first four was run red on the old code.
+- **Rule:** a limit that guards against a missing event is checked only while that event is missing. Once the event
+  is stored, the rule for after the event decides.

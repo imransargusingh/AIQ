@@ -159,8 +159,7 @@ fn ready_card_excludes_delivered_and_expired() {
     assert!(s.ready_card("claude-code", "s").unwrap().is_none());
     decide(&s, "d2", "c2", "show_ready", "ok", 40);
     assert_eq!(s.ready_card("claude-code", "s").unwrap().unwrap().card_id, "c2");
-    assert!(s.stale_ready(i64::MAX, 40).unwrap().is_empty(), "no turn end yet, inside the hard cap");
-    assert_eq!(s.stale_ready(0, 41).unwrap().len(), 1, "past the hard cap with no turn end");
+    assert!(s.stale_ready(0, i64::MAX).unwrap().is_empty(), "its turn is still running: no age ends the wait (DC-189)");
     let stop = |id| NewEvent { kind: "stop", prompt_chars: None, ..ev(id, "s", None) };
     s.insert_event(&stop("st0"), 30).unwrap(); // an earlier turn's end: not this card's
     assert!(s.stale_ready(i64::MAX, 0).unwrap().is_empty());
@@ -656,4 +655,33 @@ fn v9_turn_actions_store_once_per_stop_and_are_append_only() {
     assert!(s.turn_actions_since(11).unwrap().is_empty());
     let e = s.raw().execute("UPDATE turn_action SET tool_calls = 9", []).unwrap_err().to_string();
     assert!(e.contains("AIQ-STORE-APPEND-ONLY"), "{e}");
+}
+
+/// DC-189: a card decided more than the late-label wait before its own turn's end was dropped by that turn end, because
+/// the decision's age counted even once the turn had ended. The age counts only for a card decided after its turn was
+/// over (a label that came back late) with nothing since; a running turn waits for its end, and its end opens the
+/// usual window.
+#[test]
+fn a_long_turn_keeps_its_tip_until_it_ends_and_only_a_late_label_tip_ages_out() {
+    let (_d, mut s) = open();
+    seed(&mut s); // c1 delivered; session "s" opened by prompt e1 at ts 1
+    let at = |id, kind, ts| NewEvent { kind, ts_utc_ms: ts, prompt_chars: None, ..ev(id, "s", None) };
+    s.insert_event(&at("p2", "prompt", 100), 100).unwrap();
+    decide(&s, "d2", "c2", "show_ready", "ok", 100); // decided at the prompt: the turn runs
+    assert!(s.stale_ready(0, i64::MAX).unwrap().is_empty(), "a turn of any length keeps its tip waiting");
+    s.insert_event(&at("st2", "stop", 900), 900).unwrap(); // the turn ends long after the decision
+    assert!(
+        s.stale_ready(900, i64::MAX).unwrap().is_empty(),
+        "its end opens the window; the decision's age is not read"
+    );
+    assert_eq!(s.stale_ready(901, 0).unwrap().len(), 1, "the window after the turn's end still ends the wait");
+    decide(&s, "d3", "c2", "drop", "expired", 901); // its wait ended: out of the way of the next card
+
+    // A tip decided after the turn was over (a late label), with no turn end since: its age ends the wait.
+    decide(&s, "d4", "c4", "show_ready", "ok", 1000);
+    assert!(s.stale_ready(0, 1000).unwrap().is_empty());
+    assert_eq!(s.stale_ready(0, 1001).unwrap().len(), 1, "a late-label tip ages out with its turn over");
+    // The person types again: a running turn waits for its end, whatever the tip's age.
+    s.insert_event(&at("p5", "prompt", 1100), 1100).unwrap();
+    assert!(s.stale_ready(0, i64::MAX).unwrap().is_empty(), "a new turn of the same task keeps it waiting");
 }
