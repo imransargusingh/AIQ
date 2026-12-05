@@ -4,7 +4,7 @@ use crate::counters::Counters;
 use crate::ipc;
 use crate::pack::BundledPack;
 use crate::paths::{Paths, write_user_only};
-use crate::service::{SETTING_PAUSED, SETTING_TIP_HIGHLIGHT, Service, TipLineOut, VSCODE};
+use crate::service::{SETTING_TIP_HIGHLIGHT, Service, TipLineOut, VSCODE};
 use crate::spool;
 use crate::sysclock::SystemClock;
 use aiq_contracts::codes;
@@ -162,7 +162,7 @@ pub fn run_with(paths: &Paths, labeller: Option<crate::service::LabelRequester>)
     if let Some(l) = labeller {
         svc.set_label_requester(l);
     }
-    reconcile_pause(paths, &mut svc);
+    svc.set_pause_flag(paths.pause_flag());
 
     let token = ipc::new_token();
     write_user_only(&paths.token(), token.as_bytes()).map_err(fail(codes::STORE_OPEN))?;
@@ -219,14 +219,6 @@ pub fn run_with(paths: &Paths, labeller: Option<crate::service::LabelRequester>)
         }
     }
     Ok(())
-}
-
-/// The hook honours the pause flag file even with the core down; make the stored setting agree with it.
-fn reconcile_pause(paths: &Paths, svc: &mut Service<SystemClock>) {
-    let flag = paths.pause_flag().exists();
-    if flag != svc.paused() {
-        let _ = svc.set(SETTING_PAUSED, if flag { "true" } else { "false" });
-    }
 }
 
 fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, counters: &Counters) {

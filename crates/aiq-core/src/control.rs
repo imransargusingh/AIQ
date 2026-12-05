@@ -17,8 +17,8 @@ pub fn is_paused(paths: &Paths) -> bool {
     paths.pause_flag().exists()
 }
 
-/// Pause or resume. The flag file is the switch; the core records the change now, or reconciles with
-/// the flag when it next starts.
+/// Pause or resume. The flag file is the switch: the core reads it at every event (DC-181), so the change holds
+/// even when the ask below never reaches the core.
 pub fn set_paused(paths: &Paths, on: bool, timeout: Duration) -> std::io::Result<()> {
     let _ = paths.ensure_dirs();
     if on {
