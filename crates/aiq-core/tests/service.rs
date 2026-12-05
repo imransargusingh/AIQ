@@ -607,6 +607,35 @@ fn paused_nothing_captured() {
     assert_eq!(h.svc().status().events_by_kind, vec![("prompt".to_string(), 1)]);
 }
 
+/// DC-185: the pause file is the switch. A resume or pause whose ask never reached the core (the file changed, the
+/// setting did not) is followed at the next prompt: a prompt sent after an unheard resume is stored.
+#[test]
+fn pause_file_is_the_switch_when_the_ask_is_lost() {
+    let mut h = H::new();
+    let flag = h.path.with_file_name("paused");
+    h.svc().set_pause_flag(flag.clone());
+    h.svc().set("paused", "true").unwrap();
+    assert!(flag.exists(), "the core's own pause writes the file");
+    h.reprompt_run("s");
+    assert!(h.svc().status().events_by_kind.is_empty());
+    // `aiq resume` removed the file and its ask was lost: the store still says paused.
+    std::fs::remove_file(&flag).unwrap();
+    assert!(!h.svc().status().paused, "the core says running, as Home does");
+    h.send("s", BASE);
+    assert_eq!(
+        h.svc().status().events_by_kind,
+        vec![("prompt".to_string(), 1)],
+        "the prompt after the resume is stored"
+    );
+    // `aiq pause` wrote the file and its ask was lost: nothing more is stored.
+    std::fs::write(&flag, b"paused\n").unwrap();
+    assert!(h.svc().status().paused, "the core says paused, as Home does");
+    h.send("s2", BASE);
+    assert_eq!(h.svc().status().events_by_kind, vec![("prompt".to_string(), 1)]);
+    h.svc().set("paused", "false").unwrap();
+    assert!(!flag.exists(), "the core's own resume removes the file");
+}
+
 #[test]
 fn daily_cap_reached_holds_then_resets_next_local_day() {
     let mut h = H::new();

@@ -172,6 +172,8 @@ pub struct Service<C: Clock> {
     label_wait: std::collections::HashMap<String, LabelWait>,
     /// Copilot's home, for its session logs. None (tests, unless set): mid-turn messages are not read.
     copilot_home: Option<std::path::PathBuf>,
+    /// The pause file (`Paths::pause_flag`), the one switch that AIQ home, the hooks and the status line read too.
+    pause_flag: Option<std::path::PathBuf>,
     /// How far each live Copilot session's log has been read (bounded; a forgotten session is read again
     /// from the start, and stable event ids make that store nothing twice).
     log_offsets: std::collections::HashMap<String, u64>,
@@ -502,6 +504,7 @@ impl<C: Clock> Service<C> {
             label_requester: None,
             label_wait: Default::default(),
             copilot_home: None,
+            pause_flag: None,
             log_offsets: Default::default(),
         };
         s.rebuild()?;
@@ -544,6 +547,12 @@ impl<C: Clock> Service<C> {
         self.copilot_home = Some(home);
     }
 
+    /// The pause file is the switch (DC-185): wired, `paused()` reads it at every call and `set("paused")` writes it.
+    /// A pause or resume whose ask never reached the core is followed at the next event, not at the next core start.
+    pub fn set_pause_flag(&mut self, flag: std::path::PathBuf) {
+        self.pause_flag = Some(flag);
+    }
+
     /// Wire the background labeller (the `aiq` binary does; must return at once, never wait on a model).
     pub fn set_label_requester(&mut self, f: LabelRequester) {
         self.label_requester = Some(f);
@@ -562,7 +571,10 @@ impl<C: Clock> Service<C> {
     }
 
     pub fn paused(&self) -> bool {
-        self.store.setting(SETTING_PAUSED).ok().flatten().as_deref() == Some("true")
+        match &self.pause_flag {
+            Some(flag) => flag.exists(),
+            None => self.store.setting(SETTING_PAUSED).ok().flatten().as_deref() == Some("true"),
+        }
     }
 
     pub fn daily_cap(&self) -> u32 {
@@ -2781,6 +2793,17 @@ impl<C: Clock> Service<C> {
                 None => return Err(format!("unknown setting {key}")),
             },
         };
+        if key == SETTING_PAUSED
+            && let Some(flag) = &self.pause_flag
+        {
+            let written = if v == "true" {
+                crate::paths::write_user_only(flag, b"paused\n")
+            } else {
+                std::fs::remove_file(flag)
+                    .or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+            };
+            written.map_err(|e| format!("could not change the pause file: {e}"))?;
+        }
         self.store.set_setting(key, &v, self.clock.now().utc_ms).map_err(|e| {
             self.counters.inc(e.code);
             e.to_string()
