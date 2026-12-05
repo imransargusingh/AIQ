@@ -18,6 +18,15 @@ pub const INGEST_BACKPRESSURE: &str = "AIQ-INGEST-BACKPRESSURE";
 pub const TIP_LINE_LATE: &str = "AIQ-TIP-LINE-LATE";
 /// A prompt or stop of an automated session (import spec US-12): recorded nothing.
 pub const INGEST_AUTOMATED: &str = "AIQ-INGEST-AUTOMATED";
+/// A prompt the core was keeping in memory for its record in the tool's own log (Claude Code's transcript, Copilot's
+/// session log) when it stopped, taken up again by the next core from the file kept beside the spool (DC-174). A count.
+pub const INGEST_HELD_RESTORED: &str = "AIQ-INGEST-HELD-RESTORED";
+/// A waiting prompt's file beside the spool could not be written or removed. The prompt is still decided from
+/// memory; only a core stopped in that moment can lose or repeat it (DC-174). Should be 0.
+pub const INGEST_HELD_KEEP: &str = "AIQ-INGEST-HELD-KEEP";
+/// Waiting prompts let go because too many sessions had one waiting for its record (DC-174: this was silent
+/// before). Should be 0.
+pub const INGEST_HELD_DROPPED: &str = "AIQ-INGEST-HELD-DROPPED";
 /// A Copilot message typed while the agent was working, read from Copilot's own session log because no hook
 /// fires for it (`copilot_log`). A count, not an error.
 pub const INGEST_MID_TURN: &str = "AIQ-INGEST-MID-TURN";
@@ -98,6 +107,9 @@ pub const ALL: &[&str] = &[
     INGEST_BACKPRESSURE,
     TIP_LINE_LATE,
     INGEST_AUTOMATED,
+    INGEST_HELD_RESTORED,
+    INGEST_HELD_KEEP,
+    INGEST_HELD_DROPPED,
     INGEST_MID_TURN,
     INGEST_LOG_READ,
     INGEST_ACTIONS_NOT_RECORDED,

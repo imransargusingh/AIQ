@@ -9,7 +9,9 @@ use crate::spool;
 use crate::sysclock::SystemClock;
 use aiq_contracts::codes;
 use aiq_contracts::event::EventV1;
-use aiq_contracts::frames::{MAX_FRAME_BYTES, OkReply, Request, ShowReply, StatusReply, TakeCardReply, TipLineReply};
+use aiq_contracts::frames::{
+    MAX_FRAME_BYTES, OkReply, Request, ShowReply, SpoolLine, StatusReply, TakeCardReply, TipLineReply,
+};
 use aiq_domain::PackSource;
 use aiq_store::Store;
 use interprocess::local_socket::traits::ListenerExt as _;
@@ -229,6 +231,8 @@ fn reconcile_pause(paths: &Paths, svc: &mut Service<SystemClock>) {
 
 fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, counters: &Counters) {
     let mut rechecked = std::time::Instant::now();
+    // Before the first drain: what the last core was holding goes back into the spool.
+    let mut held = HeldKeep::start(paths, counters);
     let shutdown = loop {
         // A prompt waiting for its transcript record is re-read soon, not at the next hook (`Service::held_wait`),
         // whether the core is idle or busy.
@@ -238,6 +242,7 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
         {
             svc.recheck_held();
             rechecked = std::time::Instant::now();
+            held.sync(&svc, counters);
         }
         let cmd = match rx.recv_timeout(wait.unwrap_or(TICK)) {
             Ok(c) => c,
@@ -249,7 +254,7 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
         // command, not at the idle tick: steady traffic (a status poll, a busy session) never lets the
         // tick fire, and the spooled prompt would wait behind later ones (Windows runner flake, 2026-11-03).
         if !matches!(cmd, Cmd::DrainSpool) && (paths.spool().exists() || spool::pending(&paths.spool_dir()) > 0) {
-            drain_spool(paths, &mut svc, counters);
+            drain_spool(paths, &mut svc, counters, &mut held);
         }
         match cmd {
             Cmd::Ingest { event, trace_id } => svc.ingest(&event, trace_id.as_deref()),
@@ -352,7 +357,7 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
                 }
             }
             Cmd::DrainSpool => {
-                drain_spool(paths, &mut svc, counters);
+                drain_spool(paths, &mut svc, counters, &mut held);
                 svc.prune();
                 if let Err(e) = svc.expire_stale() {
                     counters.inc(e.code);
@@ -360,6 +365,7 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
             }
             Cmd::Shutdown { reply } => break Some(reply),
         }
+        held.sync(&svc, counters);
     };
     drop(svc); // closes the store before anyone deletes it
     if let Some(r) = shutdown {
@@ -367,7 +373,12 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
     }
 }
 
-pub fn drain_spool<C: aiq_domain::clock::Clock>(paths: &Paths, svc: &mut Service<C>, counters: &Counters) {
+pub fn drain_spool<C: aiq_domain::clock::Clock>(
+    paths: &Paths,
+    svc: &mut Service<C>,
+    counters: &Counters,
+    held: &mut HeldKeep,
+) {
     // Frames an older hook appended to the single file, then the frame files (DC-048). Frame files are removed only
     // after their frames are ingested (DC-122), so a drain that stops part way loses nothing.
     let mut lines = Vec::new();
@@ -397,8 +408,81 @@ pub fn drain_spool<C: aiq_domain::clock::Clock>(paths: &Paths, svc: &mut Service
     for f in frames {
         svc.ingest(&f.event, f.trace_id.as_deref());
     }
+    // A drained prompt that now waits for its record is kept before its spool file goes.
+    held.sync(svc, counters);
     for _ in 0..taken.remove() {
         counters.inc(codes::SPOOL_UNREADABLE);
+    }
+}
+
+/// The prompts the service is keeping in memory for their record in the tool's own log (`Service::held_frames`), each
+/// also kept as a file beside the spool while it waits. The hook has handed such a prompt over, so it is in no spool,
+/// and a core stopped in that time lost it: an update ends the core with no warning (DC-174). The next core hands the
+/// files back to the spool before its first drain, so they are decided like any frame a hook spooled while the core was
+/// down. Only the writer thread uses this.
+pub struct HeldKeep {
+    dir: std::path::PathBuf,
+    /// Events whose file this core wrote and has not removed yet.
+    kept: std::collections::HashSet<String>,
+    /// Of those, the ones whose removal failed and was counted: tried again at each `sync`, counted once.
+    stuck: std::collections::HashSet<String>,
+}
+
+impl HeldKeep {
+    /// At core start, before the first drain: what an earlier core was holding goes back into the spool.
+    pub fn start(paths: &Paths, counters: &Counters) -> Self {
+        let dir = paths.spool_dir();
+        match spool::restore_held(&dir) {
+            Ok(0) => {}
+            Ok(n) => {
+                (0..n).for_each(|_| counters.inc(codes::INGEST_HELD_RESTORED));
+                info!(prompts = n, "prompts the last core was holding are taken up again");
+            }
+            Err(e) => {
+                counters.inc(codes::INGEST_HELD_KEEP);
+                warn!(error.code = codes::INGEST_HELD_KEEP, error = %e, "held prompts could not be read back");
+            }
+        }
+        Self { dir, kept: Default::default(), stuck: Default::default() }
+    }
+
+    /// After the service worked: write the prompts it holds now, remove those it has decided. A write that fails is
+    /// counted and not tried again (the prompt is still decided from memory); a removal that fails is counted once
+    /// and tried again at each call, since a file left behind is read again at the next start.
+    pub fn sync<C: aiq_domain::clock::Clock>(&mut self, svc: &Service<C>, counters: &Counters) {
+        let mut holding = svc.held_frames().peekable();
+        if self.kept.is_empty() && holding.peek().is_none() {
+            return;
+        }
+        let mut now = std::collections::HashSet::new();
+        for ev in holding {
+            now.insert(ev.event_id.as_str());
+            if self.kept.contains(&ev.event_id) {
+                continue;
+            }
+            let written = serde_json::to_string(&SpoolLine { trace_id: None, event: ev.clone() })
+                .map_err(std::io::Error::other)
+                .and_then(|line| spool::keep_held(&self.dir, &ev.event_id, &line));
+            if let Err(e) = written {
+                counters.inc(codes::INGEST_HELD_KEEP);
+                warn!(error.code = codes::INGEST_HELD_KEEP, error = %e, "a waiting prompt could not be kept on disk");
+            }
+            self.kept.insert(ev.event_id.clone());
+        }
+        let decided: Vec<String> = self.kept.iter().filter(|id| !now.contains(id.as_str())).cloned().collect();
+        for id in decided {
+            match spool::drop_held(&self.dir, &id) {
+                Ok(()) => {
+                    self.kept.remove(&id);
+                    self.stuck.remove(&id);
+                }
+                Err(e) if self.stuck.insert(id) => {
+                    counters.inc(codes::INGEST_HELD_KEEP);
+                    warn!(error.code = codes::INGEST_HELD_KEEP, error = %e, "a decided prompt's file was not removed");
+                }
+                Err(_) => {}
+            }
+        }
     }
 }
 

@@ -2466,3 +2466,44 @@ summary: >-
 - **Rule:** a tip's record is written when the step it names has happened, by the code that saw it happen. A rule
   that decides a waiting tip reads the person's answers and the budget from the store at that moment, and finds the
   tip by its task. The reason on a tip's last row is the thing that stopped it.
+
+### DC-174 — A prompt the hook has handed over, held only in memory, lost when the core is stopped
+- **Signature:** 2026-12-04, test-gap review (finding 2). A prompt waits in the core's memory for its record in the
+  tool's own log (`rc_held`; Claude Code's transcript, Copilot's session log): a Claude Code record is written at most
+  2.1 s after the hook (measured 2026-11-08), the wait ends after 10 s outside a Projects session, and at the turn's
+  end inside one. The prompt hook has exited with success by then, so the frame is in no spool. A core stopped in
+  that time lost the prompt. Probe test on main 4d4c69b: prompt held, service restarted, record arrives: 0 prompts
+  stored, also after the Stop. Through the real binary (this fix's e2e test with the keep step taken out): prompt
+  hook, core killed, core started: `aiq status` says "No activity yet". An update ends the core with
+  `Stop-Process -Force` (packaging/windows/upgrade.ps1 `Stop-Aiq`, install.ps1), and the design lists a graceful
+  drain under "Not built". Not counted on a real computer: a lost prompt leaves no row.
+- **Why it survives:** every restart test restarts the service between events, when nothing waits. The spool tests
+  cover the hook's side (the core is down), not what the core has taken and not yet decided. The bound on waiting
+  sessions (`MAX_HELD`) let every waiting prompt go with `clear()` and no count.
+- **Sweep:** what the core holds in memory after a hand-over. `rc_held`: fixed, each waiting prompt is kept as
+  `spool.d/<event id>.held` and handed back to the spool by the next core (`server::HeldKeep`). `held` (the first
+  prompt of a session the automated rule set aside, kept for a later rescue): left in memory on purpose, its contract
+  is "never written to disk unless that happens"; a core stop costs such a session its first prompt, as the bound
+  already did. `handovers` (a tip a hook is printing): a stop leaves the tip ready, and the hook's late confirmation
+  is still recorded. `label_wait`: a stop forgets the second label try (docs/design/kind-label.md, item 7). The rule
+  memories (`decided`, `rc_own`, `rc_matched`, `rc_checked`) hold no prompt: a prompt decided after a stop is matched
+  without them, as every prompt replayed from the spool already is.
+- **Not covered:** frames the core has read from the pipe and not yet handled (milliseconds; longer behind a slow
+  command) and the same loop turn in which a prompt starts to wait; the set-aside first prompt above. A decided
+  prompt whose file could not be removed (`AIQ-INGEST-HELD-KEEP`, tried again at each step) is read again at the
+  next start: a stored one is dropped as a copy, a left-out one is decided again from its transcript.
+- **Privacy:** the file holds the frame as the hook sent it (secrets already removed), user-only, in the spool's
+  folder, and is removed when the prompt is decided, also when AIQ leaves the turn out. `forget --all` removes the
+  folder. Recorded in docs/security/privacy-review.md and threat-model.md beside the spool's accepted risk.
+- **Control (tests):** crates/aiq/tests/e2e.rs `e2e_a_prompt_waiting_for_its_transcript_record_survives_a_killed_core`
+  (kills the real core); crates/aiq-core/tests/service.rs
+  `a_prompt_waiting_for_its_transcript_record_survives_a_core_stop`,
+  `a_decided_prompt_leaves_nothing_beside_the_spool`, `waiting_prompts_let_go_at_the_bound_are_counted`; spool.rs
+  `a_held_frame_is_no_spool_frame_until_it_is_handed_back`, `held_frame_is_owner_only`. The first two were run red
+  with the keep step taken out. Counters: `AIQ-INGEST-HELD-RESTORED`, `AIQ-INGEST-HELD-KEEP`,
+  `AIQ-INGEST-HELD-DROPPED`. `aiq status` reports the first in plain words ("Prompts kept through the core's last
+  restart: n"), not under "Core errors", where the other two go; the e2e test reads that line (seen red: the count
+  stood under "Core errors").
+- **Rule:** once a hook has handed something over, the core owns it: it is on disk before the core can be stopped
+  without losing it, or the loss is counted. A restart test stops the core between the hand-over and the decision,
+  not only between events.

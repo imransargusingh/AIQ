@@ -4,7 +4,7 @@ use aiq_contracts::event::{EventBody, EventV1, PromptPayload, SCHEMA, StopPayloa
 use aiq_contracts::frames::{Request, SpoolLine};
 use aiq_core::counters::Counters;
 use aiq_core::pack::BundledPack;
-use aiq_core::server::{Cmd, Dispatch, authorize, dispatch};
+use aiq_core::server::{Cmd, Dispatch, HeldKeep, authorize, dispatch};
 use aiq_core::service::{Service, TipLineOut};
 use aiq_core::sysclock::format_rfc3339_ms;
 use aiq_domain::PackSource;
@@ -616,7 +616,7 @@ fn replay_outcome(lines: &[String]) -> Outcome {
         Arc::new(Counters::default()),
     )
     .unwrap();
-    aiq_core::server::drain_spool(&paths, &mut svc, &counters);
+    aiq_core::server::drain_spool(&paths, &mut svc, &counters, &mut HeldKeep::start(&paths, &counters));
     let st = svc.status();
     (st.events_by_kind, st.signals, st.decisions)
 }
@@ -689,7 +689,7 @@ fn spool_replayed_twice_one_row_one_signal() {
     .unwrap();
     for _ in 0..2 {
         std::fs::write(paths.spool(), lines.join("\n") + "\nnot json\n").unwrap();
-        aiq_core::server::drain_spool(&paths, &mut svc, &counters);
+        aiq_core::server::drain_spool(&paths, &mut svc, &counters, &mut HeldKeep::start(&paths, &counters));
     }
     let st = svc.status();
     assert_eq!(st.events_by_kind, vec![("prompt".to_string(), 4)]);
@@ -721,12 +721,12 @@ fn one_unreadable_spool_file_loses_no_prompt() {
     // scanner holds on Windows).
     let held = paths.spool_dir().join("f1x.jsonl");
     std::fs::create_dir(&held).unwrap();
-    aiq_core::server::drain_spool(&paths, &mut svc, &counters);
+    aiq_core::server::drain_spool(&paths, &mut svc, &counters, &mut HeldKeep::start(&paths, &counters));
     assert_eq!(svc.status().events_by_kind, vec![("prompt".to_string(), 4)], "every readable prompt is stored");
     assert_eq!(counters.get(codes::SPOOL_UNREADABLE), 1);
     assert_eq!(aiq_core::spool::pending(&paths.spool_dir()), 1, "only the unreadable file waits");
     std::fs::remove_dir(&held).unwrap();
-    aiq_core::server::drain_spool(&paths, &mut svc, &counters);
+    aiq_core::server::drain_spool(&paths, &mut svc, &counters, &mut HeldKeep::start(&paths, &counters));
     assert_eq!(aiq_core::spool::pending(&paths.spool_dir()), 0);
 }
 
@@ -2466,4 +2466,116 @@ fn a_vscode_tip_whose_reply_could_not_be_sent_is_not_shown_and_is_offered_again(
     aiq_core::server::answer_take_card_any(h.svc(), &paths, "vscode", Instant::now(), tx);
     assert!(rx.recv().unwrap().card.is_some(), "the next poll gets it");
     assert_eq!(h.decisions(), vec![d("shown", "ok", 1)]);
+}
+
+// Review 2026-12-04 (DC-174): a prompt the hook has handed over is in no spool, and for a moment it is only in the
+// core's memory. These follow it across a core that is stopped in that moment.
+
+const RC_HEAD: &str =
+    "{\"type\":\"user\",\"isMeta\":true,\"turnOrigin\":\"system\",\"entrypoint\":\"claude-desktop\"}\n";
+
+/// A prompt of a Projects session whose transcript record is not written yet: the core holds it. `kind` is the
+/// record's `turnOrigin` when it arrives.
+fn rc_record(e: &EventV1, kind: &str) -> String {
+    let at = aiq_core::sysclock::parse_rfc3339_ms(&e.ts).unwrap();
+    format!(
+        "{{\"type\":\"user\",\"turnOrigin\":\"{kind}\",\"origin\":{{\"kind\":\"{kind}\"}},\"timestamp\":\"{}\"}}\n",
+        format_rfc3339_ms(at + 500)
+    )
+}
+
+fn held_files(paths: &aiq_core::paths::Paths) -> usize {
+    std::fs::read_dir(paths.spool_dir())
+        .map_or(0, |rd| rd.flatten().filter(|e| e.path().extension().is_some_and(|x| x == "held")).count())
+}
+
+/// The core was stopped (an update ends it with no warning) while a prompt waited for its record in the tool's own log
+/// (here Claude Code's transcript). The hook had handed the prompt over, so no spool had it: it was gone, and the task
+/// lost its first prompt. Each waiting prompt is now kept beside the spool, and the next core takes it up.
+#[test]
+fn a_prompt_waiting_for_its_transcript_record_survives_a_core_stop() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path().join("rc.jsonl");
+    std::fs::write(&t, RC_HEAD).unwrap();
+    let mut h = H::new();
+    let paths = aiq_core::paths::Paths::at(h.path.parent().unwrap());
+    let counters = Counters::default();
+    let mut held = HeldKeep::start(&paths, &counters);
+    let mut e = h.prompt("rc1", "fix the login test");
+    e.cwd = Some("C:\\Repos\\Thatcher".into());
+    e.transcript = Some(t.to_string_lossy().into_owned());
+    h.svc().ingest(&e, None);
+    held.sync(h.svc(), &counters); // the writer's step after each command
+    assert_eq!(h.prompts(), 0, "no record yet: the prompt waits in memory");
+    assert_eq!(held_files(&paths), 1, "and is kept beside the spool while it waits");
+    assert_eq!(aiq_core::spool::pending(&paths.spool_dir()), 0, "a drain does not take it while this core holds it");
+
+    h.restart(); // the core is stopped with no warning; a new one starts
+    let mut held = HeldKeep::start(&paths, &counters);
+    assert_eq!(counters.get(codes::INGEST_HELD_RESTORED), 1);
+    aiq_core::server::drain_spool(&paths, h.svc(), &counters, &mut held);
+    assert_eq!(h.prompts(), 0, "still no record: it waits again, in the new core");
+    assert_eq!((held_files(&paths), aiq_core::spool::pending(&paths.spool_dir())), (1, 0), "kept again, spool empty");
+
+    std::fs::write(&t, format!("{RC_HEAD}{}", rc_record(&e, "human"))).unwrap(); // the person typed the turn
+    h.clock.advance(6_000);
+    h.svc().recheck_held();
+    held.sync(h.svc(), &counters);
+    assert_eq!(h.prompts(), 1, "the prompt is recorded by the core that started after the stop");
+    assert_eq!(held_files(&paths), 0, "and nothing of it stays on disk");
+    assert_eq!(counters.get(codes::INGEST_HELD_KEEP), 0);
+}
+
+/// A waiting prompt that is decided leaves no file, whichever way it is decided: recorded as the person's, or left
+/// out as not typed. So the next core takes up nothing, and no text of a turn AIQ does not record stays on disk.
+#[test]
+fn a_decided_prompt_leaves_nothing_beside_the_spool() {
+    for (kind, recorded) in [("human", 1), ("sdk", 0)] {
+        let d = tempfile::tempdir().unwrap();
+        let t = d.path().join("rc.jsonl");
+        std::fs::write(&t, RC_HEAD).unwrap();
+        let mut h = H::new();
+        let paths = aiq_core::paths::Paths::at(h.path.parent().unwrap());
+        let counters = Counters::default();
+        let mut held = HeldKeep::start(&paths, &counters);
+        let mut e = h.prompt("rc1", "fix the login test");
+        e.cwd = Some("C:\\Repos\\Thatcher".into());
+        e.transcript = Some(t.to_string_lossy().into_owned());
+        h.svc().ingest(&e, None);
+        held.sync(h.svc(), &counters);
+        assert_eq!(held_files(&paths), 1, "{kind}");
+        std::fs::write(&t, format!("{RC_HEAD}{}", rc_record(&e, kind))).unwrap();
+        h.clock.advance(6_000);
+        h.svc().recheck_held();
+        held.sync(h.svc(), &counters);
+        assert_eq!((h.prompts(), held_files(&paths)), (recorded, 0), "{kind}");
+        h.restart();
+        let mut held = HeldKeep::start(&paths, &counters);
+        aiq_core::server::drain_spool(&paths, h.svc(), &counters, &mut held);
+        assert_eq!(counters.get(codes::INGEST_HELD_RESTORED), 0, "{kind}: nothing to take up");
+        assert_eq!(h.prompts(), recorded, "{kind}: and nothing recorded twice");
+    }
+}
+
+/// The bound on sessions with a waiting prompt let every waiting prompt go with no trace. They are counted now, so
+/// `aiq status` and the log say when it happened.
+#[test]
+fn waiting_prompts_let_go_at_the_bound_are_counted() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path().join("rc.jsonl");
+    std::fs::write(&t, RC_HEAD).unwrap();
+    let mut h = H::new();
+    for i in 0..=1024 {
+        let mut e = h.prompt(&format!("rc{i}"), "fix the login test");
+        e.cwd = Some("C:\\Repos\\Thatcher".into());
+        e.transcript = Some(t.to_string_lossy().into_owned());
+        h.svc().ingest(&e, None);
+    }
+    let st = h.svc().status();
+    assert!(
+        st.core_counters.iter().any(|(k, n)| k == codes::INGEST_HELD_DROPPED && *n == 1024),
+        "{:?}",
+        st.core_counters
+    );
+    assert_eq!(h.svc().held_frames().count(), 1, "the newest one still waits");
 }
