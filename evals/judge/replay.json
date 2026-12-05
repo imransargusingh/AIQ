@@ -7,6 +7,12 @@
     "rubric": "r5",
     "golden": "g5"
   },
+  "prompt": {
+    "system": "b701e6cf2a30bcf2",
+    "schema": "71895f702f37a30b",
+    "user_messages": "8674d0c2f2473a0d",
+    "copilot_wording": "b649636c6750b535"
+  },
   "provider": "claude-code",
   "model": "claude-sonnet-5-5",
   "runs": 2,

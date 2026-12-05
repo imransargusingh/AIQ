@@ -142,8 +142,9 @@ Coverage falls to about a quarter of new tasks (19 of 78). Word guesses and the 
 
 Controls: `evals/label/golden.json` (67 synthetic first prompts since set `l2`, 59 before) with recorded
 answers in `replay.json` (`label_replay_gate`: a prompt change without a version bump and new recording
-fails; at least 19 in 20 recorded answers must parse; confident labels must stay at 8 in 10 and cover a
-third of the set). `evals/label/measured.json` replays the real measured labels
+fails: the recording holds the system text whole and, since DC-180, a hash of the answer schema and of
+every case's user message; at least 19 in 20 recorded answers must parse; confident labels must stay at
+8 in 10 and cover a third of the set). `evals/label/measured.json` replays the real measured labels
 (hashed ids, no text) through today's `accept` (`measured_labels_clear_the_bar`). `aiq label --eval` prints
 whether the bar is cleared, names each miss, and exits 3 under the bar.
 

@@ -322,11 +322,16 @@ pub fn read(s: &Source) -> std::io::Result<Parsed> {
 
 // ------------------------------------------------------------------ automated rule
 
-/// A stable hash of the live side's template normalisation (`automated::template_of`). Stable across builds
-/// (FNV-1a, not std's `DefaultHasher`), because it is stored and compared with later runs' hashes.
+/// FNV-1a: a hash that is the same in every build, unlike std's `DefaultHasher`. For a hash that is stored and
+/// compared with a later run's.
+pub fn fnv1a(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// A stable hash of the live side's template normalisation (`automated::template_of`): stored and compared with
+/// later runs' hashes.
 pub fn template_hash(prompt: &str, p: &AutomatedParams) -> Option<u64> {
-    let t = template_of(prompt, p.template_chars)?;
-    Some(t.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)))
+    template_of(prompt, p.template_chars).map(|t| fnv1a(&t))
 }
 
 /// The spec's automated rule, over a whole history at once. Returns, per session, the signals that set it

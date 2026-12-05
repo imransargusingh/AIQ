@@ -1,0 +1,25 @@
+name: register
+
+# The defect register (docs/lessons/defect-classes.md) is prose that later work relies on. This fails when an entry
+# lacks a field, when a Control names a test or a file that is no longer in the repository, or when a sentence says
+# that something is knowingly left open and carries no marker (DC-179). There is no path filter: the tests and files
+# the register names are in every folder, so a change anywhere can make it untrue.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: The check's own tests - each rule on a small register, clean and with one fault planted
+        run: python3 -m unittest discover -s docs/tools -p "test_*.py"
+      - name: The register keeps its promises
+        run: python3 docs/tools/register_check.py
