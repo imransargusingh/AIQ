@@ -117,27 +117,15 @@ pub fn is_own(r: &Value) -> bool {
 /// own, and took the person's record from the turn before, so it counted as theirs). Returns the turn and the time of
 /// the record it was matched to, and the project message the record delivers (`delivered_id`).
 pub fn turn_at(path: &Path, prompt_ms: i64, taken: &[i64], max_bytes: u64) -> Matched {
-    use std::io::{Seek, SeekFrom};
-    let Ok(mut f) = std::fs::File::open(path) else { return (Turn::Unknown, None, None) };
-    let Ok(len) = f.metadata().map(|m| m.len()) else { return (Turn::Unknown, None, None) };
-    let start = len.saturating_sub(max_bytes);
-    if f.seek(SeekFrom::Start(start)).is_err() {
-        return (Turn::Unknown, None, None);
-    }
-    let mut buf = Vec::new();
-    if f.take(max_bytes).read_to_end(&mut buf).is_err() {
-        return (Turn::Unknown, None, None);
-    }
-    let text = String::from_utf8_lossy(&buf);
-    let lines = text.lines().skip(usize::from(start > 0)); // a cut first line is not a record
+    let Some(records) = tail_records(path, max_bytes) else { return (Turn::Unknown, None, None) };
     let mut before: Option<(i64, Turn, Option<String>)> = None;
     let mut after: Option<(i64, Turn, Option<String>)> = None;
-    for r in lines.filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(typed) {
+    for r in records.iter().filter(|r| typed(r)) {
         let Some(ts) = r["timestamp"].as_str().and_then(crate::sysclock::parse_rfc3339_ms) else { continue };
         if taken.contains(&ts) || ts > prompt_ms + 2_000 {
             continue;
         }
-        let turn = if is_own(&r) {
+        let turn = if is_own(r) {
             Turn::Own
         } else if r.get("turnOrigin").is_none() && r.get("origin").is_none() {
             Turn::Unmarked
@@ -146,16 +134,29 @@ pub fn turn_at(path: &Path, prompt_ms: i64, taken: &[i64], max_bytes: u64) -> Ma
         };
         if ts <= prompt_ms {
             if before.as_ref().is_none_or(|(b, ..)| ts >= *b) {
-                before = Some((ts, turn, delivered_id(&r)));
+                before = Some((ts, turn, delivered_id(r)));
             }
         } else if after.as_ref().is_none_or(|(b, ..)| ts < *b) {
-            after = Some((ts, turn, delivered_id(&r)));
+            after = Some((ts, turn, delivered_id(r)));
         }
     }
     match before.or(after) {
         Some((ts, turn, id)) if ts >= prompt_ms - TURN_MATCH_MS => (turn, Some(ts), id),
         _ => (Turn::Unknown, None, None),
     }
+}
+
+/// The whole records in the last `max_bytes` of a transcript, oldest first. None when it cannot be read.
+fn tail_records(path: &Path, max_bytes: u64) -> Option<Vec<Value>> {
+    use std::io::{Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let start = f.metadata().ok()?.len().saturating_sub(max_bytes);
+    f.seek(SeekFrom::Start(start)).ok()?;
+    let mut buf = Vec::new();
+    f.take(max_bytes).read_to_end(&mut buf).ok()?;
+    let text = String::from_utf8_lossy(&buf);
+    let lines = text.lines().skip(usize::from(start > 0)); // a cut first line is not a record
+    Some(lines.filter_map(|l| serde_json::from_str(l).ok()).collect())
 }
 
 /// `turn_at`'s result: the turn, the time of the record matched, and the project message that record delivers.
@@ -166,12 +167,114 @@ pub type Matched = (Turn, Option<i64>, Option<String>);
 /// no structured field does (`turnAttributionKey` and `promptId` are the record's own). A session started later is
 /// handed an older message again, and its record carries the same id (3 pairs, always across sessions).
 pub fn delivered_id(r: &Value) -> Option<String> {
-    let c = &r["message"]["content"];
-    let text: String = match c {
-        Value::String(s) => s.clone(),
-        Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"),
-        _ => return None,
+    delivered_id_in(&text_of(&r["message"]["content"])?)
+}
+
+/// A message's words: its text, or its text parts joined by new lines. None when it has neither.
+fn text_of(c: &Value) -> Option<String> {
+    match c {
+        Value::String(s) => Some(s.clone()),
+        Value::Array(parts) => Some(parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n")),
+        _ => None,
+    }
+}
+
+/// A message Claude Code handed to the running turn. Claude Code 2.1.101 and later write a message sent while the agent
+/// works as a main-line `attachment` record of type `queued_command`, never as a `user` record, so `turn_at` finds no
+/// record of its own for the prompt hook's copy. The hook does run for it (laptop 2026-11-09, see `turn_at`; Claude Code
+/// 2.1.337's code runs it as the turn takes the message in). The attachment says who sent it with the fields a `user`
+/// record carries (Claude Code 2.1.337 reads `origin.kind = "human"` on it as the person's, `projectsUserTurn` as a
+/// Projects turn) and what it is with `commandMode` (`prompt`, `task-notification`, `bash`). On the laptop (2026-12-05,
+/// 123 transcripts, read-only) its 180 such records were Claude's relays (125), task notices (50) and Claude Code's own
+/// notes (5), none the person's: the person's shape is taken from Claude Code 2.1.337's code.
+/// assume: an older Claude Code that writes these attachments either names the origin as 2.1.337 does or names none.
+/// Confirm: `survey.py claude` on a computer's transcripts counts "the core's rule" per Claude Code version. If false:
+/// such a message is read as unmarked (the person's outside a Projects session, not counted inside one).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Queued {
+    /// When the record was written: when the turn was handed the message.
+    pub ts_ms: Option<i64>,
+    /// When the message was sent: its `enqueue` record's time, when the part of the log read holds one with the same
+    /// words (`QueueReader`).
+    pub sent_ms: Option<i64>,
+    pub text: String,
+    /// A message to the agent: `commandMode` is `prompt` (or missing), and it is not a note Claude Code itself adds
+    /// (`isMeta`, such as a plugin's).
+    pub prompt: bool,
+    /// Who sent it, from the attachment's own fields: the person (`origin.kind` or `turnOrigin` is `human`), anyone else
+    /// (another origin), or no origin at all (`Unmarked`, for the caller to decide as for a `user` record).
+    pub turn: Turn,
+}
+
+/// The message a transcript record hands to the running turn (`Queued`), or None for any other record, a sub-agent's,
+/// or one with no words.
+pub fn queued(r: &Value) -> Option<Queued> {
+    let a = &r["attachment"];
+    if r.get("type").and_then(Value::as_str) != Some("attachment")
+        || a.get("type").and_then(Value::as_str) != Some("queued_command")
+        || r.get("isSidechain").and_then(Value::as_bool) == Some(true)
+    {
+        return None;
+    }
+    let text = text_of(&a["prompt"]).filter(|t| !t.trim().is_empty())?;
+    let human = a.get("turnOrigin").and_then(Value::as_str) == Some("human") || a["origin"]["kind"] == "human";
+    let turn = if human {
+        Turn::Own
+    } else if a.get("turnOrigin").is_some() || a.get("origin").is_some() {
+        Turn::Other
+    } else {
+        Turn::Unmarked
     };
+    Some(Queued {
+        ts_ms: r["timestamp"].as_str().and_then(crate::sysclock::parse_rfc3339_ms),
+        sent_ms: None,
+        text,
+        prompt: a.get("commandMode").and_then(Value::as_str).is_none_or(|m| m == "prompt")
+            && a.get("isMeta").and_then(Value::as_bool) != Some(true),
+        turn,
+    })
+}
+
+/// Reads, record by record in file order, the messages Claude Code handed to running turns (`queued`), and gives each
+/// the time of the newest `enqueue` record with the same words written at or before its hand-over: when it was sent.
+#[derive(Debug, Default)]
+pub struct QueueReader {
+    /// `enqueue` records not yet matched to a message: (words, time).
+    enqueued: Vec<(String, i64)>,
+    pub found: Vec<Queued>,
+}
+
+impl QueueReader {
+    /// Takes one record. True when it was a handed-over message or an `enqueue` record.
+    pub fn take(&mut self, r: &Value) -> bool {
+        if let Some(mut q) = queued(r) {
+            let at = self.enqueued.iter().rposition(|(w, ts)| *w == q.text && q.ts_ms.is_none_or(|h| *ts <= h));
+            q.sent_ms = at.map(|i| self.enqueued.remove(i).1);
+            self.found.push(q);
+            return true;
+        }
+        if r["type"] != "queue-operation" || r["operation"] != "enqueue" {
+            return false;
+        }
+        let ts = r["timestamp"].as_str().and_then(crate::sysclock::parse_rfc3339_ms);
+        if let (Some(words), Some(ts)) = (r["content"].as_str(), ts) {
+            self.enqueued.push((words.to_owned(), ts));
+        }
+        true
+    }
+}
+
+/// The messages the last `max_bytes` of a transcript hand to running turns, oldest first (`QueueReader`).
+pub fn queued_in(path: &Path, max_bytes: u64) -> Vec<Queued> {
+    let mut q = QueueReader::default();
+    for r in tail_records(path, max_bytes).unwrap_or_default() {
+        q.take(&r);
+    }
+    q.found
+}
+
+/// `delivered_id` of a message's words.
+pub fn delivered_id_in(text: &str) -> Option<String> {
     let mut first = None;
     for tag in text.split("<message ").skip(1).filter_map(|t| t.split('>').next()) {
         // The `id` attribute itself, not one that ends in it: the laptop's envelope has `author-id` before `id`
@@ -259,6 +362,48 @@ mod tests {
         assert_eq!(delivered_id(&parts).as_deref(), Some("cmsg_only"), "content as parts");
         assert_eq!(delivered_id(&wake("fix the <message id=\"x\"> parser")), None, "not a project message id");
         assert_eq!(delivered_id(&wake("fix the login test")), None, "a terminal turn delivers none");
+    }
+
+    #[test]
+    fn a_message_handed_to_the_running_turn_says_who_sent_it_by_its_own_fields() {
+        let at = "2026-12-05T10:00:00.000Z";
+        let q = |a: Value| queued(&json!({"type":"attachment","timestamp":at,"attachment":a}));
+        // Claude Code 2.1.337's shapes: the person's message, a relay, a task notice, a plugin's note, a shell line.
+        let own = q(json!({"type":"queued_command","prompt":"and the docs","commandMode":"prompt",
+            "origin":{"kind":"human"},"projectsUserTurn":true}))
+        .unwrap();
+        assert_eq!((own.turn, own.prompt, own.text.as_str()), (Turn::Own, true, "and the docs"));
+        assert_eq!((own.ts_ms, own.sent_ms), (crate::sysclock::parse_rfc3339_ms(at), None), "the reader sets sent_ms");
+        let relay = q(json!({"type":"queued_command","prompt":"<coordinator-relay>x</coordinator-relay>",
+            "commandMode":"prompt","origin":{"kind":"peer"}}))
+        .unwrap();
+        assert_eq!((relay.turn, relay.prompt), (Turn::Other, true));
+        let notice = q(json!({"type":"queued_command","prompt":"<task-notification>x</task-notification>",
+            "commandMode":"task-notification","origin":{"kind":"task-notification"}}))
+        .unwrap();
+        assert_eq!((notice.turn, notice.prompt), (Turn::Other, false));
+        let note = q(json!({"type":"queued_command","prompt":"x","commandMode":"prompt","isMeta":true,
+            "origin":{"kind":"plugin","name":"p"}}))
+        .unwrap();
+        assert!(!note.prompt, "a note Claude Code adds is not a prompt");
+        let shell = q(json!({"type":"queued_command","prompt":"ls","commandMode":"bash","origin":{"kind":"human"}}));
+        assert!(!shell.unwrap().prompt, "a shell line is not a prompt to the agent");
+        // An older Claude Code: no origin and no mode, for the caller to decide as for a `user` record.
+        let old = q(json!({"type":"queued_command","prompt":"and the tests"})).unwrap();
+        assert_eq!((old.turn, old.prompt), (Turn::Unmarked, true));
+        assert_eq!(q(json!({"type":"queued_command","prompt":"x","turnOrigin":"human"})).unwrap().turn, Turn::Own);
+        // A message sent with a picture keeps its text parts.
+        let parts = q(json!({"type":"queued_command","prompt":[{"type":"text","text":"look"},{"type":"image"}],
+            "origin":{"kind":"human"}}));
+        assert_eq!(parts.unwrap().text, "look");
+        // Not one: another attachment, a sub-agent's, no words, a user record.
+        assert_eq!(q(json!({"type":"plugin_note","content":["x"]})), None);
+        let side = json!({"type":"attachment","isSidechain":true,"attachment":{"type":"queued_command","prompt":"x"}});
+        assert_eq!(queued(&side), None);
+        assert_eq!(q(json!({"type":"queued_command","prompt":"  "})), None);
+        assert_eq!(queued(&json!({"type":"user","message":{"content":"x"}})), None);
+        let wake = r#"<wake><message trigger="true" from="human" id="cmsg_q">a</message></wake>"#;
+        assert_eq!(delivered_id_in(wake).as_deref(), Some("cmsg_q"), "a queued project message names its id too");
     }
 
     #[test]

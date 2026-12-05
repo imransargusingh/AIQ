@@ -170,13 +170,19 @@ Claude Code's transcripts are counted the same way, and only counted (no `record
 
 For each turn it prints who wrote it, as a recording would say it (`capture.claude_turns`), beside what the core
 makes of the turn's record (`projects::turn_at`), and whether the core reads the head of the transcript as a
-Projects session. It also counts the messages a person sent while the agent worked: Claude Code 2.1.101 and later
-hands them to the running turn as an `attachment` of type `queued_command`, not as a typed record, and no reader
-of AIQ's reads them from the transcript: AIQ has one only if the prompt hook ran for them, which the store answers.
+Projects session. It also counts the messages sent while the agent worked: Claude Code 2.1.101 and later hands
+them to the running turn as an `attachment` of type `queued_command`, not as a typed record. For each it prints
+who sent it, by the record's own fields, and what the core makes of it: the core decides the prompt hook's copy by
+this record, and reads the person's messages from the transcript at the turn's end (DC-190).
 With `--store` (AIQ's store, opened read-only, or a copy; rows synced from another computer are
 left out) a turn is stored when a prompt of its session carries its `promptId`, else when one is matched by time
 as the core matches a prompt to a record. Each stored prompt explains one turn, and the ones no turn explains are
 counted too.
+
+The first Claude Code count (one computer, 2026-12-05, 121 transcripts): all 105 prompts AIQ stored match their
+turn by `promptId`, and 180 messages were handed to a running turn. A second count the same evening (123
+transcripts) said who sent each: 125 were relays of Claude's, 50 task notices and 5 notes of Claude Code's own;
+none was the person's (row P-52 of the register).
 
 ## What this does not prove
 
@@ -188,5 +194,6 @@ counted too.
   `fields.json`.
 - Sessions of sub-agents and the rule that leaves them out, the text the analysis is sent, and the VS Code
   extension's own code are outside the replay.
-- The 2 s of `slow log` is a choice inside what was counted for Copilot (see above). No Claude Code log has been
-  counted yet (`survey.py claude` is the tool for it).
+- The 2 s of `slow log` is a choice inside what was counted for Copilot (see above). One computer's Claude Code
+  transcripts have been counted, not recorded, and none of them holds a person's message sent while the agent
+  worked: that shape is read from Claude Code's code (row P-52).

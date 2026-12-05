@@ -35,12 +35,12 @@ while a task is still open.
 |---|---|---|
 | Stop arrives | hook → core | The hook never opens a log (opening the transcript cost ~0.4 s per hook, measured 2026-11-02). |
 | Read new bytes | core, after the stop's reply | Per-session offset; whole lines only; at most 16 MB. First read of a session since the core started reads the last 2 MB, and twice as far back each time until it finds the turn's prompt, up to 16 MB (a fixed 16 MB took 296 ms on the laptop; a fixed 2 MB missed a 2.7 MB turn, 2026-11-04). |
-| Summarise | `aiq_core::agent_actions` | The same summariser `aiq import` uses, so live and imported turns count alike. Restarts at each typed prompt; a Copilot steering message stays in its turn. |
+| Summarise | `aiq_core::agent_actions` | The same summariser `aiq import` uses, so live and imported turns count alike. Restarts at each typed prompt; a Copilot steering message, or a message Claude Code handed to the running turn (`queued_command`, DC-190), stays in its turn. |
 | Store | `turn_action` (schema v9) | One row per stop: tool calls, tool names with counts, commands, files, sub-agents, bytes read, read ms. |
 
 Sources: Claude Code `transcript_path` (already on every hook event); `<copilot home>/session-state/<id>/events.jsonl`
 for Copilot CLI and VS Code agent mode on the Copilot target (6 of 7 sessions seen both ways share ids). One read
-serves both this and the mid-turn message reader (PR #89).
+serves both this and the mid-turn message readers (PR #89 for Copilot, DC-190 for Claude Code).
 
 ## Grain and privacy
 

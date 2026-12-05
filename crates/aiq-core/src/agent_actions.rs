@@ -245,6 +245,9 @@ pub struct LogRead {
     pub actions: Actions,
     /// Copilot messages typed into the running turn (`copilot_log`), for the mid-turn reader.
     pub steering: Vec<crate::copilot_log::Typed>,
+    /// Messages Claude Code handed to the running turn (`projects::queued`), each with its sending time when the part
+    /// read holds its `enqueue` record, for the mid-turn reader.
+    pub queued: Vec<crate::projects::Queued>,
     /// Where the next read starts.
     pub next: u64,
     pub bytes: u64,
@@ -296,12 +299,13 @@ pub fn read_since(path: &Path, from: u64, kind: LogKind) -> std::io::Result<LogR
     };
     // Cheap filter first: most bytes are tool output, and only these lines can matter.
     let wanted: &[&[u8]] = match kind {
-        LogKind::Claude => &[b"\"tool_use\"", b"\"user\""],
+        LogKind::Claude => &[b"\"tool_use\"", b"\"user\"", b"\"queued_command\"", b"\"queue-operation\""],
         LogKind::Copilot => {
             &[b"\"user.message\"", b"\"tool.execution_start\"", b"\"tool.execution_complete\"", b"\"subagent.started\""]
         }
     };
     let has = |l: &[u8], w: &[u8]| l.windows(w.len()).any(|x| x == w);
+    let mut queue = crate::projects::QueueReader::default();
     for l in buf[first..whole].split(|b| *b == b'\n').filter(|l| wanted.iter().any(|w| has(l, w))) {
         let Ok(v) = serde_json::from_slice::<Value>(l) else {
             out.bad_lines += 1;
@@ -309,6 +313,10 @@ pub fn read_since(path: &Path, from: u64, kind: LogKind) -> std::io::Result<LogR
         };
         match kind {
             LogKind::Claude => {
+                // A message handed to the running turn stays in that turn, like a Copilot steering message.
+                if queue.take(&v) {
+                    continue;
+                }
                 if claude_typed(&v) {
                     out.saw_prompt = true;
                     out.actions = Actions::default();
@@ -330,6 +338,7 @@ pub fn read_since(path: &Path, from: u64, kind: LogKind) -> std::io::Result<LogR
             }
         }
     }
+    out.queued = queue.found;
     Ok(out)
 }
 
@@ -415,6 +424,35 @@ mod tests {
         // Nothing new: an empty turn.
         let again = read_since(&p, r.next, LogKind::Claude).unwrap();
         assert!(again.actions.is_empty() && again.bytes == 0);
+    }
+
+    #[test]
+    fn claude_read_keeps_queued_messages_in_their_turn_with_their_sending_time() {
+        let at = |s: u32| format!("2026-12-05T10:00:{s:02}.000Z");
+        let ms = |s: u32| crate::sysclock::parse_rfc3339_ms(&at(s)).unwrap();
+        let queued = |s: u32, text: &str, side: bool| {
+            json!({"type":"attachment","isSidechain":side,"timestamp":at(s),
+                "attachment":{"type":"queued_command","prompt":text,"commandMode":"prompt","origin":{"kind":"human"}}})
+        };
+        let lines = [
+            json!({"type":"user","message":{"content":"fix it"},"timestamp":at(0)}),
+            json!({"type":"queue-operation","operation":"enqueue","content":"and the docs","timestamp":at(10)}),
+            json!({"type":"assistant","timestamp":at(12),"message":{"content":[
+                {"type":"tool_use","id":"t1","name":"Bash","input":{"command":"cargo test"}}]}}),
+            queued(20, "and the docs", false),
+            json!({"type":"queue-operation","operation":"remove","timestamp":at(20)}),
+            queued(21, "a sub-agent's", true),
+            queued(25, "never queued in this part", false),
+        ];
+        let (_d, p) = write(&lines, "");
+        let r = read_since(&p, 0, LogKind::Claude).unwrap();
+        let got: Vec<_> = r.queued.iter().map(|q| (q.text.as_str(), q.sent_ms, q.ts_ms)).collect();
+        assert_eq!(
+            got,
+            [("and the docs", Some(ms(10)), Some(ms(20))), ("never queued in this part", None, Some(ms(25)))]
+        );
+        assert_eq!(r.actions.tool_calls(), 1, "a queued message does not start a new turn");
+        assert!(r.saw_prompt);
     }
 
     #[test]
