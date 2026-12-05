@@ -311,20 +311,7 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
                 let _ = reply.send(tip_line_reply(out, plain, tool.as_deref()));
             }
             Cmd::TakeCardAny { surface, received, reply } => {
-                // A card handed to a poller that already gave up would be lost; deliver only while it waits.
-                let card = if received.elapsed() <= RENDER_WAIT { svc.take_card_any(&surface) } else { None };
-                // VS Code may name the team's tool (team tips file); the hook surfaces render their own line.
-                let team_tool = card.as_ref().and_then(|c| crate::team_tips::line_on(paths, &surface, &c.tip_id));
-                // No tip waiting: a milestone just earned, said once in VS Code.
-                let waiting = received.elapsed() <= RENDER_WAIT;
-                let note = if card.is_none() && waiting && surface == VSCODE { svc.vscode_note() } else { None };
-                let text = note.as_ref().map(|n| n.text.clone());
-                let plain = !svc.switch_on(SETTING_TIP_HIGHLIGHT);
-                if reply.send(TakeCardReply { card, plain, team_tool, note: text, note_attention: false }).is_err()
-                    && let Some(n) = &note
-                {
-                    svc.unclaim_note(n);
-                }
+                answer_take_card_any(&mut svc, paths, &surface, received, reply)
             }
             Cmd::Setting { key, value, reply } => {
                 let _ = reply.send(svc.set(&key, &value));
@@ -412,6 +399,38 @@ pub fn drain_spool<C: aiq_domain::clock::Clock>(paths: &Paths, svc: &mut Service
     }
     for _ in 0..taken.remove() {
         counters.inc(codes::SPOOL_UNREADABLE);
+    }
+}
+
+/// The writer's answer to a poll for a tip from a renderer that cannot name its session (the VS Code extension).
+/// The tip counts as shown only when the reply could be handed to the waiting poll; a poll that stopped waiting
+/// (its [`RENDER_WAIT`] ran out during a slow store write) leaves the tip ready for the next one. Before (DC-173) the
+/// tip was recorded as shown before the reply was sent, so it was used up unseen.
+pub fn answer_take_card_any<C: aiq_domain::clock::Clock>(
+    svc: &mut Service<C>,
+    paths: &Paths,
+    surface: &str,
+    received: Instant,
+    reply: mpsc::Sender<TakeCardReply>,
+) {
+    // A card handed to a poller that already gave up would be lost; offer one only while it waits.
+    let waiting = received.elapsed() <= RENDER_WAIT;
+    let offered = if waiting { svc.offer_card_any(surface) } else { None };
+    // VS Code may name the team's tool (team tips file); the hook surfaces render their own line.
+    let team_tool = offered.as_ref().and_then(|(c, _)| crate::team_tips::line_on(paths, surface, &c.tip_id));
+    // No tip waiting: a milestone just earned, said once in VS Code.
+    let note = if offered.is_none() && waiting && surface == VSCODE { svc.vscode_note() } else { None };
+    let text = note.as_ref().map(|n| n.text.clone());
+    let plain = !svc.switch_on(SETTING_TIP_HIGHLIGHT);
+    let card = offered.as_ref().map(|(c, _)| c.clone());
+    let sent = reply.send(TakeCardReply { card, plain, team_tool, note: text, note_attention: false }).is_ok();
+    match offered {
+        Some((c, session)) if sent => svc.card_shown(&c.card_id, surface, &session),
+        Some((c, _)) => svc.hand_back(&c.card_id),
+        None => {}
+    }
+    if !sent && let Some(n) = &note {
+        svc.unclaim_note(n);
     }
 }
 

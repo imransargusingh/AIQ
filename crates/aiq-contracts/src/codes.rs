@@ -31,8 +31,9 @@ pub const INGEST_ACTIONS_NOT_RECORDED: &str = "AIQ-INGEST-ACTIONS-NOT-RECORDED";
 /// A count, not an error.
 pub const INGEST_SECRET_REMOVED: &str = "AIQ-INGEST-SECRET-REMOVED";
 pub const DELIVERY_CONFLICT: &str = "AIQ-DELIVERY-CONFLICT";
-/// A tip handed to a turn-end hook that never said it printed it (its wait ran out first): the tip is ready
-/// again for the next turn end instead of counting as shown (DC-022). A count.
+/// A tip handed to a turn-end hook that never said it printed it (its wait ran out first), or offered to a VS Code
+/// poll that had stopped waiting for the reply (DC-173): the tip is ready again for the next turn end or poll
+/// instead of counting as shown (DC-022). A count.
 pub const CARD_UNCONFIRMED: &str = "AIQ-CARD-UNCONFIRMED";
 /// A "tip printed" note for a tip that is neither handed over nor ready in that session. Ignored; a count.
 pub const CARD_SHOWN_UNKNOWN: &str = "AIQ-CARD-SHOWN-UNKNOWN";

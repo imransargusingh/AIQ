@@ -14,7 +14,7 @@ use aiq_domain::automated::{
     Guard, NotTyped, PromptFacts, Verdict, folder_key, is_aiq_check_folder, named_sessions, not_typed, person_words,
 };
 use aiq_domain::card::{compose, compose_move};
-use aiq_domain::clock::{Clock, deliveries_counted_today};
+use aiq_domain::clock::{Clock, deliveries_counted_today, local_day};
 use aiq_domain::coach::{self, HabitState, TipPref};
 use aiq_domain::funnel::Step;
 use aiq_domain::job::{AlwaysUnclassified, Job, JobClassifier};
@@ -22,7 +22,7 @@ use aiq_domain::reprompt::{Engine, PromptObs, SignalDraft};
 use aiq_domain::text::features;
 use aiq_domain::tipline::{TipLine, TipStays, tip_line_state};
 use aiq_domain::trigger::{DecideInput, Outcome, Reason, decide, in_quiet_period, may_deliver};
-use aiq_store::{NewDecision, NewEvent, NewSignal, Store, StoreError};
+use aiq_store::{NewDecision, NewEvent, NewSignal, ReadyCard, Store, StoreError};
 use std::sync::Arc;
 use tracing::{info, info_span, warn};
 
@@ -1994,12 +1994,7 @@ impl<C: Clock> Service<C> {
     ) -> Result<(), StoreError> {
         let r = self.pack.reprompt.clone();
         let tip = self.pack.tips.iter().find(|t| t.opportunity_id == r.opportunity_id).expect("pack validated").clone();
-        let feedback = coaching::feedback(&self.store)?;
-        let suppressed = match coach::tip_pref(&feedback, &tip.tip_id, self.clock.now().utc_ms, &self.pack.coach) {
-            TipPref::Off => Some(Reason::TipOff),
-            TipPref::Snoozed(_) => Some(Reason::Snoozed),
-            TipPref::Shown => None,
-        };
+        let suppressed = self.turned_off(&tip.tip_id)?;
         let card = compose(&tip, sig.reprompt_count, &new_id(), &self.pack.version);
         self.decide_and_record(
             surface,
@@ -2113,21 +2108,21 @@ impl<C: Clock> Service<C> {
     /// quiet time, another tip waiting, the daily cap, one a session) stays eligible while its task is open, so the
     /// hold is a wait, not a loss. Before (review T, 2026-12-02): a tip held at minute 26 of the quiet time was gone
     /// for the whole task though the turn ended at minute 46. Holds for the tip itself (not sure enough, the kind of
-    /// work) are not budget holds and are never decided again; the person's answers since are read again.
+    /// work) are not budget holds and are never decided again; the person's answers since are read again, from the
+    /// store (DC-173: the answers the core had read earlier let a tip turned off in the meantime show once more).
+    /// The held tip is found by its task, whichever session held it: VS Code can start a new session mid-task.
     fn redecide_held(&mut self, surface: &str, session: &str) -> Result<(), StoreError> {
+        // A ready tip whose wait ran out while the budget kept it back becomes a held one first (`expire_stale`), so
+        // this turn end decides it too.
+        self.expire_stale()?;
         let Some(task) = self.engine.task_id(surface, session).map(str::to_owned) else { return Ok(()) };
-        let Some(h) = self.store.held_card(surface, session, &task)? else { return Ok(()) };
+        let Some(h) = self.store.held_card(surface, &task)? else { return Ok(()) };
         if !BUDGET_HOLDS.contains(&h.reason_code.as_str()) {
             return Ok(());
         }
         let Ok(card) = serde_json::from_str::<CardV1>(&h.card_json) else { return Ok(()) };
         let now = self.clock.now().utc_ms;
-        let suppressed =
-            self.coach.as_ref().and_then(|c| match coach::tip_pref(&c.feedback, &card.tip_id, now, &self.pack.coach) {
-                TipPref::Off => Some(Reason::TipOff),
-                TipPref::Snoozed(_) => Some(Reason::Snoozed),
-                TipPref::Shown => None,
-            });
+        let suppressed = self.turned_off(&card.tip_id)?;
         // The signal passed the job and confidence checks when it was held; only the budget and answers can change.
         let input = self.decide_input(surface, session, Job::Unclassified, true, 1.0, 0.0, suppressed)?;
         let (outcome, reason) = decide(&input);
@@ -2159,55 +2154,95 @@ impl<C: Clock> Service<C> {
         Ok(())
     }
 
-    /// A new task started in this session: drop any tip still waiting there for an earlier task (reason expired).
+    /// A new task started in this session: the wait of any tip still ready there for an earlier task is over
+    /// (`end_wait`), so it never shows in the new task's turns.
     fn expire_other_tasks(&mut self, surface: &str, session: &str, task_id: &str) -> Result<(), StoreError> {
         let Some(c) = self.store.ready_card(surface, session)? else { return Ok(()) };
         if self.store.signal_task(&c.signal_id)?.as_deref() == Some(task_id) {
             return Ok(());
         }
-        self.store.insert_decision(
-            &NewDecision {
-                decision_id: &new_id(),
-                card_id: &c.card_id,
-                signal_id: &c.signal_id,
-                surface,
-                session,
-                outcome: Outcome::Drop.as_str(),
-                reason_code: Reason::Expired.as_str(),
-                rule_id: &self.pack.trigger.rule_id,
-                pack_version: &self.pack.version,
-                card_json: &c.card_json,
-            },
-            self.clock.now().utc_ms,
-        )?;
-        info!(aiq.surface = surface, "earlier task's waiting tip expired: a new task started");
+        self.end_wait(&c)?;
+        info!(aiq.surface = surface, "earlier task's waiting tip ended its wait: a new task started");
         Ok(())
     }
 
-    /// Expire show-ready cards not delivered within the expiry window after their turn ended, so a stale
+    /// End the wait of show-ready cards not delivered within the expiry window after their turn ended, so a stale
     /// card never shows in a later, unrelated turn. The window runs from the turn's end, not the decision:
     /// on the laptop (2026-11-03 14:18Z) a 37-minute Copilot turn lost its tip 5 minutes before it ended.
     pub fn expire_stale(&mut self) -> Result<(), StoreError> {
         let now = self.clock.now().utc_ms;
         let ended_before = now - self.pack.trigger.ready_expiry_min as i64 * 60_000;
         for c in self.store.stale_ready(ended_before, now - READY_TURN_MAX_MS)? {
-            self.store.insert_decision(
-                &NewDecision {
-                    decision_id: &new_id(),
-                    card_id: &c.card_id,
-                    signal_id: &c.signal_id,
-                    surface: &c.surface,
-                    session: &c.session,
-                    outcome: Outcome::Drop.as_str(),
-                    reason_code: Reason::Expired.as_str(),
-                    rule_id: &self.pack.trigger.rule_id,
-                    pack_version: &self.pack.version,
-                    card_json: &c.card_json,
-                },
-                now,
-            )?;
+            self.end_wait(&c)?;
         }
         Ok(())
+    }
+
+    /// A ready tip's wait is over: record why it was not shown. A tip the budget kept back while it waited is not
+    /// "expired": it is held for that reason, which is what the funnel then says, and a later turn end of its task,
+    /// if the task goes on, decides it again (`redecide_held`). Only a tip nothing kept back is dropped as expired.
+    /// Before (DC-173): a Claude Code tip whose turn ended inside another tip's quiet time was dropped as expired 30
+    /// minutes later, though the only thing that stopped it was the quiet time.
+    fn end_wait(&mut self, c: &ReadyCard) -> Result<(), StoreError> {
+        let (outcome, reason) = match self.kept_back_by(c)? {
+            Some(budget) => (Outcome::Hold, budget),
+            None => (Outcome::Drop, Reason::Expired),
+        };
+        self.store.insert_decision(
+            &NewDecision {
+                decision_id: &new_id(),
+                card_id: &c.card_id,
+                signal_id: &c.signal_id,
+                surface: &c.surface,
+                session: &c.session,
+                outcome: outcome.as_str(),
+                reason_code: reason.as_str(),
+                rule_id: &self.pack.trigger.rule_id,
+                pack_version: &self.pack.version,
+                card_json: &c.card_json,
+            },
+            self.clock.now().utc_ms,
+        )?;
+        info!(aiq.outcome = outcome.as_str(), aiq.reason = reason.as_str(), "ready card's wait is over");
+        Ok(())
+    }
+
+    /// What in the tip budget kept a ready tip from showing during its wait (from its turn's end, for the expiry
+    /// window): a tip shown on any tool had its quiet time running, or the day's tips were used up when its turn
+    /// ended. None when the budget was free and no renderer took it, and None for a turn that never ended: nothing
+    /// is handed out before a turn's end. One tip a session is not asked here: a session that has shown a tip never
+    /// has a ready one (`decide` holds a later tip at once). Nor is a pause: a tip that waited while AIQ was paused
+    /// is dropped as expired.
+    ///
+    /// Read from the stored tips and stops, bounded by the wait itself, so the answer is the same after a core
+    /// restart and when the wait is closed late. It cannot see whether a renderer asked while the budget was in the
+    /// way: a tip nobody asked for in that time is held too, which costs nothing (a hold is a second chance at the
+    /// task's next turn end, never a second showing).
+    fn kept_back_by(&self, c: &ReadyCard) -> Result<Option<Reason>, StoreError> {
+        let Some(ended) = self.store.first_stop_since(&c.surface, &c.session, c.decided_utc_ms)? else {
+            return Ok(None);
+        };
+        let until = ended + self.pack.trigger.ready_expiry_min as i64 * 60_000;
+        let quiet_ms = self.pack.trigger.quiet_min as i64 * 60_000;
+        if self.store.delivered_between(ended - quiet_ms + 1, until)? {
+            return Ok(Some(Reason::QuietPeriod));
+        }
+        // assume: the local offset now is the one in force when the turn ended. Confirm: a clock or time-zone move
+        // inside one wait. If false, a tip the cap kept back on the day's edge reads "expired", as before this rule.
+        let that_day = local_day(ended, self.clock.now().offset_min);
+        let used = deliveries_counted_today(self.store.delivery_days_until(ended)?, that_day);
+        Ok((used >= self.daily_cap()).then_some(Reason::DailyCap))
+    }
+
+    /// The person's standing answer to this tip, when it stops the tip: turned off, or snoozed and still inside the
+    /// snooze. Read from the store each time, so an answer given a moment ago counts.
+    fn turned_off(&self, tip_id: &str) -> Result<Option<Reason>, StoreError> {
+        let feedback = coaching::feedback(&self.store)?;
+        Ok(match coach::tip_pref(&feedback, tip_id, self.clock.now().utc_ms, &self.pack.coach) {
+            TipPref::Off => Some(Reason::TipOff),
+            TipPref::Snoozed(_) => Some(Reason::Snoozed),
+            TipPref::Shown => None,
+        })
     }
 
     /// Stop: store the stop event, then hand over the session's show-ready card if the budget still allows.
@@ -2241,35 +2276,30 @@ impl<C: Clock> Service<C> {
             return Ok(None); // the status line delivers it instead
         }
         let Some(ready) = self.store.ready_card(surface, session)? else { return Ok(None) };
-        self.hand_over(&ready.card_id, &ready.card_json, surface, session)
+        self.hand_over(&ready, surface, session)
     }
 
     /// A turn-end hook takes the tip but it counts as shown only when the hook says it printed it
     /// (`card_shown`): a hook that gave up waiting must not use up the tip (DC-022, measured 10 lost in 150
     /// loaded test runs before this). Same budget checks as `deliver`.
-    fn hand_over(
-        &mut self,
-        card_id: &str,
-        card_json: &str,
-        surface: &str,
-        session: &str,
-    ) -> Result<Option<CardV1>, StoreError> {
-        if !self.may_hand_out(card_id, surface, session)? {
+    fn hand_over(&mut self, ready: &ReadyCard, surface: &str, session: &str) -> Result<Option<CardV1>, StoreError> {
+        if !self.may_hand_out(ready, surface, session)? {
             return Ok(None);
         }
         let h = Handover {
             at_ms: self.clock.now().utc_ms,
             surface: surface.to_owned(),
             session: session.to_owned(),
-            card_json: card_json.to_owned(),
+            card_json: ready.card_json.clone(),
         };
-        self.handovers.insert(card_id.to_owned(), h);
-        info!(aiq.outcome = "handed_over", aiq.surface = surface, "card handed to the hook");
-        Ok(serde_json::from_str(card_json).ok())
+        self.handovers.insert(ready.card_id.clone(), h);
+        info!(aiq.outcome = "handed_over", aiq.surface = surface, "card handed to its renderer");
+        Ok(serde_json::from_str(&ready.card_json).ok())
     }
 
-    /// The turn-end hook printed the tip it took: record it as shown. A confirmation after the wait ran out is
-    /// still the truth and is recorded while the tip is still ready; anything else is counted and ignored.
+    /// The renderer got the tip it took (a turn-end hook printed it, or the VS Code poll's reply was handed to the
+    /// waiting poll): record it as shown. A confirmation after the wait ran out is still the truth and is recorded
+    /// while the tip is still ready; anything else is counted and ignored.
     pub fn card_shown(&mut self, card_id: &str, surface: &str, session: &str) {
         let _s = info_span!("core.card_shown", aiq.surface = surface).entered();
         let r = (|| -> Result<(), StoreError> {
@@ -2295,7 +2325,8 @@ impl<C: Clock> Service<C> {
         }
     }
 
-    /// The core could not pass a taken tip back to its hook (the hook's wait had ended): it is ready again now.
+    /// The core could not pass a taken tip back to its renderer (the hook's or the poll's wait had ended): it is
+    /// ready again now.
     pub fn hand_back(&mut self, card_id: &str) {
         if self.handovers.remove(card_id).is_some() {
             self.counters.inc(codes::CARD_UNCONFIRMED);
@@ -2313,10 +2344,12 @@ impl<C: Clock> Service<C> {
     }
 
     /// The budget (pause, one per session, quiet period, daily cap), with a tip a hook is printing right now
-    /// counted as shown, so no renderer gets a second tip while the first one's confirmation is on its way.
-    fn may_hand_out(&mut self, card_id: &str, surface: &str, session: &str) -> Result<bool, StoreError> {
+    /// counted as shown, so no renderer gets a second tip while the first one's confirmation is on its way. Every
+    /// hand-out passes here, so this is also where a tip the person turned off or snoozed after it was decided is
+    /// dropped instead of shown (DC-173).
+    fn may_hand_out(&mut self, ready: &ReadyCard, surface: &str, session: &str) -> Result<bool, StoreError> {
         self.expire_handovers();
-        if self.handovers.contains_key(card_id) {
+        if self.handovers.contains_key(&ready.card_id) || self.dropped_by_answer(ready)? {
             return Ok(false);
         }
         let printing = self.handovers.len() as u32;
@@ -2332,17 +2365,35 @@ impl<C: Clock> Service<C> {
 
     /// Re-check the budget (pause, session, quiet period, daily cap) and record the hand-over in the
     /// single writer, so no two renderers on any surface can deliver past the budget.
-    fn deliver(
-        &mut self,
-        card_id: &str,
-        card_json: &str,
-        surface: &str,
-        session: &str,
-    ) -> Result<Option<CardV1>, StoreError> {
-        if !self.may_hand_out(card_id, surface, session)? {
+    fn deliver(&mut self, ready: &ReadyCard, surface: &str, session: &str) -> Result<Option<CardV1>, StoreError> {
+        if !self.may_hand_out(ready, surface, session)? {
             return Ok(None);
         }
-        self.record_delivery(card_id, card_json, surface, session)
+        self.record_delivery(&ready.card_id, &ready.card_json, surface, session)
+    }
+
+    /// A ready tip the person has turned off or snoozed since it was decided: dropped with that reason. True when
+    /// it was dropped.
+    fn dropped_by_answer(&mut self, ready: &ReadyCard) -> Result<bool, StoreError> {
+        let Ok(card) = serde_json::from_str::<CardV1>(&ready.card_json) else { return Ok(false) };
+        let Some(reason) = self.turned_off(&card.tip_id)? else { return Ok(false) };
+        self.store.insert_decision(
+            &NewDecision {
+                decision_id: &new_id(),
+                card_id: &ready.card_id,
+                signal_id: &ready.signal_id,
+                surface: &ready.surface,
+                session: &ready.session,
+                outcome: Outcome::Drop.as_str(),
+                reason_code: reason.as_str(),
+                rule_id: &self.pack.trigger.rule_id,
+                pack_version: &self.pack.version,
+                card_json: &ready.card_json,
+            },
+            self.clock.now().utc_ms,
+        )?;
+        info!(aiq.outcome = "drop", aiq.reason = reason.as_str(), "ready card dropped: the person answered since");
+        Ok(true)
     }
 
     /// Record the tip as shown and raise the Windows pop-up where it is on.
@@ -2413,7 +2464,7 @@ impl<C: Clock> Service<C> {
         let Some(ready) = ready else { return self.quiet_line(surface, &session) };
         // A VS Code tip shown here is delivered to this status line's session, so its lifetime follows
         // this session's prompts like the line's own tips.
-        Ok(self.deliver(&ready.card_id, &ready.card_json, surface, &session)?.map(TipLineOut::Full))
+        Ok(self.deliver(&ready, surface, &session)?.map(TipLineOut::Full))
     }
 
     /// After a turn ends with no tip to show: analysis being stuck if it is, else the milestone note if there is one
@@ -2633,7 +2684,7 @@ impl<C: Clock> Service<C> {
     }
 
     /// The oldest show-ready VS Code card whose turn has ended.
-    fn vscode_ready(&self) -> Result<Option<aiq_store::ReadyCard>, StoreError> {
+    fn vscode_ready(&self) -> Result<Option<ReadyCard>, StoreError> {
         for c in self.store.ready_cards_on(VSCODE)? {
             if self.store.last_event_kind(VSCODE, &c.session)?.as_deref() == Some("stop") {
                 return Ok(Some(c));
@@ -2642,18 +2693,21 @@ impl<C: Clock> Service<C> {
         Ok(None)
     }
 
-    /// A renderer that cannot name its session (the VS Code extension): deliver the oldest show-ready
-    /// card of the surface whose session's turn has ended.
-    pub fn take_card_any(&mut self, surface: &str) -> Option<CardV1> {
+    /// A renderer that cannot name its session (the VS Code extension): hand it the oldest show-ready card of the
+    /// surface whose session's turn has ended, with that session. Like a hook's tip (`hand_over`), it counts as
+    /// shown only when the caller says the renderer got it (`card_shown`), and is ready again when the caller could
+    /// not pass it on (`hand_back`). Before (DC-173): it was recorded as shown here, before the reply was sent, so a
+    /// poll that had stopped waiting used the tip up unseen.
+    pub fn offer_card_any(&mut self, surface: &str) -> Option<(CardV1, String)> {
         let _s = info_span!("core.take_card_any", aiq.surface = surface).entered();
         if surface == VSCODE {
             self.vscode_asked_ms = Some(self.clock.now().utc_ms);
         }
-        let r = (|| -> Result<Option<CardV1>, StoreError> {
+        let r = (|| -> Result<Option<(CardV1, String)>, StoreError> {
             self.expire_stale()?;
             for c in self.store.ready_cards_on(surface)? {
                 if self.store.last_event_kind(surface, &c.session)?.as_deref() == Some("stop") {
-                    return self.deliver(&c.card_id, &c.card_json, surface, &c.session);
+                    return Ok(self.hand_over(&c, surface, &c.session)?.map(|card| (card, c.session)));
                 }
             }
             Ok(None)

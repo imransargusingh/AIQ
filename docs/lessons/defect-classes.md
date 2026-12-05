@@ -2419,3 +2419,50 @@ summary: >-
   "connected" or the session's last line, counted as `AIQ-TIP-LINE-LATE`; other surfaces unchanged. The e2e tests now
   fail on any blank read while the line settles after a tip goes, and print the status line's own timings.
 - **Rule:** a "never X" promise is tested on the slow and failure paths too, not only on the path that renders it.
+
+### DC-173 — A tip's record written before the step happened, or decided from what was true at another moment
+- **Signature:** 2026-12-04, test-gap review (finding 2, "nothing follows a tip from its start to its end"). Four ways
+  a decided tip was lost or shown wrongly, each reproduced by a probe test on main 4d4c69b; none came from a field
+  report. (1) The VS Code poll: the writer recorded the tip as shown, then sent the reply. The connection thread waits
+  50 ms (`RENDER_WAIT`), so a slower handler left a tip recorded as shown, counted against the day, that nothing drew.
+  (2) A Claude Code tip whose turn ended inside another tip's quiet time was refused at that Stop, stayed ready, and
+  was dropped as `expired` 30 minutes later. The task's next turn end got nothing, and the record named the wrong
+  reason. (3) "Don't show again" on a tip while the same tip was held or ready for another task: it showed once more.
+  The turn-end rule read the answers the core had loaded earlier, and the hand-out re-checked the budget but not the
+  answer. (4) A tip held for a VS Code task was looked up by the session of the turn that ended. VS Code can start a
+  new session mid-task, so the tip was never found and never decided again. On Imran's laptop store (counts,
+  2026-12-04) 3 tips read `expired`, none with another tip in the hour before: case 2 had not happened there.
+- **Why it survives:** every tip test stops at the decision or at one hand-out and asserts that step. No test follows
+  one tip to its end across a slow reply, a second tool, an answer given in between, or a new session, so each rule
+  could be right alone and wrong in sequence. DC-022 fixed case 1's shape for the hooks only, and DC-140 fixed case
+  2's shape for a tip held at the first prompt only: both fixed the instance in front of them.
+- **Sweep:** every hand-out: the turn-end hooks confirm with `card_shown` (DC-022, unchanged); the VS Code poll
+  (fixed: `offer_card_any`, counted as shown only when the reply was handed to the waiting poll, else ready again and
+  counted as `AIQ-CARD-UNCONFIRMED`); the Copilot status line still records in the writer before its reply, and a late
+  reply there heals itself (the next draw shows the recorded tip while it stays, read in `tip_line_inner`); VS Code
+  notes are given back on a failed send already. Every place a waiting tip ends: the clock (`expire_stale`) and a new
+  task in the session (`expire_other_tasks`) now share one rule (`end_wait`); the turn-end rule (`redecide_held`) reads
+  answers from the store and finds the tip by task; every hand-out drops a tip turned off or snoozed since
+  (`may_hand_out`). The first decision already read answers fresh (`on_signal`, `coach_cache`). DC-172's sweep line
+  for this poll ("a late reply means no tip this poll, the next poll gets it") was untrue when the delay fell inside
+  the handler; it is true now.
+- **Not covered:** a reply queued in the instant the poll gives up still counts as shown; the extension does not
+  confirm that it drew the tip as the hooks do, so a tip it received and never drew (a window reload) counts as shown;
+  a tip that waited while AIQ was paused reads `expired`; one tip a session means little in VS Code, where each turn
+  is a session. The class-level control, a test that follows every decided tip to exactly one recorded end under
+  random orders of events, is the review's next step for tips.
+- **Control (tests):** crates/aiq-core/tests/service.rs:
+  `a_vscode_tip_whose_reply_could_not_be_sent_is_not_shown_and_is_offered_again`,
+  `a_tip_the_quiet_time_kept_back_at_its_turn_end_shows_at_the_tasks_next_turn_end`,
+  `a_tip_the_quiet_time_kept_back_is_recorded_as_held_for_it_not_as_expired`,
+  `a_tip_the_days_limit_kept_back_is_recorded_as_held_for_it_not_as_expired`,
+  `a_tip_whose_turn_never_ended_expires_whatever_tips_showed_meanwhile`,
+  `a_tip_shown_after_a_wait_was_over_did_not_keep_that_tip_back`; crates/aiq-core/tests/next_rung.rs:
+  `a_tip_turned_off_while_it_is_held_for_another_task_is_dropped_not_shown`,
+  `a_tip_turned_off_while_it_is_ready_for_another_task_is_dropped_not_shown`,
+  `a_waiting_tip_the_quiet_time_kept_back_is_recorded_as_held_for_it_when_a_new_task_starts`,
+  `a_tip_held_for_a_vscode_task_is_decided_again_when_the_task_goes_on_in_a_new_session`. Each was run red against the
+  code without its fix.
+- **Rule:** a tip's record is written when the step it names has happened, by the code that saw it happen. A rule
+  that decides a waiting tip reads the person's answers and the budget from the store at that moment, and finds the
+  tip by its task. The reason on a tip's last row is the thing that stopped it.

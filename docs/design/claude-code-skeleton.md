@@ -392,6 +392,10 @@ landed after this Stop (an async prompt hook arriving late, visible because the 
 
 A show-ready card that is not delivered within 30 minutes (the idle gap that closes a Task; Phase 1 does not subscribe to SessionEnd) is expired
 (`card_decision` row `drop/expired`), so a stale card never appears in a later, unrelated turn.
+Since DC-173 the row says why the card was not shown: when the tip budget kept it back during that wait (another
+tip's quiet time was running, or the day's tips were used up when its turn ended) the row is `hold/quiet_period` or
+`hold/daily_cap`, and a later turn end of the same task decides the card again like any budget hold (DC-140). Only a
+card that nothing kept back is `drop/expired`. A new task in the session ends the wait the same way.
 
 ### Local day and cap
 "Today" is the local calendar day at delivery, using `local_offset_min` stored on each delivery. A
@@ -632,7 +636,7 @@ Where the build differs from the text above:
 - **Task is derived in one place**, the `aiq-domain` grouping rule, not also as a SQL view (two
   definitions of one quantity is a DM7 defect signature). The detector rebuild reads `event` + `content`.
 - **`card_decision` key is `decision_id`**, with `card_id` as a column: expiry appends a second decision
-  row (`drop/expired`) for the same card, so `card_id` alone cannot be the key.
+  row (`drop/expired`, or `hold/<budget reason>` since DC-173) for the same card, so `card_id` alone cannot be the key.
 - **Cue-only re-prompts do not join the request's word window**, so a repeated "try again" stays cue-only
   (score 0.5) instead of counting as "similar" to the previous cue.
 - **Daily-cap rule:** a delivery is allowed when deliveries with local day ≥ today are below the cap

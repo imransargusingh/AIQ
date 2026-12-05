@@ -1243,3 +1243,72 @@ fn status_carries_the_funnel_and_a_dry_working_day_warns() {
     // counts it under Tip ready rather than as another tip.
     assert_eq!((f.week.tip_found, f.week.tip_shown, f.week.other_shown), (1, 1, 0), "{f:?}");
 }
+
+// Review 2026-12-04, "nothing follows a tip from its start to its end" (DC-173). Each test here was red before its fix.
+
+/// "Don't show again" on a tip while the same tip waits for another task: the waiting tip was decided again from the
+/// answers the core had read earlier, and showed once more.
+#[test]
+fn a_tip_turned_off_while_it_is_held_for_another_task_is_dropped_not_shown() {
+    let mut h = H::new();
+    h.seed();
+    h.prompt("copilot-cli", "a", NEW);
+    let shown = full(h.cp_turn_end("a")).expect("the first task's tip: the quiet time starts");
+    h.advance(20 * MIN);
+    h.prompt("copilot-cli", "b", NEW); // the same tip for a second task, held by the quiet time
+    h.svc.tip_feedback(Some(&shown.card_id), None, "off", "cli").unwrap();
+    h.advance(15 * MIN); // the quiet time is over
+    h.prompt("copilot-cli", "b", "also cover unicode input");
+    assert!(full(h.cp_turn_end("b")).is_none(), "a tip the person turned off is not shown again");
+    assert!(h.decisions().contains(&("drop".into(), "tip_off".into(), 1)), "{:?}", h.decisions());
+}
+
+/// The same answer given while the tip is ready and its turn has not ended yet: it is dropped at hand-over.
+#[test]
+fn a_tip_turned_off_while_it_is_ready_for_another_task_is_dropped_not_shown() {
+    let mut h = H::new();
+    h.seed();
+    h.prompt("copilot-cli", "a", NEW);
+    let shown = full(h.cp_turn_end("a")).expect("the first task's tip");
+    h.advance(31 * MIN); // past the quiet time
+    h.prompt("copilot-cli", "b", NEW); // the same tip, ready for the second task
+    assert!(h.decisions().contains(&("show_ready".into(), "ok".into(), 1)), "{:?}", h.decisions());
+    h.svc.tip_feedback(Some(&shown.card_id), None, "off", "cli").unwrap();
+    assert!(full(h.cp_turn_end("b")).is_none(), "a tip the person turned off is not shown again");
+    assert!(h.decisions().contains(&("drop".into(), "tip_off".into(), 1)), "{:?}", h.decisions());
+}
+
+/// A new task in the session ends the wait of the earlier task's tip. When the quiet time is what kept that tip back
+/// at its turn's end, the record says so, as it does when the wait runs out by the clock.
+#[test]
+fn a_waiting_tip_the_quiet_time_kept_back_is_recorded_as_held_for_it_when_a_new_task_starts() {
+    let mut h = H::new();
+    h.seed();
+    h.prompt("claude-code", "cc", NEW); // this task's tip is ready
+    h.prompt("copilot-cli", "a", NEW);
+    full(h.cp_turn_end("a")).expect("another tool's tip shows: the quiet time starts");
+    let stop = h.ev("claude-code", "cc", EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None }));
+    assert!(h.svc.take_card(&stop, None, true).is_none(), "the turn ended inside the quiet time");
+    h.advance(31 * MIN);
+    h.prompt("claude-code", "cc", "write unit tests for the tokenizer module covering empty input");
+    assert!(h.decisions().contains(&("hold".into(), "quiet_period".into(), 1)), "{:?}", h.decisions());
+    assert!(h.decisions().iter().all(|(_, r, _)| r != "expired"), "{:?}", h.decisions());
+}
+
+/// VS Code can start a new session in the middle of a task. A tip held under the first session was looked up by the
+/// session of the turn that ended, never found, and never decided again.
+#[test]
+fn a_tip_held_for_a_vscode_task_is_decided_again_when_the_task_goes_on_in_a_new_session() {
+    let mut h = H::new();
+    h.seed();
+    h.prompt("copilot-cli", "a", NEW);
+    full(h.cp_turn_end("a")).expect("another task's tip: the quiet time starts");
+    h.advance(20 * MIN);
+    h.prompt("vscode", "v1", NEW); // held by the quiet time
+    assert!(h.decisions().contains(&("hold".into(), "quiet_period".into(), 1)), "{:?}", h.decisions());
+    h.advance(15 * MIN); // the quiet time is over
+    h.prompt("vscode", "v2", "also cover unicode input"); // the same task, a new session
+    let stop = h.ev("vscode", "v2", EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None }));
+    h.svc.ingest(&stop, None);
+    assert!(h.svc.offer_card_any("vscode").is_some(), "the held tip is offered at the task's turn end");
+}
