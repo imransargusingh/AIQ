@@ -184,6 +184,12 @@ impl H {
     fn tip(&mut self, session: &str) -> Option<TipLineOut> {
         self.svc().tip_line("copilot-cli", Some(session))
     }
+    /// The VS Code extension's poll, answered in time: the tip is taken and counts as shown.
+    fn poll(&mut self, surface: &str) -> Option<aiq_contracts::card::CardV1> {
+        let (card, session) = self.svc().offer_card_any(surface)?;
+        self.svc().card_shown(&card.card_id, surface, &session);
+        Some(card)
+    }
     fn decisions(&mut self) -> Vec<(String, String, u64)> {
         self.svc().status().decisions
     }
@@ -856,11 +862,11 @@ fn copilot_tip_paused_shows_nothing() {
 fn take_card_any_delivers_only_after_turn_end_once() {
     let mut h = H::new();
     h.cp_run("c");
-    assert!(h.svc().take_card_any("copilot-cli").is_none());
+    assert!(h.poll("copilot-cli").is_none());
     h.cp_stop("c");
-    assert!(h.svc().take_card_any("copilot-cli").is_some());
-    assert!(h.svc().take_card_any("copilot-cli").is_none());
-    assert!(h.svc().take_card_any("vscode").is_none());
+    assert!(h.poll("copilot-cli").is_some());
+    assert!(h.poll("copilot-cli").is_none());
+    assert!(h.poll("vscode").is_none());
 }
 
 #[test]
@@ -1567,7 +1573,7 @@ fn vscode_tips_fall_back_to_the_status_line_without_the_extension() {
     h.cp_send("c", "what does this function do?");
     h.cp_stop("c");
     let shown = full(h.tip("c"));
-    assert!(h.svc().take_card_any("vscode").is_none(), "shown once, on the status line");
+    assert!(h.poll("vscode").is_none(), "shown once, on the status line");
     assert_eq!(full(h.tip("c")).card_id, shown.card_id, "it stays until the line's next prompt");
     h.cp_send("c", "thanks");
     assert!(h.tip("c").is_none());
@@ -1576,7 +1582,7 @@ fn vscode_tips_fall_back_to_the_status_line_without_the_extension() {
 #[test]
 fn vscode_tips_stay_in_vscode_while_the_extension_asks() {
     let mut h = H::new();
-    assert!(h.svc().take_card_any("vscode").is_none()); // the extension is polling
+    assert!(h.poll("vscode").is_none()); // the extension is polling
     vscode_run(&mut h);
     h.cp_send("c", "what does this function do?");
     h.cp_stop("c");
@@ -1608,7 +1614,7 @@ fn vscode_delivery_never_pops_up() {
         EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None }),
     );
     h.svc().ingest(&e, None);
-    assert!(h.svc().take_card_any("vscode").is_some(), "VS Code got its card");
+    assert!(h.poll("vscode").is_some(), "VS Code got its card");
     assert!(seen.lock().unwrap().is_empty(), "VS Code shows its own notification");
 }
 
@@ -2357,4 +2363,107 @@ fn copilot_app_prompts_are_stored_as_the_persons_words_with_their_client() {
         send(&mut h, &id, &app_prompt(&format!("request number {i}: change module {i} and run its tests")));
     }
     assert_eq!(h.prompts(), 13, "no app session set aside as a template");
+}
+
+// Review 2026-12-04, "nothing follows a tip from its start to its end" (DC-173): ways a decided tip was lost with no
+// record of why. Each test here was red before its fix.
+
+/// A tip whose turn ended inside another tip's quiet time stayed "ready", and 30 minutes later it was dropped as
+/// "expired": the wrong reason, and the task never got it. It is held for the quiet time instead, so the task's next
+/// turn end decides it again, like a tip held at the first prompt (review T, 2026-12-02).
+#[test]
+fn a_tip_the_quiet_time_kept_back_at_its_turn_end_shows_at_the_tasks_next_turn_end() {
+    let mut h = H::new();
+    let pid = h.reprompt_run("cc");
+    h.cp_run("c");
+    h.cp_stop("c");
+    assert!(matches!(h.tip("c"), Some(TipLineOut::Full(_))), "another tool's tip shows: the quiet time starts");
+    assert!(h.stop("cc", Some(&pid)).is_none(), "this task's turn ended inside the quiet time");
+    h.clock.advance(19 * MIN);
+    let pid = h.send("cc", "thanks, now also update the changelog entry for it"); // the same task goes on
+    h.clock.advance(12 * MIN); // 32 minutes on: the quiet time is over, and so is a ready tip's 30-minute wait
+    assert!(h.stop("cc", Some(&pid)).is_some(), "the tip shows at the task's next turn end");
+    assert_eq!(h.decisions(), vec![d("shown", "ok", 2)]);
+}
+
+/// The same tip when the person does not come back to the task: the record says what kept it back.
+#[test]
+fn a_tip_the_quiet_time_kept_back_is_recorded_as_held_for_it_not_as_expired() {
+    let mut h = H::new();
+    let pid = h.reprompt_run("cc");
+    h.cp_run("c");
+    h.cp_stop("c");
+    assert!(matches!(h.tip("c"), Some(TipLineOut::Full(_))));
+    assert!(h.stop("cc", Some(&pid)).is_none());
+    h.clock.advance(31 * MIN);
+    h.svc().expire_stale().unwrap();
+    assert_eq!(h.decisions(), vec![d("hold", "quiet_period", 1), d("shown", "ok", 1)]);
+}
+
+/// The day's limit is the other part of the budget that can keep a ready tip back at its turn's end (the quiet time
+/// was over by then): the record names it.
+#[test]
+fn a_tip_the_days_limit_kept_back_is_recorded_as_held_for_it_not_as_expired() {
+    let mut h = H::new();
+    h.svc().set("daily_cap", "1").unwrap();
+    let pid = h.reprompt_run("cc");
+    h.cp_run("c");
+    h.cp_stop("c");
+    assert!(matches!(h.tip("c"), Some(TipLineOut::Full(_))), "another tool's tip: the day's one tip is used");
+    h.clock.advance(31 * MIN); // past the quiet time
+    assert!(h.stop("cc", Some(&pid)).is_none(), "the day's limit keeps this task's tip back");
+    h.clock.advance(31 * MIN);
+    h.svc().expire_stale().unwrap();
+    assert_eq!(h.decisions(), vec![d("hold", "daily_cap", 1), d("shown", "ok", 1)]);
+}
+
+/// Nothing is handed out before a turn's end, so the budget cannot have kept back a tip whose turn never ended: it
+/// is dropped as expired after four hours as before, whatever tips showed meanwhile.
+#[test]
+fn a_tip_whose_turn_never_ended_expires_whatever_tips_showed_meanwhile() {
+    let mut h = H::new();
+    h.reprompt_run("cc");
+    h.cp_run("c");
+    h.cp_stop("c");
+    assert!(matches!(h.tip("c"), Some(TipLineOut::Full(_))));
+    h.clock.advance(4 * 60 * MIN + MIN);
+    h.svc().expire_stale().unwrap();
+    assert_eq!(h.decisions(), vec![d("drop", "expired", 1), d("shown", "ok", 1)]);
+}
+
+/// The reason is read from the wait itself (the turn's end and the 30 minutes after it), so it is the same when the
+/// wait is closed late: a tip another computer showed after the wait was over did not keep this one back.
+#[test]
+fn a_tip_shown_after_a_wait_was_over_did_not_keep_that_tip_back() {
+    let mut h = H::new();
+    let pid = h.reprompt_run("cc");
+    assert!(h.stop("cc", Some("p-not-yet-arrived")).is_none()); // the turn ended; nothing took the tip
+    let ended = h.clock.now().utc_ms;
+    h.clock.advance(45 * MIN);
+    // Arrives by sync before this computer closes the wait: shown 40 minutes after that turn's end.
+    let elsewhere = Now { utc_ms: ended + 40 * MIN, offset_min: 0 };
+    Store::open(&h.path).unwrap().insert_delivery("card-elsewhere", "copilot-cli", "zz", elsewhere).unwrap();
+    assert!(h.stop("cc", Some(&pid)).is_none());
+    assert_eq!(h.decisions(), vec![d("drop", "expired", 1)]);
+}
+
+/// The VS Code extension asks for a tip and stops waiting before the writer's reply (a slow store write): the tip was
+/// recorded as shown, used one of the day's tips and was never offered again, though nothing drew it. It counts as
+/// shown only when the reply could be handed to the waiting poll.
+#[test]
+fn a_vscode_tip_whose_reply_could_not_be_sent_is_not_shown_and_is_offered_again() {
+    let mut h = H::new();
+    vscode_run(&mut h);
+    let paths = aiq_core::paths::Paths::at(h.path.parent().unwrap());
+    let (gone, waiting) = mpsc::channel();
+    drop(waiting); // the poll stopped waiting
+    aiq_core::server::answer_take_card_any(h.svc(), &paths, "vscode", Instant::now(), gone);
+    assert_eq!(h.decisions(), vec![d("show_ready", "ok", 1)], "not recorded as shown");
+    let st = h.svc().status();
+    assert_eq!(st.cards_today, 0, "and not counted against the day");
+    assert!(st.core_counters.iter().any(|(k, n)| k == codes::CARD_UNCONFIRMED && *n == 1), "{:?}", st.core_counters);
+    let (tx, rx) = mpsc::channel();
+    aiq_core::server::answer_take_card_any(h.svc(), &paths, "vscode", Instant::now(), tx);
+    assert!(rx.recv().unwrap().card.is_some(), "the next poll gets it");
+    assert_eq!(h.decisions(), vec![d("shown", "ok", 1)]);
 }

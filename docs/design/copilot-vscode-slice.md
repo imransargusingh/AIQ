@@ -265,7 +265,9 @@ rule id), after `session_budget` and before `one_at_a_time`:
 | A card was delivered on any surface less than `quiet_min` (30) minutes ago | hold | `quiet_period` |
 
 `may_deliver` gains the same check. A card held for `quiet_period` is not retried later (Phase 1 holds
-are final; the next qualifying signal decides afresh).
+are final; the next qualifying signal decides afresh). Later builds changed this: a card held for the budget is
+decided again at each turn end of its open task (DC-140), and so is a show-ready card the budget kept back until its
+wait ran out, which is then recorded as held for that reason instead of `drop/expired` (DC-173).
 
 ### VS Code
 The hook client sets `surface = "vscode"` when `COPILOT_CLI_RUN_AS_NODE` is set and `COPILOT_LOADER_PID`
@@ -274,7 +276,8 @@ is not (P3, run 2), else `copilot-cli`. If Copilot changes these names, VS Code 
 unseen. No data is lost and the budget holds; `AIQ-TIPLINE-NEVER-ASKED` counts it. In VS Code each agent
 turn is its own Copilot session (`sessionEnd` reason `complete` after every `agentStop`), so the
 reword detector, which works within a session, will rarely fire there until it looks across sessions. The extension's poll takes VS Code cards after the turn ends; status
-bar shows `AIQ` · `AIQ paused` · `AIQ: 1 tip`. `simplify:` with several VS Code windows open, the first
+bar shows `AIQ` · `AIQ paused` · `AIQ: 1 tip`. A card counts as shown only once the core's reply was handed to the
+waiting poll; a poll that had stopped waiting leaves it ready for the next one (DC-173). `simplify:` with several VS Code windows open, the first
 focused window to poll shows the card; ceiling: one person, a few windows; upgrade trigger: a payload
 field that ties a session to a window.
 

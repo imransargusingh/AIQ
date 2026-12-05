@@ -1207,23 +1207,25 @@ impl Store {
     }
 
     /// A card is ready while its newest decision is show_ready and it is not delivered. A held card decided again
-    /// at its task's turn end gets a newer show_ready row (`held_card`); an expired one gets a newer drop row.
+    /// at its task's turn end gets a newer show_ready row (`held_card`); one whose wait is over gets a newer drop
+    /// row (expired) or hold row (the budget kept it back).
     const READY_SQL: &str = "SELECT d.card_id, d.signal_id, d.surface, d.surface_session_id, d.card_json, d.utc_ms
          FROM card_decision d
          WHERE d.outcome = 'show_ready' AND d.computer IS NULL
            AND NOT EXISTS (SELECT 1 FROM card_delivery v WHERE v.card_id = d.card_id)
            AND d.rowid = (SELECT max(x.rowid) FROM card_decision x WHERE x.card_id = d.card_id)";
 
-    /// The newest card decided for this task in this session on this computer, when that decision held it (outcome
-    /// hold): what a turn end of the same task decides again. None once it was shown, dropped or decided ready.
-    pub fn held_card(&self, surface: &str, session: &str, task_id: &str) -> Result<Option<HeldCard>> {
+    /// The newest card decided for this task on this computer, when that decision held it (outcome hold): what a
+    /// turn end of the same task decides again. None once it was shown, dropped or decided ready. By task, not by
+    /// session: a VS Code task can go on in a new session, and its held tip goes with it (DC-173).
+    pub fn held_card(&self, surface: &str, task_id: &str) -> Result<Option<HeldCard>> {
         self.conn
             .query_row(
                 "SELECT d.card_id, d.signal_id, d.card_json, d.outcome, d.reason_code FROM card_decision d
                  JOIN signal s ON s.signal_id = d.signal_id
-                 WHERE d.surface = ?1 AND d.surface_session_id = ?2 AND s.task_id = ?3 AND d.computer IS NULL
+                 WHERE d.surface = ?1 AND s.task_id = ?2 AND d.computer IS NULL
                  ORDER BY d.rowid DESC LIMIT 1",
-                params![surface, session, task_id],
+                params![surface, task_id],
                 |r| {
                     Ok((
                         HeldCard {
@@ -1284,6 +1286,31 @@ impl Store {
                      AND e.kind = 'stop' AND e.received_utc_ms >= d.utc_ms) < ?1)",
             &[&ended_before_ms, &decided_before_ms],
         )
+    }
+
+    /// When the session's turn ended: its first stop received at or after `since_ms` (core clock), as `stale_ready`
+    /// reads it. None while the turn runs.
+    pub fn first_stop_since(&self, surface: &str, session: &str, since_ms: i64) -> Result<Option<i64>> {
+        self.conn
+            .query_row(
+                "SELECT min(received_utc_ms) FROM event
+                 WHERE surface = ?1 AND surface_session_id = ?2 AND kind = 'stop' AND received_utc_ms >= ?3",
+                params![surface, session, since_ms],
+                |r| r.get(0),
+            )
+            .map_err(err(codes::STORE_OPEN))
+    }
+
+    /// A tip was shown between the two times (inclusive), on any tool and any of the person's computers: the same
+    /// rows the quiet period reads (`last_delivery_ms`).
+    pub fn delivered_between(&self, from_ms: i64, to_ms: i64) -> Result<bool> {
+        self.conn
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM card_delivery WHERE delivered_utc_ms BETWEEN ?1 AND ?2)",
+                params![from_ms, to_ms],
+                |r| r.get(0),
+            )
+            .map_err(err(codes::STORE_OPEN))
     }
 
     pub fn delivered_in_session(&self, surface: &str, session: &str) -> Result<bool> {
@@ -1610,11 +1637,16 @@ impl Store {
 
     /// Local day of every delivery (derived from the stored UTC time and offset; never stored twice).
     pub fn delivery_days(&self) -> Result<Vec<i64>> {
+        self.delivery_days_until(i64::MAX)
+    }
+
+    /// Local day of every delivery made at or before `until_ms`: the daily count as it stood then.
+    pub fn delivery_days_until(&self, until_ms: i64) -> Result<Vec<i64>> {
         let mut st = self
             .conn
-            .prepare("SELECT delivered_utc_ms, local_offset_min FROM card_delivery")
+            .prepare("SELECT delivered_utc_ms, local_offset_min FROM card_delivery WHERE delivered_utc_ms <= ?1")
             .map_err(err(codes::STORE_OPEN))?;
-        let rows = st.query_map([], |r| Ok(local_day(r.get(0)?, r.get(1)?))).map_err(err(codes::STORE_OPEN))?;
+        let rows = st.query_map([until_ms], |r| Ok(local_day(r.get(0)?, r.get(1)?))).map_err(err(codes::STORE_OPEN))?;
         rows.collect::<std::result::Result<_, _>>().map_err(err(codes::STORE_OPEN))
     }
 
