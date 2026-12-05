@@ -125,12 +125,52 @@ pub fn turn_at(
     }
     match best {
         None => unknown,
-        Some((ts, v)) => match typed_message(&v) {
-            Some(t) if !hook_said.iter().any(|(h, s)| *h <= ts && t.text.contains(s.as_str())) => {
-                (Turn::Own, Some(ts), Some(t.text))
-            }
-            _ => (Turn::Other, Some(ts), None),
+        Some((ts, v)) => match own_message(&v, &hook_said) {
+            Some(t) => (Turn::Own, Some(ts), Some(t.text)),
+            None => (Turn::Other, Some(ts), None),
         },
+    }
+}
+
+/// A log record as the person's typed message (`typed_message`), unless a turn-end hook said those words just before
+/// (`stop_hook_text`): Copilot sends a blocking hook's reason as the next turn, with no mark of its own (DC-163).
+pub fn own_message(v: &Value, hook_said: &[(i64, String)]) -> Option<Typed> {
+    let t = typed_message(v)?;
+    let ts = t.ts_ms.unwrap_or(i64::MAX);
+    (!hook_said.iter().any(|(h, s)| *h <= ts && t.text.contains(s.as_str()))).then_some(t)
+}
+
+/// A Copilot session log read whole, record by record in file order, by the live core's per-turn rules (`history`). A
+/// turn is a main-line `user.message` with a delivery word: the person's when it is their typed message (`own_message`,
+/// as `turn_at` decides a prompt hook's turn), whatever the word (`idle` and `queued` messages run the prompt hook, and
+/// the core reads `steering` ones from the log at the turn's end). A memory message has no delivery word and is no turn.
+/// Rules TOOL and WRAP then apply to the words.
+#[derive(Debug, Default)]
+pub struct LogTurns {
+    /// What turn-end hooks said so far (`stop_hook_text`).
+    hook_said: Vec<(i64, String)>,
+}
+
+impl LogTurns {
+    /// The turn one record holds, or None for a record that is no turn.
+    pub fn take(&mut self, v: &Value) -> Option<crate::history::Said> {
+        match v.get("type").and_then(Value::as_str) {
+            Some("hook.end") => {
+                self.hook_said.extend(stop_hook_text(v));
+                None
+            }
+            Some("user.message") if v.get("agentId").is_none_or(Value::is_null) => {
+                v["data"]["delivery"].as_str()?;
+                let ts = ts_ms(&v["timestamp"]);
+                Some(match own_message(v, &self.hook_said) {
+                    Some(t) => crate::history::said(ts, t.text, t.mode, true),
+                    None => {
+                        crate::history::said(ts, v["data"]["content"].as_str().unwrap_or("").to_owned(), None, false)
+                    }
+                })
+            }
+            _ => None,
+        }
     }
 }
 

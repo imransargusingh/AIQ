@@ -29,8 +29,30 @@ const MAX_TEXT: usize = 64 * 1024;
 /// 3 (2026-11-15): autopilot's own follow-up turns (`isAutopilotContinuation`) are no longer typed prompts.
 /// 4 (2026-12-04, DC-168): each session records which Copilot client ran it (`workspace.yaml`), so the GitHub Copilot
 /// app's sessions imported before it are named too.
-const COPILOT_READER: &str = "4";
+/// 5 (2026-12-05, DC-192): the live core's per-turn rules (`copilot_log::LogTurns`): a `queued` message and any other
+/// delivery word count, a turn-end hook's words and a prompt rules TOOL or WRAP leave out do not.
+const COPILOT_READER: &str = "5";
 const COPILOT_READER_KEY: &str = "import.copilot_reader";
+/// The Claude Code reader's version, as `COPILOT_READER`. None stored counts as 1, the reader before versions.
+/// 2 (2026-12-05, DC-192): the live core's per-turn rules (`projects::TranscriptTurns`): a turn the desktop app started,
+/// a scheduled run and a compaction summary do not count, a prompt sent with a picture and a message handed to a running
+/// turn do.
+const CLAUDE_READER: &str = "2";
+const CLAUDE_READER_KEY: &str = "import.claude_reader";
+/// Each tool's reader: (tool, setting key, version).
+const READERS: [(&str, &str, &str); 2] =
+    [(CLAUDE, CLAUDE_READER_KEY, CLAUDE_READER), (COPILOT, COPILOT_READER_KEY, COPILOT_READER)];
+
+/// The tools whose reader changed since the store's last full read of them.
+fn readers_changed(store: &Store) -> aiq_store::Result<HashSet<&'static str>> {
+    let mut out = HashSet::new();
+    for (tool, key, version) in READERS {
+        if store.setting(key)?.as_deref() != Some(version) {
+            out.insert(tool);
+        }
+    }
+    Ok(out)
+}
 
 /// One source session, read into memory.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -107,30 +129,64 @@ fn lines(path: &Path) -> std::io::Result<impl Iterator<Item = Value>> {
     Ok(BufReader::new(f).lines().map_while(Result::ok).filter_map(|l| serde_json::from_str::<Value>(&l).ok()))
 }
 
-/// A Claude Code transcript record's typed prompt: a `user` record whose content is a string (not tool results),
-/// not a sidechain (sub-agent) and not meta. Shared with `aiq aside`, so both read the same prompts.
-pub fn claude_prompt(r: &Value) -> Option<&str> {
-    let flag = |k: &str| r.get(k).and_then(Value::as_bool) == Some(true);
-    if flag("isSidechain") || flag("isMeta") || r.get("type").and_then(Value::as_str) != Some("user") {
-        return None;
+/// The turn boundaries both readers keep: a person's prompt opens a turn and closes the one open. A turn that is not the
+/// person's opens none: its actions stay in the person's turn before it (autopilot's follow-ups work on the person's
+/// task).
+#[derive(Default)]
+struct Turns {
+    acts: Actions,
+    open: bool,
+    last_ts: Option<i64>,
+    /// Copilot: the open turn's last main-line `assistant.turn_end`.
+    turn_end: Option<i64>,
+}
+
+impl Turns {
+    fn close(&mut self, p: &mut Parsed) {
+        if self.open {
+            p.events.push(ImportedEvent {
+                kind: "stop".into(),
+                ts_utc_ms: self.turn_end.take().or(self.last_ts),
+                text: None,
+                actions: self.acts.take_json(),
+                mode: None,
+            });
+        }
+        self.open = false;
+        self.turn_end = None;
+        self.acts = Actions::default();
     }
-    r["message"]["content"].as_str().filter(|t| !t.trim().is_empty())
+
+    fn said(&mut self, p: &mut Parsed, s: aiq_core::history::Said) {
+        if s.person {
+            self.close(p);
+            p.started_ms = p.started_ms.or(s.ts_ms);
+            p.events.push(ImportedEvent {
+                kind: "prompt".into(),
+                ts_utc_ms: s.ts_ms,
+                text: Some(clean_text(&s.text, MAX_TEXT)),
+                actions: None,
+                mode: s.mode,
+            });
+            self.open = true;
+        }
+    }
 }
 
-/// A Copilot event's typed prompt: a main-line `user.message` delivered `idle` or `steering`. Shared with
-/// `aiq aside`.
-pub fn copilot_prompt(e: &Value) -> Option<aiq_core::copilot_log::Typed> {
-    aiq_core::copilot_log::typed_message(e).filter(|t| matches!(t.delivery.as_str(), "idle" | "steering"))
-}
-
-/// Claude Code transcript. A typed prompt is a `user` record whose content is a string (not tool results),
-/// not a sidechain (sub-agent) and not meta. A turn ends at the next prompt or the end of the file.
-pub fn read_claude(path: &Path, id: &str, mtime_ms: i64, folder_slug: &str) -> std::io::Result<Parsed> {
+/// Claude Code transcript, read by the live core's per-turn rules (`aiq_core::projects::TranscriptTurns`). `include`:
+/// the folders the person counts (`aiq include`), where every turn's origin is theirs, as live. A turn ends at the next
+/// one or the end of the file.
+pub fn read_claude(
+    path: &Path,
+    id: &str,
+    mtime_ms: i64,
+    folder_slug: &str,
+    include: &HashSet<String>,
+) -> std::io::Result<Parsed> {
     let mut p =
         Parsed { tool: CLAUDE, id: id.to_owned(), mtime_ms, folder: folder_slug.to_owned(), ..Default::default() };
-    let mut acts = Actions::default();
-    let mut last_ts = None;
-    let mut open = false;
+    let mut reader = aiq_core::projects::TranscriptTurns::for_file(path, false);
+    let mut t = Turns::default();
     for r in lines(path)? {
         if r.get("isSidechain").and_then(Value::as_bool) == Some(true) {
             continue;
@@ -140,6 +196,7 @@ pub fn read_claude(path: &Path, id: &str, mtime_ms: i64, folder_slug: &str) -> s
             && p.folder == folder_slug
         {
             p.folder = cwd.to_owned();
+            reader.included = include.contains(&folder_key(cwd));
         }
         if p.non_interactive.is_none()
             && let Some(ep) = r.get("entrypoint").and_then(Value::as_str)
@@ -147,56 +204,31 @@ pub fn read_claude(path: &Path, id: &str, mtime_ms: i64, folder_slug: &str) -> s
             p.non_interactive = Some(ep == "sdk-cli");
         }
         let ts = ts_ms(&r["timestamp"]);
-        match r.get("type").and_then(Value::as_str) {
-            Some("user") if r.get("isMeta").and_then(Value::as_bool) != Some(true) => {
-                if let Some(text) = claude_prompt(&r) {
-                    if open {
-                        p.events.push(ImportedEvent {
-                            kind: "stop".into(),
-                            ts_utc_ms: last_ts,
-                            text: None,
-                            actions: acts.take_json(),
-                            mode: None,
-                        });
-                    }
-                    p.started_ms = p.started_ms.or(ts);
-                    p.events.push(ImportedEvent {
-                        kind: "prompt".into(),
-                        ts_utc_ms: ts,
-                        text: Some(clean_text(text, MAX_TEXT)),
-                        actions: None,
-                        mode: aiq_domain::text::mode_of(text),
-                    });
-                    open = true;
-                } else if open {
-                    // Tool results: a check's pass or fail.
-                    aiq_core::agent_actions::claude_record(&r, &mut acts);
+        if let Some(s) = reader.take(&r) {
+            t.said(&mut p, s);
+        } else if t.open {
+            match r.get("type").and_then(Value::as_str) {
+                // Tool results: a check's pass or fail.
+                Some("user") if r.get("isMeta").and_then(Value::as_bool) != Some(true) => {
+                    aiq_core::agent_actions::claude_record(&r, &mut t.acts)
                 }
+                Some("assistant") => aiq_core::agent_actions::claude_record(&r, &mut t.acts),
+                _ => {}
             }
-            Some("assistant") if open => aiq_core::agent_actions::claude_record(&r, &mut acts),
-            _ => {}
         }
         if ts.is_some() {
-            last_ts = ts;
+            t.last_ts = ts;
         }
     }
-    if open {
-        p.events.push(ImportedEvent {
-            kind: "stop".into(),
-            ts_utc_ms: last_ts,
-            text: None,
-            actions: acts.take_json(),
-            mode: None,
-        });
-    }
+    t.close(&mut p);
     Ok(p)
 }
 
-/// Copilot CLI event stream. A typed prompt is a main-line `user.message` delivered `idle` or `steering`
-/// (sub-agent events carry `agentId`); the turn runs to the next prompt or the end of the file. Copilot writes
-/// `assistant.turn_end` after each model round, so one prompt can hold many: measured 2026-11-03 on Imran's
-/// store, 2 prompts had 248 tool calls after their first one, which `COPILOT_READER` 1 dropped. The stop is
-/// stamped at the turn's last main-line `assistant.turn_end`, or its last record when it has none.
+/// Copilot CLI event stream, read by the live core's per-turn rules (`aiq_core::copilot_log::LogTurns`; sub-agent events
+/// carry `agentId`). The turn runs to the next one or the end of the file. Copilot writes `assistant.turn_end` after
+/// each model round, so one prompt can hold many: measured 2026-11-03 on Imran's store, 2 prompts had 248 tool calls
+/// after their first one, which `COPILOT_READER` 1 dropped. The stop is stamped at the turn's last main-line
+/// `assistant.turn_end`, or its last record when it has none.
 pub fn read_copilot(path: &Path, id: &str, mtime_ms: i64) -> std::io::Result<Parsed> {
     let mut p = Parsed {
         tool: COPILOT,
@@ -206,62 +238,34 @@ pub fn read_copilot(path: &Path, id: &str, mtime_ms: i64) -> std::io::Result<Par
         client: aiq_core::copilot_log::client_beside(path),
         ..Default::default()
     };
-    let mut acts = Actions::default();
-    let mut open = false;
-    let mut last_ts = None;
-    // The open turn's last main-line `assistant.turn_end`.
-    let mut turn_end = None;
+    let mut reader = aiq_core::copilot_log::LogTurns::default();
+    let mut t = Turns::default();
     for e in lines(path)? {
         let main = e.get("agentId").is_none_or(Value::is_null);
         let d = &e["data"];
         let ts = ts_ms(&e["timestamp"]);
-        match e.get("type").and_then(Value::as_str) {
-            Some("session.start") => {
-                if let Some(cwd) = d["context"]["cwd"].as_str() {
-                    p.folder = cwd.to_owned();
+        if let Some(s) = reader.take(&e) {
+            t.said(&mut p, s);
+        } else {
+            match e.get("type").and_then(Value::as_str) {
+                Some("session.start") => {
+                    if let Some(cwd) = d["context"]["cwd"].as_str() {
+                        p.folder = cwd.to_owned();
+                    }
+                    p.started_ms = p.started_ms.or(ts_ms(&d["startTime"])).or(ts);
                 }
-                p.started_ms = p.started_ms.or(ts_ms(&d["startTime"])).or(ts);
-            }
-            Some("user.message") if let Some(typed) = copilot_prompt(&e) => {
-                if open {
-                    p.events.push(ImportedEvent {
-                        kind: "stop".into(),
-                        ts_utc_ms: turn_end.take().or(last_ts),
-                        text: None,
-                        actions: acts.take_json(),
-                        mode: None,
-                    });
+                Some("tool.execution_start" | "tool.execution_complete" | "subagent.started") if t.open => {
+                    aiq_core::agent_actions::copilot_record(&e, &mut t.acts)
                 }
-                p.started_ms = p.started_ms.or(ts);
-                p.events.push(ImportedEvent {
-                    kind: "prompt".into(),
-                    ts_utc_ms: ts,
-                    text: Some(clean_text(d["content"].as_str().unwrap_or(""), MAX_TEXT)),
-                    actions: None,
-                    mode: typed.mode,
-                });
-                open = true;
+                Some("assistant.turn_end") if main && t.open => t.turn_end = ts.or(t.turn_end),
+                _ => {}
             }
-            Some("tool.execution_start" | "tool.execution_complete" | "subagent.started") if open => {
-                aiq_core::agent_actions::copilot_record(&e, &mut acts)
-            }
-            Some("assistant.turn_end") if main && open => turn_end = ts.or(turn_end),
-            _ => {}
         }
         if ts.is_some() {
-            last_ts = ts;
+            t.last_ts = ts;
         }
     }
-    if open {
-        let ts_utc_ms = turn_end.or(last_ts);
-        p.events.push(ImportedEvent {
-            kind: "stop".into(),
-            ts_utc_ms,
-            text: None,
-            actions: acts.take_json(),
-            mode: None,
-        });
-    }
+    t.close(&mut p);
     Ok(p)
 }
 
@@ -312,9 +316,10 @@ pub fn discover(claude_home: &Path, copilot_home: &Path) -> Vec<Source> {
     out
 }
 
-pub fn read(s: &Source) -> std::io::Result<Parsed> {
+/// One source session, read by the live core's per-turn rules. `include`: the folders the person counts.
+pub fn read(s: &Source, include: &HashSet<String>) -> std::io::Result<Parsed> {
     if s.tool == CLAUDE {
-        read_claude(&s.path, &s.id, s.mtime_ms, &s.folder_hint)
+        read_claude(&s.path, &s.id, s.mtime_ms, &s.folder_hint, include)
     } else {
         read_copilot(&s.path, &s.id, s.mtime_ms)
     }
@@ -460,7 +465,7 @@ pub fn run(
     let include: HashSet<String> = rules.iter().filter(|(_, a)| *a == "include").map(|(f, _)| f.clone()).collect();
     let known: HashMap<(String, String), KnownImport> =
         store.known_imports()?.into_iter().map(|k| ((k.tool.clone(), k.source_session_id.clone()), k)).collect();
-    let copilot_reader_changed = store.setting(COPILOT_READER_KEY)?.as_deref() != Some(COPILOT_READER);
+    let reader_changed = readers_changed(store)?;
     // (tool, the file read this run or None when unchanged since the last run, rule input)
     let mut rows: Vec<(&'static str, Option<Parsed>, RuleInput)> = Vec::with_capacity(sources.len());
     let mut failed = Vec::new();
@@ -472,7 +477,7 @@ pub fn run(
             // And every session of a tool whose reader changed since the last run.
             Some(k)
                 if k.source_mtime_ms == s.mtime_ms
-                    && !(s.tool == COPILOT && copilot_reader_changed)
+                    && !reader_changed.contains(s.tool)
                     && !(k.outcome == "automated" && include.contains(&folder_key(&k.folder)))
                     && !(k.outcome == "imported"
                         && is_aiq_check_folder(&k.folder)
@@ -480,7 +485,7 @@ pub fn run(
             {
                 rows.push((s.tool, None, RuleInput::from(k)));
             }
-            _ => match read(s) {
+            _ => match read(s, &include) {
                 Ok(parsed) => {
                     let input = parsed.rule_input(p);
                     rows.push((s.tool, Some(parsed), input));
@@ -581,9 +586,11 @@ pub fn run(
                 store.insert_folder_rule(folder, "set_aside", reason, "import", now_ms())?;
             }
         }
-        // Only once every Copilot file was read with this reader; a failed one is tried again next run.
-        if copilot_reader_changed && rep.by_tool.get(COPILOT).is_none_or(|t| t[4] == 0) {
-            store.set_setting(COPILOT_READER_KEY, COPILOT_READER, now_ms())?;
+        // Only once every file of the tool was read with this reader; a failed one is tried again next run.
+        for (tool, key, version) in READERS {
+            if reader_changed.contains(tool) && rep.by_tool.get(tool).is_none_or(|t| t[4] == 0) {
+                store.set_setting(key, version, now_ms())?;
+            }
         }
         store.insert_import_run(&run_id, started_ms, now_ms(), &rep.counts)?;
     }
@@ -675,14 +682,12 @@ const CATCH_UP_KEY: &str = "import.catch_up_ms";
 const CATCH_UP_RETRY_MS: i64 = 24 * 3600 * 1000;
 
 /// True when past sessions should be read again by AIQ itself: the person imported history once (so AIQ holds
-/// sessions a newer reader would read differently), a reader changed since (`COPILOT_READER`), and no try in the
+/// sessions a newer reader would read differently), that tool's reader changed since (`READERS`), and no try in the
 /// last day. Measured 2026-11-15 on Imran's laptop: the history was last imported on 11-04, and the autopilot fix
 /// of 0.1.66 (reader 3) had reached none of it, because only `aiq import` by hand read history again (DC-092).
 pub fn catch_up_due(store: &Store, now_ms: i64) -> aiq_store::Result<bool> {
-    if store.setting(COPILOT_READER_KEY)?.as_deref() == Some(COPILOT_READER) {
-        return Ok(false);
-    }
-    if !store.known_imports()?.iter().any(|k| k.tool == COPILOT) {
+    let changed = readers_changed(store)?;
+    if changed.is_empty() || !store.known_imports()?.iter().any(|k| changed.contains(k.tool.as_str())) {
         return Ok(false);
     }
     let tried = store.setting(CATCH_UP_KEY)?.and_then(|v| v.parse::<i64>().ok());
@@ -706,7 +711,7 @@ pub fn catch_up(
     let rep = run(store, sources, skip_ids, p, false, now_ms)?;
     let c = &rep.counts;
     Ok(Some(format!(
-        "import catch-up reader={COPILOT_READER} imported={} automated={} unchanged={} errors={}",
+        "import catch-up readers={CLAUDE}:{CLAUDE_READER},{COPILOT}:{COPILOT_READER} imported={} automated={} unchanged={} errors={}",
         c.imported, c.automated, c.unchanged, c.errors
     )))
 }
@@ -848,7 +853,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         claude_session(d.path(), "C--repos-a", "s1", "cli", &["fix the bug", "now add a test"]);
         let src = discover(d.path(), &d.path().join("none"));
-        let p = read(&src[0]).unwrap();
+        let p = read(&src[0], &HashSet::new()).unwrap();
         assert_eq!(p.tool, CLAUDE);
         assert_eq!(p.folder, "C:\\repos\\a");
         assert_eq!(p.non_interactive, Some(false));
@@ -868,7 +873,7 @@ mod tests {
         claude_session(d.path(), "C--repos-a", "s1", "cli", &[&format!("call it with {key}")]);
         copilot_session(d.path(), "c1", "C:\\repos\\b", "2026-09-01T10:00:00Z", &[&format!("password={key}")]);
         for src in discover(d.path(), d.path()) {
-            let p = read(&src).unwrap();
+            let p = read(&src, &HashSet::new()).unwrap();
             let text = p.events[0].text.as_deref().unwrap();
             assert!(!text.contains(key) && text.contains(aiq_domain::secrets::MARKER), "{text}");
         }
@@ -879,7 +884,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         copilot_session(d.path(), "c1", "C:\\repos\\b", "2026-09-01T10:00:00Z", &["add a flag"]);
         let src = discover(&d.path().join("none"), d.path());
-        let p = read(&src[0]).unwrap();
+        let p = read(&src[0], &HashSet::new()).unwrap();
         assert_eq!((p.tool, p.folder.as_str(), p.human_turns()), (COPILOT, "C:\\repos\\b", 1));
         let a: Value = serde_json::from_str(p.events[1].actions.as_deref().unwrap()).unwrap();
         assert_eq!(
@@ -917,7 +922,7 @@ mod tests {
     fn copilot_reader_keeps_every_round_of_a_prompt_past_its_first_turn_end() {
         let d = tempfile::tempdir().unwrap();
         copilot_multi_round(d.path(), "c1");
-        let p = read(&discover(&d.path().join("none"), d.path())[0]).unwrap();
+        let p = read(&discover(&d.path().join("none"), d.path())[0], &HashSet::new()).unwrap();
         let kinds: Vec<&str> = p.events.iter().map(|e| e.kind.as_str()).collect();
         assert_eq!(kinds, ["prompt", "stop", "prompt", "stop"], "same seq numbers as reader 1");
         let acts = |i: usize| -> Value { serde_json::from_str(p.events[i].actions.as_deref().unwrap()).unwrap() };
@@ -1153,7 +1158,7 @@ mod tests {
         let p = AutomatedParams::default();
         run(&mut store, &src, &HashSet::new(), &p, false, 1).unwrap();
         let k = &store.known_imports().unwrap()[0];
-        assert_eq!(RuleInput::from(k), read(&src[0]).unwrap().rule_input(&p));
+        assert_eq!(RuleInput::from(k), read(&src[0], &HashSet::new()).unwrap().rule_input(&p));
     }
 
     #[test]
@@ -1215,7 +1220,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         copilot_autopilot_session(d.path(), "c1", "C:\\repos\\b", "2026-09-01T10:00:00Z", "add a flag", 2);
         let src = discover(&d.path().join("none"), d.path());
-        let p = read(&src[0]).unwrap();
+        let p = read(&src[0], &HashSet::new()).unwrap();
         assert_eq!(p.human_turns(), 1, "autopilot sent the follow-ups, not the person");
         let kinds: Vec<&str> = p.events.iter().map(|e| e.kind.as_str()).collect();
         assert_eq!(kinds, ["prompt", "stop"]);
@@ -1246,7 +1251,10 @@ mod tests {
         store.set_setting(COPILOT_READER_KEY, "2", 40).unwrap();
         assert!(catch_up_due(&store, 50).unwrap());
         let line = catch_up(&mut store, &src, &HashSet::new(), &p, 60).unwrap().expect("due");
-        assert!(line.starts_with(&format!("import catch-up reader={COPILOT_READER} ")), "{line}");
+        assert!(
+            line.starts_with(&format!("import catch-up readers={CLAUDE}:{CLAUDE_READER},{COPILOT}:{COPILOT_READER} ")),
+            "{line}"
+        );
         assert_eq!(store.setting(COPILOT_READER_KEY).unwrap().as_deref(), Some(COPILOT_READER));
         assert!(!catch_up_due(&store, 70).unwrap(), "once");
         // A try that left the reader behind (a file failed) waits a day.
@@ -1389,5 +1397,168 @@ mod tests {
         got.sort();
         assert_eq!(got, want, "tacit (13 of 22 app runs, 59%) gets no folder rule");
         assert!(render(&rep, false).contains("the rest of this folder counts as your work"));
+    }
+
+    /// The prompts a reader keeps.
+    fn kept(p: &Parsed) -> Vec<&str> {
+        p.events.iter().filter(|e| e.kind == "prompt").filter_map(|e| e.text.as_deref()).collect()
+    }
+
+    /// DC-192: the history import decides who wrote a Claude Code turn by the live core's per-turn rules, not its own.
+    /// Every shape below was read the other way by the import's old rule (`claude_prompt`).
+    #[test]
+    fn claude_history_counts_the_turns_the_live_core_counts() {
+        let d = tempfile::tempdir().unwrap();
+        let at = |s: u32| format!("2026-10-20T10:00:{s:02}Z");
+        let user = |s: u32, extra: Value, content: Value| {
+            let mut r = json!({"type": "user", "timestamp": at(s), "cwd": "C:\\repos\\a", "entrypoint": "cli",
+                "message": {"content": content}});
+            r.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            r
+        };
+        let human = json!({"turnOrigin": "human", "origin": {"kind": "human"}});
+        let rows = vec![
+            user(1, human.clone(), json!("fix the login test")),
+            // Counted by the old rule: a turn the desktop app started, a scheduled run, a compaction summary.
+            user(2, json!({"turnOrigin": "sdk"}), json!("app turn")),
+            user(
+                3,
+                json!({"turnOrigin": "scheduled", "origin": {"kind": "task-notification", "subkind": "scheduled-trigger"}}),
+                json!("nightly"),
+            ),
+            user(
+                4,
+                json!({"isCompactSummary": true}),
+                json!("This session is being continued from a previous conversation."),
+            ),
+            // Left out by the old rule: a prompt sent with a picture, a message the person sent while the agent worked.
+            user(5, human.clone(), json!([{"type": "text", "text": "what is wrong here"}, {"type": "image"}])),
+            json!({"type": "queue-operation", "operation": "enqueue", "timestamp": at(6), "content": "and the docs"}),
+            json!({"type": "attachment", "timestamp": at(7), "attachment": {"type": "queued_command", "prompt": "and the docs",
+                "commandMode": "prompt", "origin": {"kind": "human"}}}),
+            // Still not counted: a relay handed to the running turn, a task notice, tool results, an interrupt note.
+            json!({"type": "attachment", "timestamp": at(8), "attachment": {"type": "queued_command", "prompt": "relay",
+                "commandMode": "prompt", "origin": {"kind": "peer"}}}),
+            json!({"type": "attachment", "timestamp": at(9), "attachment": {"type": "queued_command", "prompt": "done",
+                "commandMode": "task-notification", "origin": {"kind": "task-notification"}}}),
+            user(10, json!({}), json!([{"type": "tool_result", "tool_use_id": "t1"}])),
+            user(11, json!({}), json!([{"type": "text", "text": "[Request interrupted by user]"}])),
+            // An older Claude Code names no origin: the person's outside a Projects session, as live.
+            user(12, json!({}), json!("older version prompt")),
+        ];
+        write_lines(&d.path().join("projects").join("C--repos-a").join("s1.jsonl"), &rows);
+        let src = discover(d.path(), &d.path().join("none"));
+        let p = read(&src[0], &HashSet::new()).unwrap();
+        assert_eq!(kept(&p), ["fix the login test", "what is wrong here", "and the docs", "older version prompt"]);
+        let sent = p.events.iter().filter(|e| e.kind == "prompt").nth(2).unwrap().ts_utc_ms;
+        assert_eq!(sent, ts_ms(&json!(at(6))), "a handed-over message is stamped when it was sent");
+        // In a folder the person counts, every turn's origin is theirs (live skips rule RC there); rules TOOL and WRAP
+        // still apply, and a summary is still no turn.
+        let all = read(&src[0], &HashSet::from(["c:\\repos\\a".to_owned()])).unwrap();
+        assert_eq!(
+            kept(&all),
+            [
+                "fix the login test",
+                "app turn",
+                "nightly",
+                "what is wrong here",
+                "and the docs",
+                "relay",
+                "older version prompt"
+            ]
+        );
+    }
+
+    /// DC-192: in a Projects session, a turn with no origin is Claude's own (the brief that starts it), as live.
+    #[test]
+    fn claude_history_reads_an_unmarked_turn_in_a_projects_session_as_claudes() {
+        let d = tempfile::tempdir().unwrap();
+        let rows = vec![
+            json!({"type": "user", "isMeta": true, "turnOrigin": "system", "entrypoint": "claude-desktop", "cwd": "C:\\repos\\a", "timestamp": "2026-10-20T10:00:00Z", "message": {"content": "head"}}),
+            json!({"type": "user", "entrypoint": "claude-desktop", "timestamp": "2026-10-20T10:00:01Z", "message": {"content": "brief"}}),
+            json!({"type": "user", "turnOrigin": "human", "projectsUserTurn": true, "entrypoint": "claude-desktop", "timestamp": "2026-10-20T10:01:00Z", "message": {"content": "do the thing"}}),
+        ];
+        write_lines(&d.path().join("projects").join("C--repos-a").join("s2.jsonl"), &rows);
+        let p = read(&discover(d.path(), &d.path().join("none"))[0], &HashSet::new()).unwrap();
+        assert_eq!(kept(&p), ["do the thing"]);
+    }
+
+    /// DC-192: the history import decides who wrote a Copilot turn as the live core does (`copilot_log::turn_at` and the
+    /// steering reader): any delivery word, a turn-end hook's words left out, rules TOOL and WRAP.
+    #[test]
+    fn copilot_history_counts_the_turns_the_live_core_counts() {
+        let d = tempfile::tempdir().unwrap();
+        let at = |s: u32| format!("2026-09-01T10:00:{s:02}Z");
+        let msg = |s: u32, delivery: &str, content: &str| json!({"type": "user.message", "timestamp": at(s), "data": {"content": content, "delivery": delivery}});
+        let hook_reason = "Record the premise each change rests on before you stop.";
+        let rows = vec![
+            json!({"type": "session.start", "timestamp": at(0), "data": {"startTime": at(0), "context": {"cwd": "C:\\repos\\b"}}}),
+            msg(1, "idle", "fix the build"),
+            // Left out by the old rule: a message the person sent while the agent worked, a delivery word AIQ does not know.
+            msg(2, "queued", "and run the tests"),
+            msg(3, "enqueued", "then push"),
+            msg(4, "steering", "use the other folder"),
+            // Counted by the old rule: a scheduled prompt (rule TOOL), a turn-end hook's reason (DC-163).
+            msg(5, "idle", "[Scheduled prompt #2] check the nightly build"),
+            json!({"type": "hook.end", "timestamp": at(6), "data": {"hookType": "agentStop", "output": {"reason": hook_reason}}}),
+            msg(7, "queued", hook_reason),
+            // Never a turn: a memory message (no delivery word), autopilot's own follow-up, a sub-agent's message.
+            json!({"type": "user.message", "timestamp": at(8), "data": {"content": "remembered", "source": "memory"}}),
+            json!({"type": "user.message", "timestamp": at(9), "data": {"content": "Continue.", "delivery": "idle", "isAutopilotContinuation": true}}),
+            json!({"type": "user.message", "agentId": "sub1", "timestamp": at(10), "data": {"content": "brief", "delivery": "idle"}}),
+        ];
+        write_lines(&d.path().join("session-state").join("c9").join("events.jsonl"), &rows);
+        let p = read(&discover(&d.path().join("none"), d.path())[0], &HashSet::new()).unwrap();
+        assert_eq!(kept(&p), ["fix the build", "and run the tests", "then push", "use the other folder"]);
+        assert_eq!(p.human_turns(), 4, "the automated-session rule and the prompt check count the person's turns only");
+    }
+
+    /// DC-192: `aiq aside` shows the first prompt the import's reader keeps, so it is the first prompt the automated rule
+    /// grouped by.
+    #[test]
+    fn aside_shows_the_first_prompt_the_import_keeps() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("s.jsonl");
+        let rows = vec![
+            json!({"type": "user", "turnOrigin": "sdk", "timestamp": "2026-10-20T10:00:00Z", "message": {"content": "app turn"}}),
+            json!({"type": "user", "turnOrigin": "human", "timestamp": "2026-10-20T10:00:01Z", "message": {"content": [{"type": "text", "text": "typed with a picture"}, {"type": "image"}]}}),
+        ];
+        write_lines(&path, &rows);
+        assert_eq!(crate::aside::first_prompt(&path, true).unwrap().as_deref(), Some("typed with a picture"));
+        let log = d.path().join("events.jsonl");
+        write_lines(
+            &log,
+            &[
+                json!({"type": "user.message", "timestamp": "2026-10-20T10:00:00Z", "data": {"content": "sent while busy", "delivery": "queued"}}),
+            ],
+        );
+        assert_eq!(crate::aside::first_prompt(&log, false).unwrap().as_deref(), Some("sent while busy"));
+    }
+
+    /// DC-192: a reader change reaches Claude Code sessions imported before it too, once, as `COPILOT_READER` does for
+    /// Copilot: a store from before versions (no Claude Code reader stored) reads them again.
+    #[test]
+    fn a_new_claude_reader_reads_unchanged_sessions_again_once() {
+        let d = tempfile::tempdir().unwrap();
+        let (claude, copilot) = (d.path().join("claude"), d.path().join("copilot"));
+        claude_session(&claude, "C--repos-a", "s1", "cli", &["fix the bug", "now add a test"]);
+        let src = discover(&claude, &copilot);
+        let p = AutomatedParams::default();
+        let mut store = Store::open(&d.path().join("aiq.db")).unwrap();
+        let first = run(&mut store, &src, &HashSet::new(), &p, false, 1).unwrap();
+        assert_eq!(first.counts.imported, 1);
+        assert_eq!(store.setting(CLAUDE_READER_KEY).unwrap().as_deref(), Some(CLAUDE_READER));
+        assert_eq!(
+            run(&mut store, &src, &HashSet::new(), &p, false, 2).unwrap().counts.unchanged,
+            1,
+            "current: not read"
+        );
+        assert!(!catch_up_due(&store, 3).unwrap());
+        // An older AIQ's reader (one that stored none reads as "1").
+        store.set_setting(CLAUDE_READER_KEY, "1", 4).unwrap();
+        assert!(catch_up_due(&store, 4).unwrap(), "imported Claude Code history is read again by AIQ itself");
+        let again = run(&mut store, &src, &HashSet::new(), &p, false, 5).unwrap();
+        assert_eq!((again.counts.imported, again.counts.unchanged), (1, 0), "read again");
+        assert_eq!(store.setting(CLAUDE_READER_KEY).unwrap().as_deref(), Some(CLAUDE_READER));
     }
 }

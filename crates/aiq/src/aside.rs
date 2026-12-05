@@ -9,7 +9,7 @@
 //!   Claude Code         `<claude home>/projects/<folder slug>/<session>.jsonl`
 //!   Copilot CLI, VS Code `<copilot home>/session-state/<session>/events.jsonl` (`copilot_log::session_log`)
 //! A tool may clear old sessions (Claude Code's `cleanupPeriodDays`); those runs are counted as `cleared`.
-use crate::import::{claude_prompt, copilot_prompt, tool_home};
+use crate::import::tool_home;
 use aiq_contracts::pack::AutomatedParams;
 use aiq_core::agent_actions::clean_text;
 use aiq_core::paths::Paths;
@@ -132,11 +132,14 @@ fn claude_index(claude_home: &Path, folder: &str) -> HashMap<String, PathBuf> {
 /// None when the file holds no typed prompt in its first `MAX_SCAN_BYTES`.
 pub fn first_prompt(path: &Path, claude: bool) -> std::io::Result<Option<String>> {
     let f = std::fs::File::open(path)?;
+    // The readers `aiq import` reads with, so the first prompt is the one the automated rule saw (its template).
+    let mut transcript = aiq_core::projects::TranscriptTurns::for_file(path, false);
+    let mut log = aiq_core::copilot_log::LogTurns::default();
     for line in BufReader::new(f.take(MAX_SCAN_BYTES)).lines().map_while(Result::ok) {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(&line) else { continue };
-        let text = if claude { claude_prompt(&v).map(str::to_owned) } else { copilot_prompt(&v).map(|t| t.text) };
-        if let Some(t) = text.filter(|t| !t.trim().is_empty()) {
-            return Ok(Some(shown(&t)));
+        let said = if claude { transcript.take(&v) } else { log.take(&v) };
+        if let Some(s) = said.filter(|s| s.person) {
+            return Ok(Some(shown(&s.text)));
         }
     }
     Ok(None)

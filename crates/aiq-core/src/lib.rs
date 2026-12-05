@@ -8,6 +8,7 @@ pub mod copilot_log;
 pub mod copilot_seen;
 pub mod counters;
 pub mod funnel;
+pub mod history;
 pub mod ipc;
 pub mod live_trend;
 pub mod logging;

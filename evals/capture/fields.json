@@ -36,7 +36,7 @@
     {"path": "promptId", "kind": "id", "use": "replay"},
     {"path": "isSidechain", "kind": "flag", "use": "read"},
     {"path": "isMeta", "kind": "flag", "use": "read"},
-    {"path": "isCompactSummary", "kind": "flag", "use": "label"},
+    {"path": "isCompactSummary", "kind": "flag", "use": "read"},
     {"path": "turnOrigin", "kind": "word", "use": "read",
      "words": ["human", "system", "peer", "sdk", "scheduled", "task_notification"]},
     {"path": "origin.kind", "kind": "word", "use": "read", "words": ["human", "peer", "task-notification"]},
@@ -80,7 +80,7 @@
        "own": ["commands", "files", "steps", "subagents", "tools"]},
       {"file": "crates/aiq/src/import.rs", "tools": ["copilot", "claude"],
        "own": ["AIQ", "CLAUDE_CONFIG_DIR", "COPILOT_HOME", "HOME", "NI", "RC", "USERPROFILE", "aiq-check", "automated",
-               "burst", "claude-code", "copilot-cli", "events.jsonl", "import", "import.catch_up_ms",
+               "burst", "claude-code", "copilot-cli", "events.jsonl", "import", "import.catch_up_ms", "import.claude_reader",
                "import.copilot_reader", "imported", "include", "jsonl", "judge-sessions.txt", "projects",
                "session-state", "set_aside", "stop", "template"]}
     ],
