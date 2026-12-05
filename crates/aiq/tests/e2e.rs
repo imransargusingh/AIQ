@@ -831,15 +831,18 @@ fn e2e_a_tip_no_hook_says_it_printed_is_not_counted_and_comes_back() {
     while !e.status().contains("Tips today: 1 of") && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(20));
     }
-    // The gone hook's hand-over is counted once. A retry whose hook gave up after the core had taken the tip
-    // for it is a real hand-over too and counts as well (`hand_back` or expiry; Windows CI on #185 counted 2),
-    // so allow one more per such retry, read from the hooks' own outcomes, and never more.
+    // A hand-over ends one of three ways: its hook says it printed the tip (the one in "Tips today"), the core
+    // counts it unconfirmed (`hand_back` or expiry), or its five seconds still run. So the count is at least 1
+    // (the gone hook) and at most the hand-overs nobody confirmed, and the core logs every hand-over. The bound
+    // before this one listed the ways a retry's hook can miss, read from the hooks' outcomes, and the list was
+    // short twice: a retry the core itself answered "no tip" after its own 30 ms, while its writer had taken the
+    // tip, reads `no-card` there (Windows CI, main 2026-11-14 and #372; DC-038).
     let st = e.status();
-    let timings = std::fs::read_to_string(e.home().join("hook-timings.log")).unwrap_or_default();
-    let missed = timings
+    let log = std::fs::read_to_string(e.home().join("aiq.log")).unwrap_or_default();
+    let handed = log
         .lines()
-        .filter_map(|l| l.strip_prefix("Stop ").and_then(|r| r.split(' ').nth(1)))
-        .filter(|o| o.starts_with("stop-timeout") || o.starts_with("card-"))
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|v| v["fields"]["aiq.outcome"] == "handed_over")
         .count();
     let unconfirmed = st
         .split("AIQ-CARD-UNCONFIRMED ")
@@ -848,9 +851,10 @@ fn e2e_a_tip_no_hook_says_it_printed_is_not_counted_and_comes_back() {
         .and_then(|n| n.parse::<usize>().ok())
         .unwrap_or(0);
     assert!(st.contains("Tips today: 1 of"), "{st}");
+    let timings = std::fs::read_to_string(e.home().join("hook-timings.log")).unwrap_or_default();
     assert!(
-        (1..=1 + missed).contains(&unconfirmed),
-        "unconfirmed {unconfirmed}, missed retries {missed}:\n{st}\n{timings}"
+        (1..handed).contains(&unconfirmed),
+        "unconfirmed {unconfirmed}, hand-overs {handed} (one confirmed):\n{st}\n{timings}"
     );
 }
 

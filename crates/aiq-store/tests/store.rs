@@ -175,6 +175,23 @@ fn ready_card_excludes_delivered_and_expired() {
 }
 
 #[test]
+fn turn_over_at_reads_the_sessions_latest_event_as_it_stood_then() {
+    let (_d, mut s) = open();
+    let prompt = |id, at| NewEvent { ts_utc_ms: at, ..ev(id, "s", Some("go")) };
+    let stop = |id, at| NewEvent { kind: "stop", prompt_chars: None, ts_utc_ms: at, ..ev(id, "s", None) };
+    assert!(!s.turn_over_at("claude-code", "s", 100).unwrap(), "no event yet");
+    s.insert_event(&prompt("p1", 10), 10).unwrap();
+    assert!(!s.turn_over_at("claude-code", "s", 15).unwrap(), "the agent works");
+    s.insert_event(&stop("st1", 20), 20).unwrap();
+    assert!(s.turn_over_at("claude-code", "s", 25).unwrap(), "the turn has ended");
+    assert!(!s.turn_over_at("claude-code", "s", 15).unwrap(), "it had not ended then");
+    s.insert_event(&prompt("p2", 30), 30).unwrap();
+    assert!(!s.turn_over_at("claude-code", "s", 35).unwrap(), "a new turn runs");
+    assert!(s.turn_over_at("claude-code", "s", 25).unwrap(), "between the two turns it was over");
+    assert!(!s.turn_over_at("claude-code", "other", 35).unwrap(), "another session");
+}
+
+#[test]
 fn setting_latest_row_wins() {
     let (_d, s) = open();
     assert_eq!(s.setting("paused").unwrap(), None);
