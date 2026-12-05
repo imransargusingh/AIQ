@@ -256,6 +256,14 @@ pub fn person_words(prompt: &str) -> Option<std::borrow::Cow<'_, str>> {
     }
 }
 
+/// Rule NOLOG: how close in time another Copilot session's recorded turn must be for a session with no log of its own
+/// to count as a sub-agent's. A sub-agent always runs while its parent does; the window only proves that AIQ finds
+/// Copilot's logs on that computer at the time.
+/// assume: Copilot keeps writing no session log for a sub-agent and one for every session a person starts (2026-12-05:
+/// Devbox, 144 of 191 sessions never had a log, all fleet sub-agent briefs; laptop, 14 of 14 person sessions had one).
+/// If false: a person's session with no log is left out as an agent's (Home's left-out line shows the count).
+pub const NO_LOG_WINDOW_MS: i64 = 7 * 24 * 3_600_000;
+
 /// Rule AGENT: the session ids a first prompt names, other than its own. A sub-agent's brief names the session that
 /// started it ("Parent session a1b2c3d4-… owns integration", or a work folder under that session's state folder).
 /// Measured 2026-11-12, every live session's first prompt in the laptop store (Devbox rows synced in): of 118 Devbox

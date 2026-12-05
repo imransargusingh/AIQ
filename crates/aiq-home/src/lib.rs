@@ -15,7 +15,7 @@ use aiq_domain::reprompt::{TaskPrompt, TaskSpan, split_tasks};
 use aiq_domain::tipline::TipStays;
 use aiq_store::Store;
 use serde::Serialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::time::Instant;
 
 mod detail;
@@ -1645,7 +1645,8 @@ fn task_list_with_bars(
                 (s.1.as_str(), s.2.as_str(), s.3, who, None, None, false)
             })
             .collect();
-        let keep = typed_mask(pack, &known, &counted_folders(store)?, &view, &ends);
+        // An imported session is read from its own log, so rule NOLOG never holds for it.
+        let keep = typed_mask(pack, &known, &HashSet::new(), &counted_folders(store)?, &view, &ends);
         let mut keep = keep.into_iter();
         imp.retain(|_| keep.next().unwrap_or(true));
     }
@@ -1862,10 +1863,11 @@ type TurnRow<'a> = (&'a str, &'a str, i64, Option<&'a str>, Option<&'a str>, Opt
 
 /// Which rows are turns the person typed, by the one shared answer (`automated::not_typed`): rows in time order, `stops`
 /// the same sessions' turn ends (tool, session, computer, time) in time order. Rule AGENT holds for every prompt of a
-/// session whose first prompt here names another known session; rule FAST only for tools whose hook names no transcript.
+/// session whose first prompt here names another known session, or that never had a log of its own (`logless`, rule NOLOG); rule FAST only for tools whose hook names no transcript.
 fn typed_mask(
     pack: &PackV1,
     known: &BTreeSet<(String, String)>,
+    logless: &HashSet<(String, String)>,
     counted: &BTreeSet<String>,
     rows: &[TurnRow<'_>],
     stops: &[TurnRow<'_>],
@@ -1879,11 +1881,12 @@ fn typed_mask(
     let mut agent: BTreeSet<(&str, &str)> = BTreeSet::new();
     for (tool, session, _, _, text, _, _) in rows {
         if first.insert((tool, session))
-            && text
-                .map(|t| named_sessions(t, session))
-                .unwrap_or_default()
-                .into_iter()
-                .any(|id| known.contains(&((*tool).to_owned(), id)))
+            && (logless.contains(&((*tool).to_owned(), session.to_lowercase()))
+                || text
+                    .map(|t| named_sessions(t, session))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .any(|id| known.contains(&((*tool).to_owned(), id))))
         {
             agent.insert((tool, session));
         }
@@ -1926,7 +1929,8 @@ fn not_typed_out(store: &Store, pack: &PackV1, stops: &[LiveStop], rows: &mut Ve
         .collect();
     let ends: Vec<TurnRow<'_>> =
         stops.iter().map(|s| (s.1.as_str(), s.2.as_str(), s.3, s.4.as_deref(), None, None, false)).collect();
-    let keep = typed_mask(pack, &known, &counted_folders(store)?, &view, &ends);
+    let logless = store.logless_sessions().map_err(|e| e.to_string())?;
+    let keep = typed_mask(pack, &known, &logless, &counted_folders(store)?, &view, &ends);
     let mut keep = keep.into_iter();
     rows.retain(|_| keep.next().unwrap_or(true));
     // Rule WRAP: rows stored before it show and are read as the person's own words.

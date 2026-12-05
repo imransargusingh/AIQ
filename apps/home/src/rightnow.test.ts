@@ -136,3 +136,13 @@ describe("Right now names a task as the Tasks list does (Imran 2026-12-05)", () 
     expect(what(jobOnly)).toBe(jobOf(row));
   });
 });
+
+import { noEstimateY, rungY, TRACE } from "./pages/RightNow";
+
+describe("Right now chart: a turn with no estimate (Imran 2026-12-05)", () => {
+  it("sits in its own lane below Assisted, never on a rung's row", () => {
+    const rows = [1, 2, 3, 4].map(rungY);
+    expect(rows).not.toContain(noEstimateY());
+    expect(noEstimateY()).toBeGreaterThan(rungY(1) + TRACE.RH / 2);
+  });
+});

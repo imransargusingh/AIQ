@@ -2780,8 +2780,8 @@ fn a_long_message_queued_while_the_agent_works_counts_when_copilots_log_says_the
     assert!(!meta(&mut h).contains("log_says_typed"), "only a prompt the log answered carries it: {}", meta(&mut h));
 }
 
-// A Copilot session with no log (a sub-agent's, or a computer whose Copilot home AIQ can't see) keeps the rules it had:
-// its prompts are counted at once, with no wait.
+// A Copilot session with no log, on a computer where AIQ has recorded no Copilot turn (so it can't tell where Copilot
+// keeps its logs), keeps the rules it had: its prompts are counted at once, with no wait. Rule NOLOG stays off.
 #[test]
 fn copilot_prompts_with_no_log_are_counted_at_once() {
     let mut h = H::new();
@@ -3111,4 +3111,45 @@ fn waiting_prompts_let_go_at_the_bound_are_counted() {
         st.core_counters
     );
     assert_eq!(h.svc().held_frames().count(), 1, "the newest one still waits");
+}
+
+// Rule NOLOG (Devbox 2026-12-05): since about 12-03 a /fleet sub-agent's brief names no parent session, so rule AGENT
+// missed them and 14 of 20 Devbox sessions in 9 days were sub-agents counted as the person's, 4 of 9 tips among them.
+// Copilot writes no session log for a sub-agent. Once AIQ has recorded a Copilot turn on this computer, a session with
+// no log at its first prompt is left out as an agent's; a session with its own log still counts.
+#[test]
+fn a_copilot_session_with_no_log_of_its_own_is_a_sub_agents() {
+    let mut h = H::new();
+    let home = TempDir::new().unwrap();
+    h.svc().set_copilot_home(home.path().to_owned());
+    let write_log = |id: &str, prompt: &str| {
+        let log = home.path().join("session-state").join(id).join("events.jsonl");
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        let lines = cc_lines(&[
+            serde_json::json!({"type":"user.message","data":{"content":prompt,"delivery":"idle"}}),
+            serde_json::json!({"type":"tool.execution_start","data":{"toolName":"bash","arguments":"{\"command\":\"pytest\"}"}}),
+        ]);
+        std::fs::write(&log, lines).unwrap();
+    };
+    let parent = "a1b2c3d4-4040-446f-ab83-9bed2f4ecfb0";
+    write_log(parent, "You are now in fleet mode. Dispatch sub-agents to finish the plan.");
+    h.cp_in("C:\\Repos\\Work", parent, "You are now in fleet mode. Dispatch sub-agents to finish the plan.", MIN);
+    h.clock.advance(MIN);
+    h.cp_stop(parent);
+    assert_eq!(h.prompts(), 1, "the person's own session counts");
+    let recorded = h.svc().store().turn_actions_since(0).unwrap();
+    assert_eq!(recorded.len(), 1, "the parent's turn is recorded from its log");
+    let child = "9b2d1e40-1111-4222-8333-944455556666";
+    h.cp_in("C:\\Repos\\Work", child, "Resume TASK-020 in the fleet request. Implement the next ready gap.", MIN);
+    h.cp_in("C:\\Repos\\Work", child, "Parent now confirms the delta set; carry on.", MIN);
+    h.cp_stop(child);
+    assert_eq!((h.prompts(), h.stops()), (1, 1), "a session with no log of its own counts nothing");
+    let reason = h.svc().store().set_aside_reason("copilot-cli", child).unwrap();
+    assert_eq!(reason.as_deref(), Some("agent"));
+    let person = "5d6e7f80-1111-4222-8333-944455556666";
+    write_log(person, "fix the flaky login test");
+    h.cp_in("C:\\Repos\\Work", person, "fix the flaky login test", MIN);
+    h.clock.advance(MIN);
+    h.cp_stop(person);
+    assert_eq!(h.prompts(), 2, "a new session with its own log is the person's");
 }
