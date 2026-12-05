@@ -201,7 +201,9 @@ impl Store {
     /// Cut the next change file from rows and deletes recorded here since the last one, at most `max_lines`, hand it
     /// to `write` (which must store it whole, e.g. write a temp file then rename), and only then mark it written.
     /// Returns None when there is nothing new. If `write` fails nothing is marked, and the next call cuts the same
-    /// file again with the same number.
+    /// file again with the same number. If `write` stored the file and the mark then fails, or the program stops
+    /// between the two, the file is there unmarked: the caller looks for such a file before the next cut and passes
+    /// its number to `sync_skip_to` (the sync pass does), so a file another computer may hold is never cut again.
     pub fn sync_export(
         &mut self,
         max_lines: usize,
@@ -261,14 +263,23 @@ impl Store {
                 lines.push(json!({"del": what, "key": key}));
             }
         }
+        // The reads end here, before the file is written; the mark below is a transaction of its own that takes the
+        // write lock at once. As one transaction, the read had to turn into a write after the file was whole, and
+        // that fails whenever another connection committed in between (the core records events all the time): the
+        // file was there, unmarked, and was cut again under its number with more rows (DC-176).
+        drop(tx);
         if new_row == upto_row && new_del == upto_del {
             // Nothing new; still clear rows already in written files (an older AIQ kept them, 2026-11-12).
-            tx.execute("DELETE FROM sync_outbox WHERE n <= ?1", [upto_row]).map_err(err(codes::STORE_WRITE))?;
-            tx.commit().map_err(err(codes::STORE_WRITE))?;
+            self.conn.execute("DELETE FROM sync_outbox WHERE n <= ?1", [upto_row]).map_err(err(codes::STORE_WRITE))?;
             return Ok(None);
         }
         let seg = Segment { device, seq: last_seq + 1, schema, lines };
         write(&seg).map_err(|e| StoreError { code: codes::SYNC_WRITE, detail: e.to_string() })?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(err(codes::STORE_WRITE))?;
+        // `seq` is the table's key, so one number is never marked twice.
         tx.execute(
             "INSERT INTO sync_export (seq, upto_row, upto_delete, rows, utc_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![seg.seq, new_row, new_del, seg.lines.len() as i64, now_ms],
@@ -278,6 +289,25 @@ impl Store {
         tx.execute("DELETE FROM sync_outbox WHERE n <= ?1", [new_row]).map_err(err(codes::STORE_WRITE))?;
         tx.commit().map_err(err(codes::STORE_WRITE))?;
         Ok(Some(seg))
+    }
+
+    /// A whole change file numbered `seq`, holding `rows` rows, is in this computer's folder and this store has not
+    /// marked it: the core was stopped between the file and the mark, or this store is older than the folder. Another
+    /// computer may hold that file already, so the number is used. The next file gets the number after it and carries
+    /// everything not marked, that file's rows too (a row applied twice changes nothing). Nothing happens when a file
+    /// with this number or a later one is marked.
+    pub fn sync_skip_to(&mut self, seq: i64, rows: u64, now_ms: i64) -> Result<()> {
+        self.conn
+            .execute(
+                "INSERT INTO sync_export (seq, upto_row, upto_delete, rows, utc_ms)
+                 SELECT ?1, m.upto_row, m.upto_delete, ?2, ?3
+                 FROM (SELECT coalesce(max(seq), 0) AS seq, coalesce(max(upto_row), 0) AS upto_row,
+                              coalesce(max(upto_delete), 0) AS upto_delete FROM sync_export) m
+                 WHERE m.seq < ?1",
+                params![seq, rows as i64, now_ms],
+            )
+            .map(|_| ())
+            .map_err(err(codes::STORE_WRITE))
     }
 
     /// The last change-file number applied from `peer` (0 = none).

@@ -34,8 +34,12 @@ pub fn fact_set_may_change(facts_json: &str) -> bool {
         || LOG_FACT_IDS.iter().any(|id| stored.get(*id).is_some_and(|f| f.log && f.value == Some(false)))
 }
 /// Whether a judgment from before fs5 could place differently now that F7 is read from the prompt (DC-074): every
-/// Orchestrated need holds but the brief. Needs a model call (the envelope changed), never a restamp.
-pub fn brief_may_change(facts_json: &str, reprompts: u32, job: &str) -> bool {
+/// Orchestrated need holds but the brief. Needs a model call (the envelope changed), never a restamp. The rule names
+/// the fact set it began at: while it read "not today's fact set", fs6 sent fs5 judgments back as well (DC-175).
+pub fn brief_may_change(fact_set_version: &str, facts_json: &str, reprompts: u32, job: &str) -> bool {
+    if !version_before(fact_set_version, "fs5") {
+        return false;
+    }
     let f = facts_from_json(facts_json, reprompts, job);
     !f.f7.yes() && missing(&f, 4).iter().all(|g| matches!(g, Gate::Fails("F7") | Gate::Unknown("F7")))
 }
@@ -116,10 +120,16 @@ pub const KINDS_REWORDED: [(&str, &str, &str); 1] = [("j9", "ask_research", "fin
 /// Directed line and, before this rule, sent 124 of the laptop's j9 analyses with no job or `other` to the model again).
 pub const KINDS_LIST_VERSION: &str = "j9";
 
-/// True when analysis version `v` (j2, j3, ...) is older than `than`. An unknown shape is never older.
+/// True when version `v` is older than `than`: the same letters and a smaller number (j2 before j10, fs4 before
+/// fs5). An unknown shape, or a version of another kind, is never older. A rule that sends some older judgments
+/// back to the model, once, names the version it began at with this, never "not today's version": that reading
+/// widens by itself at the next version (DC-175).
 pub fn version_before(v: &str, than: &str) -> bool {
-    let n = |s: &str| s.strip_prefix('j').and_then(|d| d.parse::<u32>().ok());
-    matches!((n(v), n(than)), (Some(a), Some(b)) if a < b)
+    fn parts(s: &str) -> Option<(&str, u32)> {
+        let at = s.find(|c: char| c.is_ascii_digit())?;
+        Some((&s[..at], s[at..].parse().ok()?))
+    }
+    matches!((parts(v), parts(than)), (Some((kind, a)), Some((other, b))) if kind == other && a < b)
 }
 /// Why an analysis at version `v` will be analyzed again because the kind it named may change, or None when its
 /// kind stands. The background pass queues these (judge.rs `list_outdated`), and the accuracy check neither samples
@@ -159,7 +169,7 @@ pub fn check_assumed_may_change(judge_version: &str, facts_json: &str) -> bool {
 /// Whether a kept judgment from before r5 was held down only because its runs split on F6: the F6 is disputed and the
 /// placement says AIQ couldn't tell whether the output was checked. r5 counts the split as checked.
 pub fn split_check_may_change(rubric_version: &str, facts_json: &str, placement_json: &str) -> bool {
-    rubric_version != RUBRIC_VERSION
+    version_before(rubric_version, "r5")
         && placement_json.contains("couldn't tell whether the output was checked before use")
         && aiq_contracts::judge::parse_stored_facts(facts_json).remove("F6").is_some_and(|f| f.disputed && !f.log)
 }
@@ -1682,9 +1692,22 @@ mod tests {
             format!("{{{},{f7},\"F3\":{{\"value\":\"{f3}\",\"source\":\"log\"}}}}", base.join(","))
         };
         let no7 = r#""F7":{"value":false,"confidence":0.9,"source":"model"}"#;
-        assert!(brief_may_change(&with(no7, "agent"), 0, "code_change"), "only the brief is missing");
-        assert!(!brief_may_change(&with(&y("F7"), "agent"), 0, "code_change"), "already has one");
-        assert!(!brief_may_change(&with(no7, "nobody"), 0, "code_change"), "checks are missing too");
+        assert!(brief_may_change("fs4", &with(no7, "agent"), 0, "code_change"), "only the brief is missing");
+        assert!(!brief_may_change("fs4", &with(&y("F7"), "agent"), 0, "code_change"), "already has one");
+        assert!(!brief_may_change("fs4", &with(no7, "nobody"), 0, "code_change"), "checks are missing too");
+        // DC-175: only from before fs5, the fact set that began to read the brief from the prompt.
+        assert!(brief_may_change("fs1", &with(no7, "agent"), 0, "code_change"));
+        assert!(!brief_may_change("fs5", &with(no7, "agent"), 0, "code_change"), "fs5 read the prompt for it");
+        assert!(!brief_may_change(FACT_SET_VERSION, &with(no7, "agent"), 0, "code_change"));
+    }
+
+    /// DC-175: versions of each kind compare by their number, and never across kinds.
+    #[test]
+    fn a_version_is_older_only_than_a_later_one_of_its_own_kind() {
+        assert!(version_before("fs4", "fs5") && version_before("fs5", "fs10") && version_before("r4", "r5"));
+        assert!(!version_before("fs5", "fs5") && !version_before("fs10", "fs9") && !version_before("r5", "r4"));
+        assert!(!version_before("fs4", "j9") && !version_before("r1", "fs5"), "another kind of version");
+        assert!(!version_before("", "fs5") && !version_before("fs", "fs5") && !version_before("fs4b", "fs5"));
     }
 
     #[test]
@@ -2136,8 +2159,13 @@ mod tests {
             format!(r#"{{"F6":{{"value":null,"confidence":0.0,"source":"model","disputed":{disputed}}}}}"#)
         };
         let held = r#"["Not Directed: AIQ couldn't tell whether the output was checked before use."]"#;
-        assert!(split_check_may_change("r4", &f6(true), held));
-        assert!(split_check_may_change("r3", &f6(true), held));
+        // One row per kept rubric, so a rubric cannot join the kept list without saying what its judgments do
+        // (DC-175: the rule read "not today's rubric", which the next rubric would have widened to r5).
+        let read_again = [("r1", true), ("r2", true), ("r3", true), ("r4", true)];
+        assert_eq!(read_again.map(|(r, _)| r), RUBRIC_VERSIONS_KEPT, "a kept rubric needs a row here");
+        for (rubric, again) in read_again {
+            assert_eq!(split_check_may_change(rubric, &f6(true), held), again, "{rubric}");
+        }
         assert!(!split_check_may_change(RUBRIC_VERSION, &f6(true), held));
         assert!(!split_check_may_change("r4", &f6(true), "[]"), "the split held nothing down");
         assert!(!split_check_may_change("r4", &f6(false), held), "untold, not split: j10's own rule");

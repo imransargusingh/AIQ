@@ -267,18 +267,64 @@ fn peer_dirs(sync: &Path, me: &str, left: &[String]) -> Vec<(PathBuf, Computer)>
 /// A change file that is whole: its header parses and names as many rows as follow it, each one JSON. Checked
 /// without knowing its store format, so a computer passes on files from a newer AIQ than its own.
 fn whole(bytes: &[u8]) -> bool {
-    let Ok(text) = std::str::from_utf8(bytes) else { return false };
+    whole_rows(bytes).is_some()
+}
+
+/// The rows a whole change file holds; None when it is not whole.
+fn whole_rows(bytes: &[u8]) -> Option<u64> {
+    let text = std::str::from_utf8(bytes).ok()?;
     let mut it = text.lines().filter(|l| !l.trim().is_empty());
-    let Some(Ok(head)) = it.next().map(serde_json::from_str::<serde_json::Value>) else { return false };
-    let Some(rows) = head["rows"].as_u64() else { return false };
+    let head = serde_json::from_str::<serde_json::Value>(it.next()?).ok()?;
+    let rows = head["rows"].as_u64()?;
     let mut n = 0u64;
     for l in it {
-        if serde_json::from_str::<serde_json::Value>(l).is_err() {
-            return false;
-        }
+        serde_json::from_str::<serde_json::Value>(l).ok()?;
         n += 1;
     }
-    n == rows
+    (n == rows).then_some(rows)
+}
+
+/// This computer's change files that its store has not marked: the core was stopped between writing a file and
+/// marking it, or the store is older than the folder. Another computer may hold such a file, so its number is used:
+/// the store skips past the newest whole one, and the next cut carries everything not marked under the number after
+/// it. Before (DC-176) the file was cut again under its number with the newer rows added; a computer that had applied
+/// the first one said "already", and the newer rows never arrived there. A file after the newest whole one is not
+/// whole (a write in place that stopped), so no computer applied it: it is removed, and the next file takes its number.
+fn settle_unmarked(store: &mut Store, mine: &Path, now_ms: i64) -> Result<(), &'static str> {
+    settle_unmarked_with(store, mine, now_ms, |p| std::fs::read(p))
+}
+
+fn settle_unmarked_with(
+    store: &mut Store,
+    mine: &Path,
+    now_ms: i64,
+    read: impl Fn(&Path) -> std::io::Result<Vec<u8>>,
+) -> Result<(), &'static str> {
+    let marked = store.sync_last_export().map_err(|e| e.code)?;
+    let rd = match std::fs::read_dir(mine) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err(aiq_contracts::codes::SYNC_WRITE),
+    };
+    let mut unmarked: Vec<(i64, PathBuf)> = Vec::new();
+    for entry in rd {
+        let entry = entry.map_err(|_| aiq_contracts::codes::SYNC_WRITE)?;
+        let seq = entry.file_name().to_str().and_then(|n| n.strip_suffix(".jsonl")?.parse::<i64>().ok());
+        unmarked.extend(seq.filter(|seq| *seq > marked).map(|seq| (seq, entry.path())));
+    }
+    unmarked.sort_unstable_by_key(|(seq, _)| std::cmp::Reverse(*seq));
+    for (seq, path) in unmarked {
+        // A folder or file that cannot be read now may hold a whole file: nothing is cut or removed on a guess.
+        let bytes = read(&path).map_err(|_| aiq_contracts::codes::SYNC_WRITE)?;
+        let Some(rows) = whole_rows(&bytes) else {
+            remove_file(&path).map_err(|_| aiq_contracts::codes::SYNC_WRITE)?;
+            continue;
+        };
+        // One line each time it happens: how often a file was left unmarked is read from the core's log.
+        tracing::info!(sync.seq = seq, sync.rows = rows, "sync.unmarked");
+        return store.sync_skip_to(seq, rows, now_ms).map_err(|e| e.code);
+    }
+    Ok(())
 }
 
 /// Copy the whole change files in `from` (one computer's folder) that `to` lacks, or holds cut short, oldest first.
@@ -464,8 +510,9 @@ pub fn pass_within(
     if let Err(e) = store.sync_queue_all_if_never_sent() {
         st.errors.push(e.code.to_owned());
     }
-    // Cut every new file.
-    loop {
+    // Cut every new file, once no file here is unmarked: a number is never cut twice.
+    let mut cutting = settle_unmarked(store, &mine, now_ms).map_err(|code| st.errors.push(code.to_owned())).is_ok();
+    while cutting {
         let cut = store.sync_export(
             MAX_LINES,
             |seg| write_whole(&mine.join(seg_name(seg.seq)), seg.to_jsonl(env!("CARGO_PKG_VERSION")).as_bytes()),
@@ -473,10 +520,10 @@ pub fn pass_within(
         );
         match cut {
             Ok(Some(_)) => {}
-            Ok(None) => break,
+            Ok(None) => cutting = false,
             Err(e) => {
                 st.errors.push(e.code.to_owned());
-                break;
+                cutting = false;
             }
         }
     }
@@ -885,6 +932,30 @@ mod tests {
 
     /// Tests that write in place share `IN_PLACE`: one at a time.
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// DC-176 on its failure paths: an unmarked change file that cannot be read now may be whole, and another computer
+    /// may hold it. It is not removed and its number is not skipped on a guess: nothing is cut until it can be read.
+    #[test]
+    fn an_unmarked_file_that_cannot_be_read_is_left_and_stops_the_cut() {
+        let d = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&d.path().join("aiq.db")).unwrap();
+        let mine = d.path().join("sync");
+        std::fs::create_dir_all(&mine).unwrap();
+        let file = mine.join(seg_name(1));
+        std::fs::write(&file, "{\"rows\":1}\n{\"a\":1}\n").unwrap();
+        let held = |_: &Path| Err(std::io::Error::other("another program holds the file"));
+        assert_eq!(settle_unmarked_with(&mut store, &mine, 1, held), Err(aiq_contracts::codes::SYNC_WRITE));
+        assert!(file.exists(), "it may be whole: never removed after a read that failed");
+        assert_eq!(store.sync_last_export().unwrap(), 0, "and no number is skipped on a guess");
+        assert_eq!(settle_unmarked(&mut store, &mine, 2), Ok(()));
+        assert_eq!(store.sync_last_export().unwrap(), 1, "read on a later pass: its number is used");
+        assert!(file.exists());
+        // A folder that is not there holds no unmarked file; one that cannot be listed stops the cut (listing a
+        // file fails the same way on every Unix; Windows may call it "not found").
+        assert_eq!(settle_unmarked(&mut store, &d.path().join("none"), 3), Ok(()));
+        #[cfg(unix)]
+        assert_eq!(settle_unmarked(&mut store, &file, 3), Err(aiq_contracts::codes::SYNC_WRITE));
+    }
 
     #[test]
     fn a_rename_the_drive_refuses_still_leaves_the_whole_file_and_no_part() {

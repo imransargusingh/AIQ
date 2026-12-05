@@ -448,6 +448,13 @@ fn not_newer(available: &str, running: &str) -> bool {
     matches!((numbers(available), numbers(running)), (Some(a), Some(r)) if a <= r)
 }
 
+/// Is a waiting release worth saying: anything but this build or an older one? Every place that says an update
+/// waits asks this, so they never disagree: `view` (AIQ home, `aiq update`, `aiq status`) and
+/// `presence::waiting_update` (the status line and the tray), which had no such rule (DC-171).
+pub(crate) fn worth_offering(version: &str) -> bool {
+    !not_newer(version, env!("CARGO_PKG_VERSION"))
+}
+
 /// The start of the line about a failed update: the script's message without the ", so AIQ kept <version>" a script
 /// before 0.1.56 added (the line says which version was kept itself), or "an update didn't install" when there is
 /// none. AIQ home's line (`apps/home/src/ui.tsx` `failedLead`) does the same.
@@ -467,7 +474,7 @@ pub fn view(paths: &Paths, mode: Option<&str>, now_ms: i64) -> View {
     let applied_to_itself =
         st.state.as_deref() == Some("applied") && st.from.as_deref().is_some_and(|f| same_version(f, running));
     let note = match st.state.as_deref() {
-        Some("waiting") if !st.available.as_deref().is_some_and(|a| not_newer(a, running)) => "waiting",
+        Some("waiting") if st.available.as_deref().is_none_or(worth_offering) => "waiting",
         Some("applied") if recent && st.from.is_some() && !applied_to_itself => "applied",
         Some("failed") if recent => "failed",
         Some("rolled_back") if recent => "rolled_back",

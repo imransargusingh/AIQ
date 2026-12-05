@@ -1116,7 +1116,7 @@ mod tests {
             text.starts_with("AIQ counted 933 prompts as typed in the last 30 days. 17 may be automated:\n"),
             "{text}"
         );
-        assert!(text.contains("  16 Copilot CLI prompts in 1 session, the same opening, last 2026-12-04: \"Status from the nightly job: status…\"\n"), "{text}");
+        assert!(text.contains("  16 Copilot CLI prompts in 1 session, the same opening, last 2026-12-04: \"Status from the nightly job: status...\"\n"), "{text}");
         assert!(text.contains("  1 Copilot CLI prompt in 1 session, sent within a minute of the agent finishing, last 2026-12-04: \"Parent update"), "{text}");
         assert!(text.contains("\nNot listed: 44 prompts you sent through /fleet, plan mode or /goal, or that open the same way.\nThey still count."), "{text}");
         assert!(text.ends_with("They still count. If you didn't type them, tell the AIQ team: their openings show what AIQ should leave out.\n"));
@@ -1360,7 +1360,7 @@ fn render_typed_check(c: &aiq_home::typed_check::TypedCheck, day: &dyn Fn(i64) -
             Signal::SoonAfterTurnEnd => "sent within a minute of the agent finishing",
         };
         out += &format!(
-            "  {} {} {} in {}, {why}, last {}: \"{}…\"\n",
+            "  {} {} {} in {}, {why}, last {}: \"{}...\"\n",
             g.prompts,
             tool_name(&g.tool),
             if g.prompts == 1 { "prompt" } else { "prompts" },

@@ -350,3 +350,77 @@ fn rows_sent_before_the_cleanup_leave_the_queue_even_when_nothing_new_is_cut() {
     assert!(cut(&mut a).is_none(), "nothing new to send");
     assert_eq!(count(&a, "SELECT count(*) FROM sync_outbox"), 0, "sent rows leave even when no file is cut");
 }
+
+/// DC-176: another connection commits while the change file is being written (the core records events all the time).
+/// The export read first and marked last in one transaction, and a read transaction cannot turn into a write once
+/// another connection has committed: the mark failed after the file was whole. The file was then cut again under
+/// the same number with more rows, and a computer that had applied the first one said "already" to the second, so
+/// the new rows never arrived there.
+#[test]
+fn a_commit_while_the_file_is_written_neither_fails_the_cut_nor_loses_rows() {
+    let d = TempDir::new().unwrap();
+    let path = d.path().join("aiq.db");
+    let mut a = Store::open(&path).unwrap();
+    let (_b, mut b) = open();
+    a.insert_event(&ev("e1", "s1", Some("one"), 1), 1).unwrap();
+    let mut file = String::new();
+    let marked = a.sync_export(
+        10_000,
+        |seg| {
+            file = seg.to_jsonl("test");
+            // The core, on its own connection, records a prompt while the file is written.
+            Store::open(&path).unwrap().insert_event(&ev("e2", "s1", Some("two"), 2), 2).unwrap();
+            Ok(())
+        },
+        100,
+    );
+    assert_eq!(marked.map(|s| s.map(|s| s.seq)).map_err(|e| e.code), Ok(Some(1)), "the file is marked");
+    let first = Segment::from_jsonl(&file).unwrap();
+    assert!(matches!(b.sync_apply(&first, 1).unwrap(), Applied::Done { .. }));
+    let second = cut(&mut a).expect("the prompt recorded meanwhile goes in the next file");
+    assert_eq!(second.seq, 2, "a new number, never the first file again");
+    assert!(matches!(b.sync_apply(&second, 2).unwrap(), Applied::Done { .. }));
+    assert_eq!(count(&a, "SELECT count(*) FROM event"), 2);
+    assert_eq!(count(&b, "SELECT count(*) FROM event"), 2, "the other computer has every prompt");
+}
+
+/// DC-176: a change file was written whole and never marked (the core was stopped between the two), and another
+/// computer applied it. Its number is used: the next file gets a new number and carries those rows again with the
+/// new ones, so the other computer misses nothing, and a row or a delete it gets twice changes nothing.
+#[test]
+fn an_unmarked_files_number_is_never_cut_again_and_its_rows_go_in_the_next_file() {
+    let (_a, mut a) = open();
+    let (_b, mut b) = open();
+    a.insert_event(&ev("e0", "s1", Some("zero"), 1), 1).unwrap();
+    a.insert_event(&ev("e1", "s1", Some("one"), 2), 2).unwrap();
+    b.sync_apply(&cut(&mut a).unwrap(), 1).unwrap();
+    assert!(a.forget_content("e0").unwrap());
+    a.insert_event(&ev("e2", "s1", Some("two"), 3), 3).unwrap();
+    let mut file = String::new();
+    let stopped = a.sync_export(
+        100,
+        |seg| {
+            file = seg.to_jsonl("test");
+            Err(std::io::Error::other("the core stopped before the mark"))
+        },
+        4,
+    );
+    assert!(stopped.is_err());
+    let unmarked = Segment::from_jsonl(&file).unwrap();
+    assert_eq!((unmarked.seq, a.sync_last_export().unwrap()), (2, 1), "file 2 is there; the store marked only 1");
+    assert_eq!(b.sync_apply(&unmarked, 5).unwrap(), Applied::Done { rows: 2, deletes: 1 });
+
+    a.insert_event(&ev("e3", "s1", Some("three"), 6), 6).unwrap();
+    a.sync_skip_to(unmarked.seq, unmarked.lines.len() as u64, 7).unwrap();
+    a.sync_skip_to(unmarked.seq, 0, 8).unwrap(); // marked already: nothing happens
+    assert_eq!(count(&a, "SELECT count(*) FROM sync_export"), 2);
+    let next = cut(&mut a).unwrap();
+    assert_eq!(next.seq, 3, "a new number");
+    assert_eq!(next.lines.len(), 5, "e2 again (event, text), e3 (event, text) and the delete again");
+    assert_eq!(b.sync_apply(&next, 9).unwrap(), Applied::Done { rows: 2, deletes: 1 });
+    assert!(cut(&mut a).is_none());
+    for sql in ["SELECT count(*) FROM event", "SELECT count(*) FROM content WHERE text IS NOT NULL"] {
+        assert_eq!(count(&a, sql), count(&b, sql), "{sql}");
+    }
+    assert_eq!(count(&b, "SELECT count(*) FROM event"), 4);
+}

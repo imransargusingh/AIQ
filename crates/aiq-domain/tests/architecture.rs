@@ -15,4 +15,9 @@ fn domain_dependencies_only_contracts() {
         .map(|l| l.split(['=', '.']).next().unwrap().trim())
         .collect();
     assert_eq!(deps, vec!["aiq-contracts"], "aiq-domain must stay pure");
+    // The list above is read from one table. Every table that can add a dependency is named here, so one under a
+    // build or target table is not passed over in silence (DC-177).
+    let tables: Vec<&str> =
+        manifest.lines().map(str::trim).filter(|l| l.starts_with('[') && l.contains("dependencies")).collect();
+    assert_eq!(tables, ["[dependencies]", "[dev-dependencies]"], "a new dependency table needs a rule here");
 }

@@ -659,8 +659,8 @@ fn list_outdated(j: &JudgmentRow) -> Option<&'static str> {
 
 /// fs5 (DC-074): the judgment was read with a log "no brief" that may have hidden one.
 fn brief_may_change(j: &JudgmentRow) -> bool {
-    j.fact_set_version != rung::FACT_SET_VERSION
-        && rung::brief_may_change(&j.facts, aiq_contracts::judge::parse_read(&j.read).reprompts.unwrap_or(0), &j.job)
+    let reprompts = aiq_contracts::judge::parse_read(&j.read).reprompts.unwrap_or(0);
+    rung::brief_may_change(&j.fact_set_version, &j.facts, reprompts, &j.job)
 }
 
 /// A judgment outdated only because its kept fact set's log facts may read differently, whose task today has
@@ -709,6 +709,13 @@ fn grew(t: &TaskRow, j: &JudgmentRow) -> bool {
     t.members.iter().any(|(k, _)| !read.contains(k.as_str()))
 }
 
+/// Whether a task's stored analysis goes back to the model. One rule for the background queue and for one task
+/// asked by id (`--task`): each spelled the four parts out for itself, and the second lacked `read_app_blocks`
+/// (DC-175).
+fn analyzed_again(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
+    !current_version(j) || grew(t, j) || check_assumed(t, j, now_ms) || read_app_blocks(t, j)
+}
+
 /// Tasks to judge now, best first: closed, not judged at the current versions, not waiting out a retry,
 /// not given up. First the tasks a new pack may now cover (their last judgment was unclassified, so the
 /// person saw them as Uncertain), then unjudged, then other outdated; newest first within each.
@@ -728,11 +735,7 @@ pub fn queue<'a>(
         // Only this computer's tasks: another computer analyzes its own (sync).
         .filter(|t| t.computer.is_none())
         .filter(|t| provider_for(&t.tool).is_some_and(|p| only.is_none_or(|o| o == p)))
-        .filter(|t| {
-            judged.get(&t.task_id).is_none_or(|j| {
-                !current_version(j) || grew(t, j) || check_assumed(t, j, now_ms) || read_app_blocks(t, j)
-            })
-        })
+        .filter(|t| judged.get(&t.task_id).is_none_or(|j| analyzed_again(t, j, now_ms)))
         .filter(|t| fails.get(t.task_id.as_str()).is_none_or(|r| r.next_try_ms().is_some_and(|at| now_ms >= at)))
         .map(|t| {
             let rank = match judged.get(&t.task_id) {
@@ -1186,11 +1189,7 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
         Some(id) => tasks
             .iter()
             .filter(|t| t.task_id == id && t.last_ms + gap < r.now.utc_ms && provider_for(&t.tool).is_some())
-            .filter(|t| {
-                judged
-                    .get(&t.task_id)
-                    .is_none_or(|j| !current_version(j) || grew(t, j) || check_assumed(t, j, r.now.utc_ms))
-            })
+            .filter(|t| judged.get(&t.task_id).is_none_or(|j| analyzed_again(t, j, r.now.utc_ms)))
             .collect(),
     };
     let used = tasks_today(&calls, r.now.local_midnight_utc_ms()) as u32;
@@ -3549,6 +3548,244 @@ mod tests {
         let q = queue(&tasks, &done, &[], APP_WORDS_FROM_MS + DAY_MS, 30 * MIN, None);
         let ids: Vec<&str> = q.iter().map(|t| t.task_id.as_str()).collect();
         assert_eq!(ids, ["app-old"]);
+    }
+
+    /// A stored analysis at today's versions that no rule sends back. The tests below change one thing each.
+    fn stored(task: &str) -> JudgmentRow {
+        JudgmentRow {
+            judgment_id: format!("j-{task}"),
+            task_id: task.into(),
+            origin: "live".into(),
+            provider: "copilot-cli".into(),
+            model: None,
+            judged_utc_ms: 1,
+            job: "code_change".into(),
+            job_confidence: 0.9,
+            model_rung: 3,
+            current_rung: 3,
+            current_confidence: 0.9,
+            potential_rung: 4,
+            potential_confidence: 0.9,
+            ceiling_rung: 4,
+            state: "judged".into(),
+            coachable: true,
+            facts: "{}".into(),
+            evidence: r#"["The agent ran the tests."]"#.into(),
+            gap: String::new(),
+            blockers: "[]".into(),
+            placement: "[]".into(),
+            read: "{}".into(),
+            call_ids: "[]".into(),
+            fact_set_version: rung::FACT_SET_VERSION.into(),
+            rubric_version: rung::RUBRIC_VERSION.into(),
+            judge_version: rung::JUDGE_VERSION.into(),
+            task_type: Some("fix_bug".into()),
+            task_type_confidence: Some(0.9),
+        }
+    }
+
+    /// Stored facts where every Orchestrated need holds but the brief, which the model read as "no".
+    fn only_the_brief_missing() -> String {
+        let yes = |id: &str| format!(r#""{id}":{{"value":true,"confidence":0.9,"source":"model"}}"#);
+        let no = |id: &str| format!(r#""{id}":{{"value":false,"confidence":0.9,"source":"model"}}"#);
+        let facts = [yes("F1"), yes("F6"), yes("F8"), yes("F13"), no("F12"), no("F7")];
+        format!("{{{},\"F3\":{{\"value\":\"agent\",\"source\":\"log\"}}}}", facts.join(","))
+    }
+
+    /// DC-175: an analysis stays, or goes back to the model, by the fact set it was read with. One row per kept fact
+    /// set, so a fact set cannot join the kept list without saying what its analyses do. At fs6 the rule read "not
+    /// today's fact set", so fs5 analyses missing only the brief went back to the model, though fs5 was the fact set
+    /// that began to read the brief from the prompt.
+    #[test]
+    fn each_kept_fact_set_says_whether_an_analysis_missing_only_the_brief_goes_back() {
+        let goes_back = [("fs1", true), ("fs2", true), ("fs3", true), ("fs4", true), ("fs5", false)];
+        assert_eq!(goes_back.map(|(fs, _)| fs), rung::FACT_SET_VERSIONS_KEPT, "a kept fact set needs a row here");
+        let row = |fs: &str| JudgmentRow {
+            facts: only_the_brief_missing(),
+            read: r#"{"prompts":1,"reprompts":0}"#.into(),
+            fact_set_version: fs.into(),
+            ..stored("t")
+        };
+        for (fs, back) in goes_back {
+            assert_eq!(!current_version(&row(fs)), back, "{fs}");
+        }
+        assert!(current_version(&row(rung::FACT_SET_VERSION)), "today's fact set stays");
+    }
+
+    /// One finished task with a stored analysis for each rule that sends an analysis back to the model, and for the
+    /// ones that keep it: (task, whether the model is asked about it).
+    fn one_analysis_per_rule(e: &mut Env) -> Vec<(&'static str, bool)> {
+        const IMPORTED: &str = "import:copilot-cli:cs:0";
+        let live = |s: &mut Store, id: &str, surface: &str, client: Option<&str>| {
+            let at = NOW - 4 * 60 * MIN;
+            s.insert_event(
+                &NewEvent {
+                    event_id: id,
+                    surface,
+                    session: id,
+                    kind: "prompt",
+                    ts_utc_ms: at,
+                    prompt_id: None,
+                    trace_id: None,
+                    collector_version: "t",
+                    prompt_chars: Some(20),
+                    payload_meta: "{}",
+                    text: Some("fix the export test"),
+                    client,
+                },
+                at,
+            )
+            .unwrap();
+        };
+        let f6 = |disputed: bool| {
+            format!(r#"{{"F6":{{"value":null,"confidence":0.4,"source":"model","disputed":{disputed}}}}}"#)
+        };
+        let twice = r#"["Not Delegated: AIQ couldn't tell whether the output was checked before use.","Not Directed: AIQ couldn't tell whether the output was checked before use."]"#;
+        let held = r#"["Not Directed: AIQ couldn't tell whether the output was checked before use."]"#;
+        // (task, tool, what its stored analysis is, whether the first pass asks the model about it)
+        let cases: Vec<(&str, &str, JudgmentRow, bool)> = vec![
+            ("current", "claude-code", stored("current"), false),
+            (
+                "brief-fs4",
+                "claude-code",
+                JudgmentRow { facts: only_the_brief_missing(), fact_set_version: "fs4".into(), ..stored("brief-fs4") },
+                true,
+            ),
+            (
+                "brief-fs5",
+                "claude-code",
+                JudgmentRow { facts: only_the_brief_missing(), fact_set_version: "fs5".into(), ..stored("brief-fs5") },
+                false,
+            ),
+            (
+                "kind-other",
+                "claude-code",
+                JudgmentRow { task_type: Some("other".into()), judge_version: "j8".into(), ..stored("kind-other") },
+                true,
+            ),
+            (
+                "kind-reworded",
+                "claude-code",
+                JudgmentRow {
+                    job: "ask_research".into(),
+                    task_type: Some("find".into()),
+                    judge_version: "j8".into(),
+                    ..stored("kind-reworded")
+                },
+                true,
+            ),
+            (
+                "check-untold",
+                "claude-code",
+                JudgmentRow { facts: f6(false), judge_version: "j9".into(), ..stored("check-untold") },
+                true,
+            ),
+            (
+                "check-split",
+                "claude-code",
+                JudgmentRow {
+                    facts: f6(true),
+                    placement: held.into(),
+                    rubric_version: "r4".into(),
+                    ..stored("check-split")
+                },
+                true,
+            ),
+            (
+                "unknown-twice",
+                "claude-code",
+                JudgmentRow { placement: twice.into(), rubric_version: "r2".into(), ..stored("unknown-twice") },
+                true,
+            ),
+            (
+                "grew",
+                "claude-code",
+                JudgmentRow { read: r#"{"keys":["an-earlier-prompt"]}"#.into(), ..stored("grew") },
+                true,
+            ),
+            // Stamped before `APP_WORDS_FROM_MS`, like every stored row here; only this task ran in the app.
+            ("app-blocks", "copilot-cli", stored("app-blocks"), true),
+            // `env`'s imported task: an older fact set's log "no", and today's log reads its checks the same, so it
+            // is kept with a new stamp and no model call.
+            (
+                IMPORTED,
+                "copilot-cli",
+                JudgmentRow {
+                    origin: "imported".into(),
+                    facts: r#"{"F14":{"value":false,"confidence":1.0,"source":"log"},"F3":{"value":"agent","source":"log"}}"#.into(),
+                    fact_set_version: "fs4".into(),
+                    ..stored(IMPORTED)
+                },
+                false,
+            ),
+        ];
+        for (task, tool, row, _) in &cases {
+            if *task != IMPORTED {
+                let app = (*task == "app-blocks").then_some(aiq_core::copilot_log::APP_CLIENT);
+                live(&mut e.store, task, tool, app);
+            }
+            e.store.insert_judgment(row).unwrap();
+        }
+        cases.into_iter().map(|(task, _, _, asked)| (task, asked)).collect()
+    }
+
+    /// DC-175: every rule that sends an analysis back to the model does so once. One stored analysis per rule, a
+    /// first pass through the real run (so each new analysis carries the stamps a real one gets), then a second pass:
+    /// it asks nothing, now or later. The rules' own tests hand-stamp both rows, so they could not see a new analysis
+    /// that its own rule still names. That happened on 2026-12-04: Copilot app tasks were analyzed again on every
+    /// 10-minute pass until a fixed time passed (30 calls on one laptop); this test fails on a day before such a time.
+    #[test]
+    fn a_second_pass_asks_nothing() {
+        let mut e = env();
+        let cases = one_analysis_per_rule(&mut e);
+        let asked = |e: &Env| -> BTreeSet<String> {
+            e.store.judge_calls_since(0).unwrap().into_iter().map(|c| c.task_id).collect()
+        };
+        let (c, p) = (Fake::ok(2), Fake::ok(2));
+        let rep = go(&e, &c, &p, None);
+        let first = asked(&e);
+        for (task, again) in &cases {
+            assert_eq!(first.contains(*task), *again, "{task}: asked in the first pass");
+        }
+        assert_eq!(rep.restamped, 1, "the imported task keeps its analysis: {rep:?}");
+
+        let (c, p) = (Fake::ok(2), Fake::ok(2));
+        let rep = go(&e, &c, &p, None);
+        assert_eq!((rep.judged, rep.restamped, c.calls() + p.calls()), (0, 0, 0), "the second pass: {rep:?}");
+        // Later too: no rule's clock sends an analysis back by itself.
+        let pack = aiq_core::pack::parse(aiq_core::pack::BUNDLED_TOML).unwrap();
+        let tasks = aiq_home::own_tasks(&e.store, &pack, 0).unwrap();
+        let judged = e.store.current_judgments().unwrap();
+        for later in [MIN, DAY_MS, 61 * DAY_MS, 400 * DAY_MS] {
+            let q = queue(&tasks, &judged, &[], NOW + later, pack.idle_gap_min as i64 * 60_000, None);
+            let again: Vec<&str> = q.iter().map(|t| t.task_id.as_str()).filter(|id| judged.contains_key(*id)).collect();
+            assert!(again.is_empty(), "{later} ms later, analyzed tasks queued again: {again:?}");
+        }
+    }
+
+    /// DC-175: the task page's "Try now" (`--task`) asks the model about a task exactly when the background pass
+    /// would. Each of the two spelled the rules out for itself, and the one for a single task lacked the rule for
+    /// GitHub Copilot app tasks, so "Try now" did nothing for a task the next pass then analyzed again.
+    #[test]
+    fn try_now_asks_about_a_task_exactly_when_the_background_pass_would() {
+        let mut e = env();
+        for (task, asked) in one_analysis_per_rule(&mut e) {
+            let (c, p) = (Fake::ok(2), Fake::ok(2));
+            run(&Run {
+                store: &e.store,
+                paths: &e.paths,
+                homes: &e.homes,
+                claude: &c,
+                copilot: &p,
+                copilot_second: None,
+                now: Now { utc_ms: NOW, offset_min: 0 },
+                max: None,
+                only: None,
+                task: Some(task),
+            })
+            .unwrap();
+            assert_eq!(c.calls() + p.calls() > 0, asked, "{task}: asked through Try now");
+        }
     }
 
     /// DC-055: a try is two calls, and the first failed try waits 1 hour (the call count skipped to 6 hours). A
