@@ -1681,6 +1681,268 @@ fn copilot_mid_turn_missing_log_counts_and_records_the_stop() {
     assert_eq!(st.events_by_kind.iter().find(|(k, _)| k == "stop").map(|(_, n)| *n), Some(1));
 }
 
+/// A Claude Code transcript record of a typed turn, with `more` fields (who typed it).
+fn cc_typed(ms: i64, text: &str, more: serde_json::Value) -> String {
+    let mut r = serde_json::json!({"type":"user","message":{"content":text},"timestamp":format_rfc3339_ms(ms)});
+    r.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    r.to_string() + "\n"
+}
+
+/// The records Claude Code 2.1.337 writes for a message it hands to the running turn (`attachment` fields as given),
+/// and for queueing it.
+fn cc_queued(ms: i64, text: &str, attachment: serde_json::Value) -> String {
+    let mut a = serde_json::json!({"type":"queued_command","prompt":text});
+    a.as_object_mut().unwrap().extend(attachment.as_object().unwrap().clone());
+    let r = serde_json::json!({"type":"attachment","attachment":a,"timestamp":format_rfc3339_ms(ms)});
+    let removed = serde_json::json!({"type":"queue-operation","operation":"remove","timestamp":format_rfc3339_ms(ms)});
+    format!("{r}\n{removed}\n")
+}
+
+fn cc_enqueue(ms: i64, text: &str) -> String {
+    serde_json::json!({"type":"queue-operation","operation":"enqueue","content":text,"timestamp":format_rfc3339_ms(ms)})
+        .to_string()
+        + "\n"
+}
+
+/// A Claude Code turn end as the server takes it: the hook waits for a card, then the core reads the turn.
+fn cc_turn_end(h: &mut H, session: &str, transcript: &str) {
+    let id = h.id();
+    let mut e = ev(
+        &id,
+        session,
+        h.clock.now().utc_ms,
+        EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None }),
+    );
+    e.transcript = Some(transcript.to_owned());
+    let _ = h.svc().take_card(&e, None, true);
+    h.svc().after_stop(&e, None);
+}
+
+/// Every stored prompt as (time, text, prompt id), oldest first.
+fn stored_prompts(h: &mut H) -> Vec<(i64, String, Option<String>)> {
+    h.svc()
+        .store()
+        .raw()
+        .prepare(
+            "SELECT e.ts_utc_ms, c.text, e.prompt_id FROM event e JOIN content c USING (event_id)
+             WHERE e.kind = 'prompt' ORDER BY e.ts_utc_ms, e.event_id",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn project_message(text: &str, id: &str) -> String {
+    format!(
+        r#"<wake reason="mention"><message trigger="true" from="human" author-id="user_1" id="{id}">{text}</message></wake>"#
+    )
+}
+
+/// The prompt hook's copy of a message sent mid-turn: `e`'s session, stamped `ms`.
+fn hook_copy(e: &EventV1, ms: i64, text: &str) -> EventV1 {
+    let mut c = e.clone();
+    c.event_id = format!("{}-q", e.event_id);
+    c.ts = format_rfc3339_ms(ms);
+    c.body = EventBody::Prompt(PromptPayload {
+        text: Some(text.into()),
+        chars: text.len() as u64,
+        prompt_id: Some(format!("p-{}-q", e.event_id)),
+        truncated: false,
+    });
+    c
+}
+
+fn automated_count(h: &mut H) -> u64 {
+    h.svc().status().core_counters.iter().find(|(k, _)| k == codes::INGEST_AUTOMATED).map_or(0, |(_, n)| *n)
+}
+
+/// DC-190. Claude Code 2.1.101 and later hand a message sent while the agent works to the running turn as a
+/// `queued_command` attachment, never a `user` record. When no prompt hook sent it (a hook that did not run, or a turn
+/// end that came first), the core reads it from the transcript at the turn's end, as it reads Copilot's steering
+/// messages.
+#[test]
+fn claude_messages_sent_while_the_agent_works_are_read_from_the_transcript_at_the_turn_end() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path().join("cli.jsonl");
+    let path = t.to_string_lossy().into_owned();
+    let mut h = H::new();
+    let mut e = h.prompt("q1", "fix the flaky login test");
+    e.transcript = Some(path.clone());
+    let at = aiq_core::sysclock::parse_rfc3339_ms(&e.ts).unwrap();
+    let secret = "also run the whole suite, token ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    let mut file =
+        cc_typed(at - 40, "fix the flaky login test", serde_json::json!({"turnOrigin":"human","entrypoint":"cli"}));
+    // Queued 20 s into the turn and handed over at 50 s; a background task's notice; a message from an older Claude Code,
+    // which names no origin (the person's, outside a Projects session, as for a `user` record).
+    file += &cc_enqueue(at + 20_000, secret);
+    file += &cc_queued(at + 50_000, secret, serde_json::json!({"commandMode":"prompt","origin":{"kind":"human"}}));
+    let notice = serde_json::json!({"commandMode":"task-notification","origin":{"kind":"task-notification"}});
+    file += &cc_queued(at + 55_000, "<task-notification>build done</task-notification>", notice);
+    file += &cc_queued(at + 58_000, "and the docs", serde_json::json!({}));
+    std::fs::write(&t, &file).unwrap();
+    h.svc().ingest(&e, None);
+    h.clock.advance(MIN);
+    cc_turn_end(&mut h, "q1", &path);
+    assert_eq!(h.prompts(), 3, "the hook's prompt and the two messages sent mid-turn, not the notice");
+    let st = h.svc().status();
+    assert!(st.core_counters.iter().any(|(k, n)| k == codes::INGEST_MID_TURN && *n == 2), "{:?}", st.core_counters);
+    let stored = stored_prompts(&mut h);
+    assert_eq!(stored[0].1, "fix the flaky login test");
+    assert!(stored[1].1.starts_with("also run the whole suite") && !stored[1].1.contains("ghp_"), "{}", stored[1].1);
+    assert_eq!(stored[1].0, at + 20_000, "stamped when it was sent, by its enqueue record");
+    assert_eq!((stored[2].0, stored[2].1.as_str()), (at + 58_000, "and the docs"), "else when it was handed over");
+    // The next turn end finds nothing new. After a restart the transcript is read back to the turn's prompt, and the
+    // stable ids store nothing twice.
+    cc_turn_end(&mut h, "q1", &path);
+    h.restart();
+    cc_turn_end(&mut h, "q1", &path);
+    assert_eq!(h.prompts(), 3);
+}
+
+/// DC-190 in a Remote Control session: the person's own messages count, with their words out of the project
+/// message's envelope; a relay, a message with no origin, an envelope with no message from a person and a project
+/// message handed again do not.
+#[test]
+fn in_a_remote_control_session_only_the_persons_mid_turn_messages_count_and_each_project_message_once() {
+    let d = tempfile::tempdir().unwrap();
+    let t = d.path().join("rc.jsonl");
+    let path = t.to_string_lossy().into_owned();
+    let person = serde_json::json!({"commandMode":"prompt","origin":{"kind":"human"},"projectsUserTurn":true});
+    let mut h = H::new();
+    let mut e = h.prompt("rc1", &project_message("fix the login test", "cmsg_1"));
+    e.transcript = Some(path.clone());
+    let at = aiq_core::sysclock::parse_rfc3339_ms(&e.ts).unwrap();
+    let own = serde_json::json!({"turnOrigin":"human","origin":{"kind":"human"},"projectsUserTurn":true});
+    let mut file = RC_HEAD.to_owned() + &cc_typed(at - 40, &project_message("fix the login test", "cmsg_1"), own);
+    file += &cc_queued(at + 20_000, &project_message("and the docs", "cmsg_2"), person.clone());
+    let relay = serde_json::json!({"commandMode":"prompt","origin":{"kind":"peer"}});
+    file += &cc_queued(at + 25_000, "<coordinator-relay>brief</coordinator-relay>", relay);
+    file += &cc_queued(at + 30_000, "a brief with no origin", serde_json::json!({}));
+    let no_person = r#"<wake reason="mention"><message from="system">a notice</message></wake>"#;
+    file += &cc_queued(at + 35_000, no_person, person.clone());
+    file += &cc_queued(at + 40_000, &project_message("fix the login test", "cmsg_1"), person);
+    std::fs::write(&t, &file).unwrap();
+    h.svc().ingest(&e, None);
+    h.clock.advance(MIN);
+    cc_turn_end(&mut h, "rc1", &path);
+    let texts: Vec<String> = stored_prompts(&mut h).into_iter().map(|(_, t, _)| t).collect();
+    assert_eq!(texts, ["fix the login test", "and the docs"]);
+}
+
+/// DC-190: Claude Code runs the prompt hook for a message it hands to the running turn and writes no `user` record for
+/// it. The hook's copy and the transcript's are one message.
+#[test]
+fn a_mid_turn_message_the_hook_also_sent_counts_once() {
+    let d = tempfile::tempdir().unwrap();
+    let mut h = H::new();
+    let copy_of = hook_copy;
+    // 1. A terminal session, its turn end waited on: the hook's copy waits for a record and counts at the Stop, and the
+    // transcript's copy of the same words is not stored again.
+    let t = d.path().join("cli.jsonl");
+    let path = t.to_string_lossy().into_owned();
+    let mut e = h.prompt("c1", "fix the login test");
+    e.transcript = Some(path.clone());
+    let at = aiq_core::sysclock::parse_rfc3339_ms(&e.ts).unwrap();
+    let mut file =
+        cc_typed(at - 40, "fix the login test", serde_json::json!({"turnOrigin":"human","entrypoint":"cli"}));
+    std::fs::write(&t, &file).unwrap();
+    h.svc().ingest(&e, None);
+    h.svc().ingest(&copy_of(&e, at + 20_000, "and the docs"), None);
+    assert_eq!(h.prompts(), 1, "the hook's copy waits for its record");
+    file += &cc_enqueue(at + 20_000, "and the docs");
+    file +=
+        &cc_queued(at + 50_000, "and the docs", serde_json::json!({"commandMode":"prompt","origin":{"kind":"human"}}));
+    std::fs::write(&t, &file).unwrap();
+    h.clock.advance(MIN);
+    cc_turn_end(&mut h, "c1", &path);
+    assert_eq!(h.prompts(), 2);
+    // 2. A Remote Control session whose turn end reached the core by the spool, before its reply: the hook's copy still
+    // waits, and its Stop alone would drop it as a turn with no record. The transcript decides it as the person's.
+    let t = d.path().join("rc.jsonl");
+    let path = t.to_string_lossy().into_owned();
+    let person = serde_json::json!({"turnOrigin":"human","origin":{"kind":"human"},"projectsUserTurn":true});
+    let mut e = h.prompt("r1", &project_message("fix it", "cmsg_7"));
+    e.transcript = Some(path.clone());
+    let at = aiq_core::sysclock::parse_rfc3339_ms(&e.ts).unwrap();
+    let mut file = RC_HEAD.to_owned() + &cc_typed(at - 40, &project_message("fix it", "cmsg_7"), person);
+    std::fs::write(&t, &file).unwrap();
+    h.svc().ingest(&e, None);
+    let copy = copy_of(&e, at + 20_000, &project_message("and the docs", "cmsg_8"));
+    h.svc().ingest(&copy, None);
+    assert_eq!(h.prompts(), 3, "waits");
+    file += &cc_enqueue(at + 20_000, &project_message("and the docs", "cmsg_8"));
+    let queued = serde_json::json!({"commandMode":"prompt","origin":{"kind":"human"},"projectsUserTurn":true});
+    file += &cc_queued(at + 50_000, &project_message("and the docs", "cmsg_8"), queued);
+    std::fs::write(&t, &file).unwrap();
+    h.clock.advance(MIN);
+    let id = h.id();
+    let mut stop =
+        ev(&id, "r1", h.clock.now().utc_ms, EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None }));
+    stop.transcript = Some(path.clone());
+    h.svc().ingest(&stop, None);
+    let stored = stored_prompts(&mut h);
+    assert_eq!(stored.len(), 4, "{stored:?}");
+    let last = stored.last().unwrap();
+    assert_eq!((last.1.as_str(), last.2.as_deref()), ("and the docs", Some(format!("p-{}-q", e.event_id)).as_deref()));
+    assert_eq!(h.stops(), 2, "both turn ends are the person's");
+}
+
+/// DC-190 on a turn end the server waits on. The hook runs as the turn takes the message in, before the message's
+/// record is written, so its copy waits for a record of its own and never finds one. Decided by its session's default,
+/// the copy was dropped in a Remote Control session, and dropping it set the person's whole turn aside. Decided by its
+/// `queued_command` record, the person's message counts once and a relay or a task notice is left out; a message
+/// handed to a running turn never decides whose turn it is.
+#[test]
+fn a_message_handed_to_the_persons_running_turn_is_decided_by_its_own_record() {
+    let d = tempfile::tempdir().unwrap();
+    let mut h = H::new();
+    let person = serde_json::json!({"commandMode":"prompt","origin":{"kind":"human"},"projectsUserTurn":true});
+    let relay = serde_json::json!({"commandMode":"prompt","origin":{"kind":"peer"}});
+    let notice = serde_json::json!({"commandMode":"task-notification","origin":{"kind":"task-notification"}});
+    let typed = serde_json::json!({"commandMode":"prompt","origin":{"kind":"human"}});
+    let note = "<task-notification>build done</task-notification>".to_owned();
+    // (a Remote Control session, the message, its record's fields, the person's)
+    let cases = [
+        (true, project_message("and the docs", "cmsg_2"), person, true),
+        (true, "<coordinator-relay>brief</coordinator-relay>".to_owned(), relay, false),
+        (true, note.clone(), notice.clone(), false),
+        (false, "and the docs".to_owned(), typed, true),
+        (false, note, notice, false),
+    ];
+    for (n, (rc, text, fields, theirs)) in cases.into_iter().enumerate() {
+        let t = d.path().join(format!("s{n}.jsonl"));
+        let path = t.to_string_lossy().into_owned();
+        let session = format!("s{n}");
+        let before = (h.prompts(), h.stops(), automated_count(&mut h));
+        let opening = if rc { project_message("fix the login test", &format!("cmsg_1{n}")) } else { "fix it".into() };
+        let mut e = h.prompt(&session, &opening);
+        e.transcript = Some(path.clone());
+        let at = aiq_core::sysclock::parse_rfc3339_ms(&e.ts).unwrap();
+        let (head, own) = match rc {
+            true => {
+                (RC_HEAD, serde_json::json!({"turnOrigin":"human","origin":{"kind":"human"},"projectsUserTurn":true}))
+            }
+            false => ("", serde_json::json!({"turnOrigin":"human","entrypoint":"cli"})),
+        };
+        let mut file = head.to_owned() + &cc_typed(at - 40, &opening, own);
+        std::fs::write(&t, &file).unwrap();
+        h.svc().ingest(&e, None);
+        h.svc().ingest(&hook_copy(&e, at + 30_000, &text), None);
+        file += &cc_enqueue(at + 20_000, &text);
+        file += &cc_queued(at + 30_000, &text, fields);
+        std::fs::write(&t, &file).unwrap();
+        h.clock.advance(MIN);
+        cc_turn_end(&mut h, &session, &path);
+        let after = (h.prompts(), h.stops(), automated_count(&mut h));
+        let case = format!("case {n}, {text}");
+        assert_eq!(after.0 - before.0, if theirs { 2 } else { 1 }, "{case}: prompts");
+        assert_eq!(after.1 - before.1, 1, "{case}: the person's turn end is kept");
+        assert_eq!(after.2 - before.2, u64::from(!theirs), "{case}: left out");
+    }
+}
+
 fn record_popups(h: &mut H) -> Arc<std::sync::Mutex<Vec<String>>> {
     let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
     let s = seen.clone();
