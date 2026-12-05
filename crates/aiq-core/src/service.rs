@@ -66,7 +66,10 @@ pub const SETTING_AGENT_ACTIONS: &str = "agent_actions";
 const MAX_LOG_OFFSETS: usize = 4096;
 /// How close in time a steering message read from Copilot's log must be to a stored prompt with the same words to be
 /// that prompt's copy (the hook sent it too). Copilot fires no hook for a steering message (7 of 7, 2026-11-03), so a
-/// copy is the rare case; the same words typed again later are a new message (review K, DC-120).
+/// copy is the rare case; the same words typed again later are a new message (review K, DC-120). A message Claude Code
+/// handed to a running turn is matched from its sending to its hand-over, widened by this on each side (DC-190):
+/// Claude Code 2.1.337's code runs the hook as the turn takes the message in; the span also covers a hook run when
+/// the message was sent.
 /// assume: when a hook does fire for a message, its timestamp is within 10 s of the log's record (the hook runs as the
 /// message is sent). Confirm: on the laptop, idle messages' log timestamps against their stored prompt times. If false:
 /// a hook copy further apart is stored twice (one extra prompt), never lost.
@@ -142,6 +145,8 @@ pub struct Service<C: Clock> {
     aside_noted: std::collections::HashMap<String, AsideNoted>,
     /// Held prompts whose record never showed outside a Projects session: counted as the person's (`typed_gate`).
     rc_force_own: std::collections::HashSet<String>,
+    /// Prompts being ingested as messages Claude Code handed to a running turn: they never decide whose turn it is.
+    rc_folded: std::collections::HashSet<String>,
     /// Per session, the times of the transcript records its recent prompts were matched to (`projects::turn_at`).
     rc_matched: std::collections::HashMap<(String, String), Vec<i64>>,
     /// Copilot prompts whose log keeps the person's words apart from the text the hook sent (a mode's wrapper), by
@@ -495,6 +500,7 @@ impl<C: Clock> Service<C> {
             greeted: Default::default(),
             aside_noted: Default::default(),
             rc_force_own: Default::default(),
+            rc_folded: Default::default(),
             rc_matched: Default::default(),
             copilot_words: Default::default(),
             log_typed: Default::default(),
@@ -906,17 +912,19 @@ impl<C: Clock> Service<C> {
     }
 
     /// At a stop, read the new part of the tool's own log, read-only and off the hook's clock (the hook never
-    /// opens it: ~0.4 s on Imran's laptop, measured 2026-11-02). Copilot messages typed while the agent was working
-    /// fire no hook, so each is ingested as a prompt here (stable event ids and a same-text check keep a message
-    /// the hook did send from counting twice). The turn's actions are returned for `record_turn_actions`, which
-    /// stores them once the stop itself is stored. None: nothing to read (not a stop, paused, both switches off).
+    /// opens it: ~0.4 s on Imran's laptop, measured 2026-11-02). Messages sent while the agent was working are ingested
+    /// as prompts here: Copilot fires no hook for them, and Claude Code's hook copies can be missing or still waiting
+    /// (stable event ids and a same-text check keep a message the hook did send from counting twice). The turn's
+    /// actions are returned for `record_turn_actions`, which stores them once the stop itself is stored. None: nothing
+    /// to read (not a stop, paused, nothing asked of the read).
     fn read_turn_log(&mut self, ev: &EventV1, trace_id: Option<&str>) -> Option<TurnRead> {
         if !matches!(ev.body, EventBody::Stop(_)) || self.paused() {
             return None;
         }
         use crate::agent_actions::{LogKind, read_back_to_prompt, read_since};
         let (kind, path) = self.turn_log(ev)?;
-        let mid_turn = kind == LogKind::Copilot && self.switch_on(SETTING_COPILOT_MID_TURN);
+        // Claude Code's are read always: they are the person's prompts like any other, with no switch to turn off.
+        let mid_turn = kind == LogKind::Claude || self.switch_on(SETTING_COPILOT_MID_TURN);
         let actions = self.switch_on(SETTING_AGENT_ACTIONS);
         if !mid_turn && !actions {
             return None;
@@ -945,8 +953,10 @@ impl<C: Clock> Service<C> {
             self.log_offsets.clear();
         }
         self.log_offsets.insert(key, read.next);
-        if mid_turn {
-            self.store_mid_turn(ev, &read.steering, trace_id);
+        match kind {
+            LogKind::Copilot if mid_turn => self.store_mid_turn(ev, &read.steering, trace_id),
+            LogKind::Claude => self.store_queued(ev, &read.queued, trace_id),
+            LogKind::Copilot => {}
         }
         if !actions {
             return None;
@@ -1006,6 +1016,112 @@ impl<C: Clock> Service<C> {
             }
         }
         info!(trace_id = trace_id.unwrap_or(""), found = found.len(), stored, "copilot.mid_turn");
+    }
+
+    /// Ingest the messages Claude Code handed to the running turn, read from its transcript at the turn's end
+    /// (`projects::queued`, DC-190). The prompt hook runs for such a message too, and the same record decides its copy
+    /// (`rc_prompt_turn`). This reader counts the person's messages that no hook copy brought (a hook that did not run,
+    /// or a Claude Code that runs none for them), and on a turn end that reached the core by the spool it decides a copy
+    /// still waiting. A message counts as the person's prompt by the rules a hook's prompt meets: rule RC from the
+    /// message's own fields (a relay, another session's message or a task notice does not count, nor a message with no
+    /// origin in a Projects session; in a folder the person counts, every prompt does), rule WRAP (a project message
+    /// counts the person's own words, an envelope with none is not typed), a project message counted once, then every
+    /// folder and session rule. A message stored already is not stored again, and none decides whose turn it joined.
+    fn store_queued(&mut self, ev: &EventV1, found: &[crate::projects::Queued], trace_id: Option<&str>) {
+        use crate::projects::Turn;
+        if found.is_empty() {
+            return;
+        }
+        let marker = ev.projects || self.projects_session(ev);
+        let included = self.rc_included(ev).unwrap_or(false);
+        let key = (ev.surface.clone(), ev.surface_session_id.clone());
+        let at = parse_rfc3339_ms(&ev.ts).unwrap_or_else(|| self.clock.now().utc_ms);
+        let (mut stored, mut others, mut copies, mut again) = (0, 0, 0, 0);
+        for q in found {
+            let theirs = match q.turn {
+                Turn::Own => true,
+                Turn::Unmarked => !marker,
+                Turn::Other | Turn::Unknown => false,
+            };
+            let clean = aiq_domain::secrets::redact(&q.text).0;
+            let text = cap(&clean, aiq_contracts::event::MAX_PROMPT_BYTES);
+            // Rule WRAP as `record` applies it: an envelope with no message from a person is not typed.
+            if !(q.prompt && (theirs || included)) || person_words(&text).is_none() {
+                others += 1;
+                continue;
+            }
+            if self.stored_copy(ev, q, at) {
+                copies += 1;
+                continue;
+            }
+            let (lo, hi) = queued_span(q, at);
+            let held = self.rc_held.get(&key).and_then(|hs| {
+                hs.iter().position(|h| {
+                    let same = matches!(&h.body,
+                        EventBody::Prompt(hp) if hp.text.as_deref().is_some_and(|t| same_message(t, &q.text)));
+                    same && parse_rfc3339_ms(&h.ts).is_some_and(|t| (lo..=hi).contains(&t))
+                })
+            });
+            // The event decided here: the hook's copy still waiting for its turn's end (on a turn end that came by the
+            // spool, this reader runs first), else the message as the transcript has it, under an id stable across reads.
+            let waiting = held.and_then(|i| {
+                let hs = self.rc_held.get_mut(&key)?;
+                let h = hs.remove(i);
+                if hs.is_empty() {
+                    self.rc_held.remove(&key);
+                }
+                Some(h)
+            });
+            let delivered = crate::projects::delivered_id_in(&text);
+            let p = match waiting {
+                Some(h) => {
+                    copies += 1;
+                    h
+                }
+                None => {
+                    let t = crate::copilot_log::Typed {
+                        delivery: "queued_command".into(),
+                        ts_ms: q.ts_ms,
+                        text: q.text.clone(),
+                        mode: None,
+                    };
+                    let mut p = ev.clone();
+                    p.event_id = crate::copilot_log::event_id(&ev.surface, &ev.surface_session_id, &t);
+                    // Stamped when it was sent, else when the turn was handed it.
+                    p.ts = format_rfc3339_ms(q.sent_ms.or(q.ts_ms).unwrap_or(at));
+                    p.body = EventBody::Prompt(aiq_contracts::event::PromptPayload {
+                        chars: q.text.chars().count() as u64,
+                        truncated: clean.len() > text.len(),
+                        text: Some(text),
+                        prompt_id: None,
+                    });
+                    p
+                }
+            };
+            if let Some(id) = delivered
+                && self.rc_redelivered(&id, &p.event_id)
+            {
+                // A later session handed an older project message again: counted once, as a hook's turn is.
+                info!(aiq.reason = "redelivered", "rc.turn redelivered");
+                self.decided.insert(&p.event_id);
+                again += 1;
+                continue;
+            }
+            // Decided here, from the message's own fields; it joined a running turn and does not decide whose it is.
+            self.rc_force_own.insert(p.event_id.clone());
+            self.rc_folded.insert(p.event_id.clone());
+            if let Err(e) = self.ingest_inner(&p, trace_id) {
+                self.fail(e);
+            }
+            self.rc_force_own.remove(&p.event_id);
+            self.rc_folded.remove(&p.event_id);
+            // Not stored when the session or folder is set aside, or AIQ is paused (each logs its own line).
+            if self.store.has_event(&p.event_id).unwrap_or(false) {
+                stored += 1;
+                self.counters.inc(codes::INGEST_MID_TURN);
+            }
+        }
+        info!(trace_id = trace_id.unwrap_or(""), found = found.len(), stored, others, copies, again, "claude.mid_turn");
     }
 
     /// Store the turn's actions as one `turn_action` row, keyed by its stop: counts and tool names only. Only for
@@ -1602,7 +1718,9 @@ impl<C: Clock> Service<C> {
     /// waiting for its record. Prompts held earlier are decided first, in order. In a Projects session (`marker`) a
     /// turn with no sign of a person does not count, and one whose record is still missing at its Stop is dropped.
     /// Elsewhere a record with no `turnOrigin` (older Claude Code) counts, and a missing record counts at the Stop or
-    /// after `TURN_WAIT_MS`, as before this rule: a person's turn is never lost to a slow write.
+    /// after `TURN_WAIT_MS`, as before this rule: a person's turn is never lost to a slow write. A message Claude Code
+    /// handed to a running turn is decided by its own `queued_command` record and never decides whose turn it joined
+    /// (DC-190: the person's message was dropped at a Remote Control turn's end, and the person's turn end with it).
     fn typed_gate(&mut self, ev: &EventV1, marker: bool) -> Result<Option<Gate>, StoreError> {
         use crate::projects::Turn;
         let key = (ev.surface.clone(), ev.surface_session_id.clone());
@@ -1611,10 +1729,16 @@ impl<C: Clock> Service<C> {
         let mut again = vec![];
         for e in self.rc_held.remove(&key).unwrap_or_default() {
             let aged = parse_rfc3339_ms(&e.ts).is_some_and(|t| now - t >= TURN_WAIT_MS);
-            match self.rc_prompt_turn(&e, marker) {
+            let (turn, folded) = self.rc_prompt_turn(&e, marker);
+            match turn {
                 Turn::Own => {
                     self.rc_force_own.insert(e.event_id.clone()); // decided: not read a second time on the way in
-                    self.ingest_inner(&e, None)?;
+                    if folded {
+                        self.rc_folded.insert(e.event_id.clone());
+                    }
+                    let r = self.ingest_inner(&e, None);
+                    self.rc_folded.remove(&e.event_id);
+                    r?;
                 }
                 Turn::Unknown if !stop && (marker || !aged) => again.push(e),
                 Turn::Unknown if !marker => {
@@ -1625,7 +1749,11 @@ impl<C: Clock> Service<C> {
                     // Decided as not the person's at its Stop (a relayed brief's record often lands only then): left
                     // out like any other, so the card's time and today's count move (laptop 2026-11-11 22:22Z: the
                     // brief that started a Remote Control session was dropped here and the card kept yesterday's time).
-                    self.rc_own.insert(key.clone(), false);
+                    // The turn such a brief started is not the person's either; a message handed to a running turn
+                    // started none.
+                    if !folded {
+                        self.rc_own.insert(key.clone(), false);
+                    }
                     self.decided.insert(&e.event_id);
                     let reason = if marker { "projects" } else { "not-typed" };
                     info!(
@@ -1643,25 +1771,32 @@ impl<C: Clock> Service<C> {
         if !again.is_empty() {
             self.rc_held.insert(key.clone(), again);
         }
-        let own = match &ev.body {
-            EventBody::Prompt(_) => match self.rc_prompt_turn(ev, marker) {
-                Turn::Own => true,
-                Turn::Other | Turn::Unmarked => false,
-                // Re-read by `recheck_held` past the wait: outside a Projects session, the person's.
-                Turn::Unknown if !marker && parse_rfc3339_ms(&ev.ts).is_some_and(|t| now - t >= TURN_WAIT_MS) => true,
-                Turn::Unknown => {
-                    if marker {
-                        self.note_projects_folder(ev.cwd.as_deref().map(folder_key).unwrap_or_default());
+        let (own, folded) = match &ev.body {
+            EventBody::Prompt(_) => {
+                let (turn, folded) = self.rc_prompt_turn(ev, marker);
+                let own = match turn {
+                    Turn::Own => true,
+                    Turn::Other | Turn::Unmarked => false,
+                    // Re-read by `recheck_held` past the wait: outside a Projects session, the person's.
+                    Turn::Unknown if !marker && parse_rfc3339_ms(&ev.ts).is_some_and(|t| now - t >= TURN_WAIT_MS) => {
+                        true
                     }
-                    self.hold(key, ev);
-                    return Ok(Some(Gate::Skip("rc-pending")));
-                }
-            },
+                    Turn::Unknown => {
+                        if marker {
+                            self.note_projects_folder(ev.cwd.as_deref().map(folder_key).unwrap_or_default());
+                        }
+                        self.hold(key, ev);
+                        return Ok(Some(Gate::Skip("rc-pending")));
+                    }
+                };
+                (own, folded)
+            }
             // A turn end belongs to the turn its prompt started. With no verdict (a core restart mid-turn), the
             // session's default: a Projects session's turns are Claude's, any other's the person's.
-            EventBody::Stop(_) => self.rc_own.get(&key).copied().unwrap_or(!marker),
+            EventBody::Stop(_) => (self.rc_own.get(&key).copied().unwrap_or(!marker), false),
         };
-        if !stop {
+        // A message handed to a running turn joins that turn: the turn stays whoever's it was.
+        if !stop && !folded {
             if self.rc_own.len() >= 4096 {
                 self.rc_own.clear();
             }
@@ -1760,22 +1895,25 @@ impl<C: Clock> Service<C> {
     /// Rule RC per turn: who typed this prompt, from its own record near the transcript's end (`projects::turn_at`).
     /// Measured 2026-11-08: the record is written 28 ms to 2.1 s before the core gets the prompt (101 of 102 turns).
     /// An event with no transcript (an older hook that set `projects` itself) cannot be read: not the person's.
-    fn rc_prompt_turn(&mut self, ev: &EventV1, marker: bool) -> crate::projects::Turn {
+    /// A message Claude Code handed to a running turn has no `user` record: its `queued_command` record decides it
+    /// (DC-190), and the second value is true, since such a message did not start the turn it joined.
+    fn rc_prompt_turn(&mut self, ev: &EventV1, marker: bool) -> (crate::projects::Turn, bool) {
         use crate::projects::{TAIL_BYTES, Turn, turn_at};
         if self.rc_force_own.remove(&ev.event_id) {
-            return Turn::Own; // decided already: a missing record counts for a person outside Projects sessions
+            // Decided already: a missing record counts for a person outside Projects sessions.
+            return (Turn::Own, self.rc_folded.contains(&ev.event_id));
         }
         let copilot_log = if ev.transcript.is_none() { self.copilot_turn_log(ev) } else { None };
         let path = match (ev.transcript.as_deref(), &copilot_log) {
             (Some(t), _) => std::path::PathBuf::from(t),
             (None, Some(p)) => p.clone(),
-            (None, None) => return Turn::Other,
+            (None, None) => return (Turn::Other, false),
         };
         let at = parse_rfc3339_ms(&ev.ts).unwrap_or_else(|| self.clock.now().utc_ms);
         let started = std::time::Instant::now();
         let key = (ev.surface.clone(), ev.surface_session_id.clone());
         let taken = self.rc_matched.get(&key).map(Vec::as_slice).unwrap_or_default();
-        let (mut turn, matched, delivered) = if copilot_log.is_some() {
+        let (mut turn, matched, mut delivered) = if copilot_log.is_some() {
             let (turn, matched, words) = crate::copilot_log::turn_at(&path, at, taken, TAIL_BYTES);
             // The person's words, when the hook sent them inside the tool's wrapper.
             let hook_text = match &ev.body {
@@ -1809,6 +1947,22 @@ impl<C: Clock> Service<C> {
             }
             seen.push(m);
         }
+        // No record of its own: a message Claude Code handed to a running turn, decided by its `queued_command` record
+        // as the turn-end reader decides it (`store_queued`).
+        let mut folded = false;
+        if turn == Turn::Unknown
+            && copilot_log.is_none()
+            && let Some(q) = self.folded_record(&path, ev)
+        {
+            folded = true;
+            turn = if q.prompt { q.turn } else { Turn::Other };
+            delivered = crate::projects::delivered_id_in(&q.text);
+            if turn != Turn::Other && self.stored_copy(ev, &q, at) {
+                // The turn-end reader stored the transcript's copy before this one arrived: counted once.
+                info!(aiq.reason = "copy", "rc.turn stored already");
+                turn = Turn::Other;
+            }
+        }
         if turn == Turn::Own && delivered.is_some_and(|id| self.rc_redelivered(&id, &ev.event_id)) {
             // A later session handed an older project message again (laptop 2026-11-09: 3 of 206): counted once.
             info!(aiq.reason = "redelivered", "rc.turn redelivered");
@@ -1824,8 +1978,32 @@ impl<C: Clock> Service<C> {
             Turn::Other | Turn::Unmarked => "other",
             Turn::Unknown => "unknown",
         };
-        info!(ms = started.elapsed().as_millis() as u64, turn = name, projects = marker, "rc.turn");
-        turn
+        info!(ms = started.elapsed().as_millis() as u64, turn = name, projects = marker, folded, "rc.turn");
+        (turn, folded)
+    }
+
+    /// The message this hook prompt is when Claude Code handed it to a running turn: the newest `queued_command` record
+    /// near the transcript's end with the same words, written from the message's sending to its hand-over.
+    fn folded_record(&self, path: &std::path::Path, ev: &EventV1) -> Option<crate::projects::Queued> {
+        let EventBody::Prompt(p) = &ev.body else { return None };
+        let (hook, at) = (p.text.as_deref()?, parse_rfc3339_ms(&ev.ts)?);
+        let found = crate::projects::queued_in(path, crate::projects::TAIL_BYTES);
+        found.into_iter().rev().find(|q| {
+            let (lo, hi) = queued_span(q, at);
+            (lo..=hi).contains(&at) && same_message(hook, &q.text)
+        })
+    }
+
+    /// True when the store holds this handed-over message already, from its hook or from the turn-end reader: a prompt
+    /// with the person's words in it, stamped from its sending to its hand-over. `at`: the hand-over when the record
+    /// has no time.
+    fn stored_copy(&self, ev: &EventV1, q: &crate::projects::Queued, at: i64) -> bool {
+        let text = cap(&aiq_domain::secrets::redact(&q.text).0, aiq_contracts::event::MAX_PROMPT_BYTES);
+        let Some(words) = person_words(&text).map(|w| aiq_domain::secrets::redact(&w).0) else { return false };
+        let (lo, hi) = queued_span(q, at);
+        let near =
+            self.store.prompt_text_near(&ev.surface, &ev.surface_session_id, &words, (lo + hi) / 2, (hi - lo) / 2);
+        near.unwrap_or(false)
     }
 
     /// True when this project message was already counted as a person's turn; else remembers it. Kept in the store,
@@ -3054,6 +3232,22 @@ fn cap(s: &str, max: usize) -> String {
         i -= 1;
     }
     s[..i].to_owned()
+}
+
+/// When a copy of a message Claude Code handed to a running turn can be stamped: from the message's sending to its
+/// hand-over, widened by `HOOK_COPY_WINDOW_MS` on each side. `at` stands for the hand-over when the record has no time.
+fn queued_span(q: &crate::projects::Queued, at: i64) -> (i64, i64) {
+    let handed = q.ts_ms.unwrap_or(at);
+    let sent = q.sent_ms.unwrap_or(handed);
+    (sent.min(handed) - HOOK_COPY_WINDOW_MS, sent.max(handed) + HOOK_COPY_WINDOW_MS)
+}
+
+/// True when a hook's prompt text is this transcript message, cut and cleaned of secrets as the hook does it
+/// (`aiq::hook::prompt_payload`).
+fn same_message(hook: &str, transcript: &str) -> bool {
+    use aiq_contracts::event::{MAX_PROMPT_BYTES, cap_text};
+    let head = cap_text(transcript, 4 * MAX_PROMPT_BYTES).0;
+    cap_text(&aiq_domain::secrets::redact(&head).0, MAX_PROMPT_BYTES).0.trim() == hook.trim()
 }
 
 #[cfg(test)]

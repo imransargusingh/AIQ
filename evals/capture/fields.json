@@ -30,7 +30,7 @@
     {"path": "data.copilotVersion", "kind": "version", "use": "label"}
   ],
   "claude": [
-    {"path": "type", "kind": "word", "use": "read", "words": ["user", "assistant", "system"]},
+    {"path": "type", "kind": "word", "use": "read", "words": ["user", "assistant", "system", "attachment", "queue-operation"]},
     {"path": "subtype", "kind": "word", "use": "replay", "words": ["stop_hook_summary", "compact_boundary", "turn_duration"]},
     {"path": "timestamp", "kind": "time", "use": "read"},
     {"path": "promptId", "kind": "id", "use": "replay"},
@@ -56,7 +56,17 @@
     {"path": "message.content[].id", "kind": "id", "use": "read"},
     {"path": "message.content[].input", "kind": "arguments", "use": "read"},
     {"path": "message.content[].tool_use_id", "kind": "id", "use": "read"},
-    {"path": "message.content[].is_error", "kind": "flag", "use": "read"}
+    {"path": "message.content[].is_error", "kind": "flag", "use": "read"},
+    {"path": "attachment.type", "kind": "word", "use": "read", "words": ["queued_command"]},
+    {"path": "attachment.prompt", "kind": "text", "use": "read"},
+    {"path": "attachment.prompt[].text", "kind": "text", "use": "read"},
+    {"path": "attachment.commandMode", "kind": "word", "use": "read", "words": ["prompt", "task-notification", "bash"]},
+    {"path": "attachment.isMeta", "kind": "flag", "use": "read"},
+    {"path": "attachment.turnOrigin", "kind": "word", "use": "read",
+     "words": ["human", "system", "peer", "sdk", "scheduled", "task_notification"]},
+    {"path": "attachment.origin.kind", "kind": "word", "use": "read", "words": ["human", "peer", "task-notification"]},
+    {"path": "operation", "kind": "word", "use": "read", "words": ["enqueue", "remove"]},
+    {"path": "content", "kind": "text", "use": "read"}
   ],
   "workspace_keys": ["client_name"],
   "client_names": ["github/cli", "github/autopilot", "vscode-agent-host", "vscode"],

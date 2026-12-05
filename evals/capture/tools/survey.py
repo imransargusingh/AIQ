@@ -12,9 +12,10 @@ worth recording (see ../README.md).
 after S seconds (100) and says how far it got: run it again until it says `done`. With `--store` it also asks a
 copy of AIQ's store which of the messages AIQ stored as prompts.
 `claude` does the same for every transcript of a Claude Code projects folder: who wrote each turn (as a recording
-says it), the rule the core applies to the turn's record, and the messages a person sent while the agent worked,
-which no reader of AIQ's reads from the transcript. With `--store` (AIQ's store itself, opened read-only, or a copy)
-it asks which turns and messages AIQ stored, by prompt id or by time, and counts what it did not store.
+says it), the rule the core applies to the turn's record, and the messages sent while the agent worked, with who
+sent each as its own fields say and what the core's rule for them makes of it. With `--store` (AIQ's store itself,
+opened read-only, or a copy) it asks which turns and messages AIQ stored, by prompt id or by time, and for what it
+did not store, whether AIQ was paused then and whether AIQ had counted the project message the turn delivers.
 `report` prints the counts. A line is a label made of this file's own words and a number: no text, id, path or
 time of a log is printed, and a word of a log is printed only when ../fields.json or a list in this file holds it.
 `record` writes cleaned cuts that together hold every shape the survey saw: for each shape a few turns of one
@@ -463,18 +464,32 @@ def record(state_path, top, out, most, max_lines, seconds, store_path=None):
 CLAUDE_FIELD = {row["path"]: row for row in capture.FIELDS["claude"]}
 CLAUDE_WORDS = {path: CLAUDE_FIELD[path]["words"] for path in ("entrypoint", "subtype", "turnOrigin", "origin.kind",
                                                                 "origin.subkind")}
-# Claude Code's record types and queue operations as public write-ups of its transcripts name them, the hook events
+# Claude Code's record types (the list Claude Code 2.1.337 itself keeps, of which only user, assistant, system and
+# attachment records carry a turn's messages, and the older progress records), its queue operations, the hook events
 # its documentation names, and the modes of a queued message worth telling apart. A value on no list is counted as
 # "another word".
-RECORD_TYPES = ("user", "assistant", "system", "summary", "attachment", "queue-operation", "file-history-snapshot",
-                "progress", "hook_progress", "bash_progress", "permission-mode", "ai-title", "custom-title",
-                "last-prompt", "pr-link")
+RECORD_TYPES = ("user", "assistant", "system", "attachment", "summary", "queue-operation", "file-history-snapshot",
+                "file-history-delta", "progress", "hook_progress", "bash_progress", "permission-mode", "ai-title",
+                "custom-title", "last-prompt", "pr-link", "continued-in", "resume-head-vouch", "content-replacement",
+                "data-flow-records", "data-flow-incomplete", "derived-from", "api-request-shape", "api-request-blob",
+                "api-request", "api-request-resumed", "fork-context-ref", "frame-link", "ended-by-model", "tag",
+                "relocated", "agent-name", "agent-color", "agent-setting", "artifact-comment-monitor",
+                "artifact-autoreact-ledger", "bridge-session", "history-suppression", "attribution-snapshot", "mode",
+                "isolation-latch", "session-owner", "dev-mods", "memory-mode", "atis-latch", "denial-counts",
+                "tools-used", "worktree-state", "cost-state", "observer-ref", "host-row", "repl-mode",
+                "hybrid-organization")
 QUEUE_OPERATIONS = ("enqueue", "dequeue", "remove", "popAll")
 HOOK_NAMES = ("UserPromptSubmit", "Stop", "SessionStart", "SessionEnd", "PreToolUse", "PostToolUse", "Notification",
               "SubagentStop", "PreCompact")
 COMMAND_MODES = ("prompt", "bash", "task-notification")
 QUEUED = "queued_command"      # the attachment that carries a message sent while the agent works (Claude Code
-                               # 2.1.101 and later, as claude-code-log describes it); no reader of AIQ's reads it
+                               # 2.1.101 and later); the core reads it at the turn's end (`projects::queued`)
+# Who sent a message, as Claude Code 2.1.337 names it on a record or a queued message.
+ORIGIN_KINDS = tuple(CLAUDE_WORDS["origin.kind"]) + ("plugin", "channel", "auto-continuation", "observer")
+ORIGIN_SUBKINDS = tuple(CLAUDE_WORDS["origin.subkind"]) + ("session-inbox",)
+DELIVERED_KEY = "rc.delivered"  # `service::DELIVERED_KEY`: the project messages the core counted once, by hash
+DELIVERED_KEEP = 1_024          # `service::DELIVERED_KEEP`
+NEAR_MS = 120_000               # how close the core's note of a project message must be to a turn to be that turn's
 ASIDE_REASONS = ("aiq-check", "folder", "template", "burst", "agent")
 TAGS = ("command-name", "command-message", "command-args", "local-command-stdout", "local-command-stderr",
         "local-command-caveat", "bash-input", "bash-stdout", "bash-stderr", "user-prompt-submit-hook",
@@ -563,6 +578,70 @@ def what_opens(content):
     return f" | opens with tag {word(tag.group(1), TAGS)}" if tag else ""
 
 
+def person_message(text):
+    """`automated::person_words` is not None: text that is no envelope, or a `<wake …>` envelope that holds a person's
+    own `<message … from="human">` (`text::own_words`)."""
+    t = text.lstrip()
+    if not any(t.startswith(o) for o in capture.OPENINGS["envelopes"]):
+        return True
+    if not t.startswith("<wake"):
+        return False
+    for part in t.split("<message ")[1:]:
+        attrs, sep, rest = part.partition(">")
+        if sep and 'from="human"' in attrs.split() and "</message>" in rest:
+            return True
+    return False
+
+
+def queued_rule(a, marker, included):
+    """What the core makes of a message Claude Code handed to the running turn (`projects::queued`, then
+    `Service::store_queued`): "the person's", "counted", or why it is not counted. `a`: the attachment; `marker`: a
+    Projects marker in the transcript's head; `included`: the person counts the session's folder."""
+    mode = a.get("commandMode")
+    if mode is not None and mode != "prompt":
+        return f"not a prompt: commandMode {word(mode, COMMAND_MODES)}"
+    if a.get("isMeta") is True:
+        return "not a prompt: meta"
+    text = text_of(a.get("prompt"))
+    if not text.strip():
+        return "no words"
+    origin = a.get("origin") if isinstance(a.get("origin"), dict) else None
+    if included:
+        verdict = "counted: a folder the person counts"
+    elif a.get("turnOrigin") == "human" or (origin or {}).get("kind") == "human":
+        verdict = "the person's"
+    elif origin is not None or "turnOrigin" in a:
+        return f"not the person's: origin {word((origin or {}).get('kind'), ORIGIN_KINDS)}"
+    elif marker:
+        return "not the person's: no origin, in a Projects session"
+    else:
+        verdict = "the person's: no origin, outside a Projects session"
+    return verdict if person_message(text) else "not the person's: an envelope with no message from a person"
+
+
+def fnv64(s):
+    """`service::rc_redelivered`'s hash of a project message's id."""
+    h = 0xcbf29ce484222325
+    for b in s.encode("utf-8"):
+        h = ((h ^ b) * 0x100000001b3) % (1 << 64)
+    return f"{h:016x}"
+
+
+def delivered_id(text):
+    """`projects::delivered_id`: the id of the project message an envelope delivers (the triggering `<message>`'s,
+    else the first one's), or None."""
+    first = None
+    for part in text.split("<message ")[1:]:
+        tag = part.split(">", 1)[0]
+        ids = [a[len('id="'):].split('"', 1)[0] for a in tag.split() if a.startswith('id="')]
+        if not ids or not ids[0].startswith("cmsg_"):
+            continue
+        if 'trigger="true"' in tag:
+            return ids[0]
+        first = first or ids[0]
+    return first
+
+
 def hook_named(r):
     """The hook event a record of a hook's run names, from `HOOK_NAMES`; None when it names none."""
     for s in capture.strings_in({k: v for k, v in r.items() if k != "message"}):
@@ -613,6 +692,19 @@ class ClaudeStore:
             self.rules = dict(conn.execute(
                 "SELECT folder, action FROM folder_rule r WHERE rule_id = (SELECT MAX(rule_id) FROM folder_rule "
                 "WHERE folder = r.folder)")) if columns(conn, "folder_rule") else {}
+            # This computer's setting history (never synced): when the core first noted each project message it
+            # counted, and every pause and resume it was told of.
+            self.delivered, self.delivered_full, self.pauses = {}, False, []
+            if columns(conn, "setting_change"):
+                history = lambda key: conn.execute(
+                    "SELECT utc_ms, value FROM setting_change WHERE key = ? ORDER BY utc_ms, rowid", (key,))
+                last = ""
+                for utc_ms, value in history(DELIVERED_KEY):
+                    last = value if isinstance(value, str) else ""
+                    for entry in last.split():
+                        self.delivered.setdefault(entry.split(".", 1)[0], utc_ms)
+                self.delivered_full = len(last.split()) >= DELIVERED_KEEP
+                self.pauses = [(utc_ms, value == "true") for utc_ms, value in history("paused")]
         finally:
             conn.close()
 
@@ -628,6 +720,25 @@ class ClaudeStore:
         if self.first is None or t < self.first:
             return "before AIQ's first Claude Code event"
         return "after the store's last event" if self.last is None or t > self.last else "not stored"
+
+    def paused_at(self, t):
+        """Whether the core had been told to pause at this time (ms), by its last pause or resume before it."""
+        n = bisect.bisect_right(self.pauses, (t, True))
+        return "AIQ paused then" if n and self.pauses[n - 1][1] else "AIQ not paused then"
+
+    def counted(self, text, t):
+        """When the core first noted the project message this text delivers as counted, against the turn's time (ms):
+        before it (the turn handed it again), at it, after it, or never; "" when the text delivers none."""
+        msg = delivered_id(text)
+        if msg is None:
+            return ""
+        first = self.delivered.get(fnv64(msg))
+        if first is None:
+            full = ", whose list is full" if self.delivered_full else ""
+            return f" | project message not in AIQ's delivered list{full}"
+        when = "before this turn" if first < t - NEAR_MS else "after this turn" if first > t + NEAR_MS \
+            else "at this turn"
+        return f" | project message counted by AIQ {when}"
 
 
 def survey_claude_session(path, store=None):
@@ -659,6 +770,7 @@ def survey_claude_records(raw, log_bytes, marker, stem, store=None):
     counts[f"claude session | {next((name for limit, name in SIZES if log_bytes < limit), 'over 5 MB')}"] += 1
     shapes[f"claude entrypoint {entry}"].append(min(turns, default=0))
     shapes[projects].append(min(turns, default=0))
+    included = store is not None and isinstance(cwd, str) and store.rules.get(folder_key(cwd)) == "include"
     queued, enqueued = [], []
     for i, r in enumerate(raw):
         kind, side = word(r.get("type"), RECORD_TYPES), r.get("isSidechain") is True
@@ -672,18 +784,32 @@ def survey_claude_records(raw, log_bytes, marker, stem, store=None):
             operation = word(r.get("operation"), QUEUE_OPERATIONS)
             counts[f"claude record | queue {operation}"] += 1
             if operation == "enqueue" and stamp[i] is not None:
-                enqueued.append(at_ms(stamp[i]))
+                enqueued.append((at_ms(stamp[i]), r.get("content")))
         elif kind == "hook_progress" or (kind == "attachment" and str(a.get("type")).startswith("hook")):
             counts[f"claude record | {kind} of a hook's run | hook {hook_named(r) or 'another word'}"] += 1
         elif kind == "attachment" and a.get("type") == QUEUED:
             if side:
                 counts["claude queued | in a sub-agent"] += 1
                 continue
-            counts[f"claude queued | {shape_of(a.get('prompt'))} | {opening_of(text_of(a.get('prompt')))} | "
+            prompt, t = a.get("prompt"), at_ms(stamp[i]) if stamp[i] is not None else None
+            counts[f"claude queued | {shape_of(prompt)} | {opening_of(text_of(prompt))} | "
                    f"commandMode {word(a.get('commandMode'), COMMAND_MODES)}"] += 1
+            origin = a.get("origin") if isinstance(a.get("origin"), dict) else {}
+            turn_origin = f"turnOrigin {word(a.get('turnOrigin'), CLAUDE_WORDS['turnOrigin'])} | " \
+                if "turnOrigin" in a else ""
+            counts[f"claude queued | Claude Code {claude_era(r.get('version'))} | origin "
+                   f"{word(origin.get('kind'), ORIGIN_KINDS)}/{word(origin.get('subkind'), ORIGIN_SUBKINDS)} | "
+                   f"{turn_origin}{'' if a.get('projectsUserTurn') is True else 'no '}projectsUserTurn | "
+                   f"{'meta' if a.get('isMeta') is True else 'not meta'} | "
+                   f"{'its own time' if 'timestamp' in a else 'no time of its own'}"] += 1
+            # The core takes a message's sending time from its `enqueue` record with the same words.
+            same = [e for e, content in enqueued if content == prompt and (t is None or e <= t)]
+            counts["claude queued | " + (f"an enqueue record with the same words {span(t - max(same))} before"
+                                         if same and t is not None else "no enqueue record with the same words")] += 1
+            counts[f"claude queued | the core's rule: {queued_rule(a, marker, included)}"] += 1
             shapes["a message sent while the agent works"].append(i)
             # Typed while a turn ran: a prompt hook, had one run for it, ran between the queueing and the delivery.
-            since = max((e for e in enqueued if stamp[i] is None or e <= at_ms(stamp[i])), default=None)
+            since = max((e for e, _ in enqueued if t is None or e <= t), default=None)
             queued.append((i, since))
         elif kind == "attachment":
             counts["claude record | attachment of another kind"] += 1
@@ -717,7 +843,8 @@ def survey_claude_records(raw, log_bytes, marker, stem, store=None):
             openers.append(i)
     if store is not None:
         stored_turns(raw, stamp, turns, openers, queued, store, session_of, counts, shapes,
-                     {"entry": entry, "projects": projects, "cwd": cwd, "marker": marker, "stem": stem})
+                     {"entry": entry, "projects": projects, "cwd": cwd, "marker": marker, "stem": stem,
+                      "included": included})
     return dict(counts), dict(shapes)
 
 
@@ -777,6 +904,8 @@ def stored_turns(raw, stamp, turns, openers, queued, store, session_of, counts, 
             counts[f"in AIQ's store | a person's turn not stored | AIQ {store.version_at(t)} | {state} | folder "
                    f"{'counted by the person' if rule == 'include' else 'set aside' if rule else 'no rule'} | "
                    f"record rule {record_rule(r, about['marker'])}{what_opens(content)}"] += 1
+            counts[f"in AIQ's store | a person's turn not stored | {store.paused_at(t)}"
+                   f"{store.counted(text_of(content), t)}"] += 1
             shapes["a person's turn AIQ did not store"].append(i)
     for i, since in queued:
         if stamp[i] is None:
@@ -784,9 +913,15 @@ def stored_turns(raw, stamp, turns, openers, queued, store, session_of, counts, 
         q = at_ms(stamp[i])
         start = since if since is not None else max((at_ms(stamp[k]) for k in openers if k < i), default=q)
         row = take(session_of(raw[i]), lambda row: start - AFTER_HOOK_MS <= row[0] <= q + TURN_MATCH_MS, q)
-        prompt = raw[i]["attachment"].get("prompt")
-        counts[f"in AIQ's store | a message sent while the agent works | {opening_of(text_of(prompt))} | "
-               f"{'stored, matched by time' if row else store.unstored(q)}"] += 1
+        a = raw[i]["attachment"]
+        how = "stored, matched by time" if row else store.unstored(q)
+        counts[f"in AIQ's store | a message sent while the agent works | {opening_of(text_of(a.get('prompt')))} | "
+               f"{how}"] += 1
+        if how != "before AIQ's first Claude Code event":
+            paused = f" | {store.paused_at(q)}" if not row else ""
+            counts[f"in AIQ's store | a message sent while the agent works, after AIQ | the core's rule: "
+                   f"{queued_rule(a, about['marker'], about['included'])} | {how}{paused}"
+                   f"{store.counted(text_of(a.get('prompt')), q)}"] += 1
     times = [at_ms(t) for t in stamp if t is not None]
     for session in {session_of(r) for r in raw if r} if times else ():
         for n, row in enumerate(store.prompts.get(session, [])):

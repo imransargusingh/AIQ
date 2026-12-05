@@ -494,20 +494,33 @@ def typed(seconds, text, prompt_id=None, **more):
     return r | ({"promptId": prompt_id} if prompt_id else {}) | more
 
 
-def queued(seconds, text):
-    """A message the person sent while the agent worked: queued, then handed to the running turn."""
-    return [{"type": "queue-operation", "operation": "enqueue", "timestamp": at(seconds - 10), "sessionId": SESSION,
-             "content": text},
-            {"type": "attachment", "timestamp": at(seconds), "sessionId": SESSION,
-             "attachment": {"type": "queued_command", "prompt": text}},
-            {"type": "queue-operation", "operation": "remove", "timestamp": at(seconds), "sessionId": SESSION}]
+def queued(seconds, text, enqueued=True, **attachment):
+    """A message sent while the agent worked: queued, then handed to the running turn (with `attachment`'s fields
+    on the record Claude Code writes for it)."""
+    put = [{"type": "queue-operation", "operation": "enqueue", "timestamp": at(seconds - 10), "sessionId": SESSION,
+            "content": text}] if enqueued else []
+    return put + [{"type": "attachment", "timestamp": at(seconds), "sessionId": SESSION, "version": "2.1.337",
+                   "attachment": {"type": "queued_command", "prompt": text} | attachment},
+                  {"type": "queue-operation", "operation": "remove", "timestamp": at(seconds), "sessionId": SESSION}]
 
 
-def claude_store(path, prompts, stops=(), aside=None, rules=()):
+def wake(text, msg_id):
+    """A project message as Claude Code is handed it in a Remote Control session."""
+    return (f'<wake reason="mention">\n  <message trigger="true" from="human" author-id="{P}" id="{msg_id}">{text}'
+            f"</message>\n</wake>")
+
+
+def ms_of(seconds, ms=0):
+    return round(capture.parse_time(at(seconds, ms)).timestamp() * 1000)
+
+
+def claude_store(path, prompts, stops=(), aside=None, rules=(), settings=()):
     """A store shaped like AIQ's, holding Claude Code prompts as (seconds, ms, prompt id, computer) and stops as
-    (seconds, computer); computer None is this one."""
-    ms_of = lambda seconds, ms=0: round(capture.parse_time(at(seconds, ms)).timestamp() * 1000)
+    (seconds, computer); computer None is this one. `settings`: setting changes as (seconds, key, value)."""
     db = sqlite3.connect(path)
+    db.execute("CREATE TABLE setting_change (key TEXT, value TEXT, utc_ms INTEGER)")
+    db.executemany("INSERT INTO setting_change VALUES (?, ?, ?)",
+                   [(key, value, ms_of(s)) for s, key, value in settings])
     db.execute("CREATE TABLE event (event_id TEXT, surface TEXT, surface_session_id TEXT, kind TEXT, "
                "ts_utc_ms INTEGER, prompt_id TEXT, collector_version TEXT, computer TEXT)")
     db.execute("CREATE TABLE set_aside_session (surface TEXT, surface_session_id TEXT, folder TEXT, reason TEXT, "
@@ -596,6 +609,10 @@ class ClaudeSurvey(unittest.TestCase):
             "claude record | another word": 1,
             "claude record | written under another session's id": 1,
             "claude queued | text | plain text | commandMode none": 1,
+            "claude queued | Claude Code 2.1.3xx | origin none/none | no projectsUserTurn | not meta | no time of "
+            "its own": 1,
+            "claude queued | an enqueue record with the same words under 15 s before": 1,
+            "claude queued | the core's rule: the person's: no origin, outside a Projects session": 1,
             "claude turn | a person's: text | turnOrigin human | origin human/none | record rule own | text": 1,
             "claude turn | a person's: text | turnOrigin human | origin none/none | record rule own | text": 1,
             "claude turn | a person's: unmarked | turnOrigin none | origin none/none | record rule own, no origin | "
@@ -647,7 +664,10 @@ class ClaudeSurvey(unittest.TestCase):
             "in AIQ's store | a tool's turn stored | origin | turnOrigin task_notification | AIQ 0.1.85": 1,
             "in AIQ's store | a person's turn not stored | AIQ 0.1.85 | session has stored prompts | folder no rule | "
             "record rule own": 1,
+            "in AIQ's store | a person's turn not stored | AIQ not paused then": 1,
             "in AIQ's store | a message sent while the agent works | plain text | stored, matched by time": 1,
+            "in AIQ's store | a message sent while the agent works, after AIQ | the core's rule: the person's: no "
+            "origin, outside a Projects session | stored, matched by time": 1,
             survey.NOT_EXPLAINED: 1,
         })
 
@@ -656,6 +676,69 @@ class ClaudeSurvey(unittest.TestCase):
         counts = self.claude_counts(records, [(10, 300, "p1", None)], stops=[(100, None)])
         self.assertEqual(counts["in AIQ's store | a message sent while the agent works | plain text | not stored"], 1)
         self.assertNotIn(survey.NOT_EXPLAINED, counts)
+
+    def test_each_message_sent_while_the_agent_works_says_who_sent_it_and_what_the_core_makes_of_it(self):
+        human = {"origin": {"kind": "human"}, "projectsUserTurn": True}
+        records = [
+            # The Projects marker the core reads in the head: the desktop app's own first turn.
+            {"type": "user", "timestamp": at(1), "sessionId": SESSION, "entrypoint": "claude-desktop",
+             "turnOrigin": "system", "isMeta": True, "message": {"role": "user", "content": P}},
+            typed(5, wake(f"{P} fix it", "cmsg_1"), "p1", turnOrigin="human", entrypoint="claude-desktop", **human),
+            *queued(30, wake(f"{P} and the docs", "cmsg_2"), timestamp=at(25), **human),
+            *queued(40, f'<coordinator-relay>{P}</coordinator-relay>', origin={"kind": "peer"}),
+            *queued(50, f"<task-notification>{P}</task-notification>", commandMode="task-notification",
+                    origin={"kind": "task-notification"}),
+            *queued(60, f"{P} no origin", enqueued=False),
+            *queued(70, f"{P} a plugin's note", commandMode="prompt", isMeta=True, origin={"kind": "plugin"}),
+            *queued(300, wake(f"{P} fix it", "cmsg_1"), **human),
+            *queued(400, f'<wake reason="mention"><message from="system">{P}</message></wake>', **human),
+        ]
+        delivered = f"{survey.fnv64('cmsg_1')}.{'0' * 16}"
+        counts = self.claude_counts(records, [(5, 100, "p1", None)], stops=[(500, None)],
+                                    settings=[(5, "rc.delivered", delivered), (350, "paused", "true")])
+        rule = "claude queued | the core's rule: "
+        self.assertEqual({label: n for label, n in counts.items() if label.startswith(rule)}, {
+            rule + "the person's": 2,
+            rule + "not the person's: origin peer": 1,
+            rule + "not a prompt: commandMode task-notification": 1,
+            rule + "not the person's: no origin, in a Projects session": 1,
+            rule + "not a prompt: meta": 1,
+            rule + "not the person's: an envelope with no message from a person": 1,
+        })
+        self.assertEqual(counts["claude queued | Claude Code 2.1.3xx | origin human/none | projectsUserTurn | not meta "
+                                "| its own time"], 1)
+        self.assertEqual(counts["claude queued | no enqueue record with the same words"], 1)
+        after = "in AIQ's store | a message sent while the agent works, after AIQ | the core's rule: "
+        self.assertEqual({label: n for label, n in counts.items() if label.startswith(after)}, {
+            after + "the person's | not stored | AIQ not paused then | project message not in AIQ's delivered list": 1,
+            after + "not the person's: origin peer | not stored | AIQ not paused then": 1,
+            after + "not a prompt: commandMode task-notification | not stored | AIQ not paused then": 1,
+            after + "not the person's: no origin, in a Projects session | not stored | AIQ not paused then": 1,
+            after + "not a prompt: meta | not stored | AIQ not paused then": 1,
+            after + "the person's | not stored | AIQ not paused then | project message counted by AIQ before this "
+                    "turn": 1,
+            after + "not the person's: an envelope with no message from a person | not stored | AIQ paused then": 1,
+        })
+
+    def test_a_person_s_turn_aiq_did_not_store_says_whether_aiq_was_paused_or_had_counted_its_project_message(self):
+        human = {"turnOrigin": "human", "origin": {"kind": "human"}, "projectsUserTurn": True,
+                 "entrypoint": "claude-desktop"}
+        records = [
+            typed(5, wake(f"{P} one", "cmsg_1"), "p1", **human),
+            typed(300, wake(f"{P} one", "cmsg_1"), "p2", **human),     # handed again: counted once, by design
+            typed(600, wake(f"{P} two", "cmsg_3"), "p3", **human),
+        ]
+        # A full list: the core keeps the newest `DELIVERED_KEEP` messages, so an older one may have left it.
+        full = " ".join([f"{n:016x}.{n:016x}" for n in range(survey.DELIVERED_KEEP - 1)]
+                        + [f"{survey.fnv64('cmsg_1')}.{'0' * 16}"])
+        counts = self.claude_counts(records, [(5, 100, "p1", None)], stops=[(700, None)],
+                                    settings=[(5, "rc.delivered", full), (550, "paused", "true")])
+        start = "in AIQ's store | a person's turn not stored | "
+        self.assertEqual({label: n for label, n in counts.items() if label.startswith(start + "AIQ ")
+                          and "paused" in label}, {
+            start + "AIQ not paused then | project message counted by AIQ before this turn": 1,
+            start + "AIQ paused then | project message not in AIQ's delivered list, whose list is full": 1,
+        })
 
     def test_a_turn_aiq_did_not_store_says_how_its_session_and_folder_stand(self):
         records = [typed(10, f"{P} one", "p1"), typed(40, f"{P} two", "p2", turnOrigin="human")]
@@ -667,6 +750,7 @@ class ClaudeSurvey(unittest.TestCase):
         self.assertEqual({label: n for label, n in counts.items() if "not stored |" in label}, {
             start + " by the person | record rule own, no origin": 1,
             start + " by the person | record rule own": 1,
+            "in AIQ's store | a person's turn not stored | AIQ not paused then": 2,
         })
         self.assertEqual(counts[survey.NOT_EXPLAINED], 1)
 
