@@ -69,7 +69,8 @@ pub const HOME_CORE_START: &str = "AIQ-HOME-CORE-START";
 /// `aiq export` could not write its folder (not writable, disk full); the partial folder is removed.
 pub const EXPORT_WRITE: &str = "AIQ-EXPORT-WRITE";
 /// A sync change file could not be written to the person's own sync folder (folder gone, disk full); nothing is
-/// marked sent, so the same file is cut again next time.
+/// marked sent, so the same file is cut again next time. Also: a file there that the store has not marked could not
+/// be read or removed, so nothing is cut until it can be (DC-176).
 pub const SYNC_WRITE: &str = "AIQ-SYNC-WRITE";
 /// A change file from another of the person's computers could not be applied; none of it was, and it is tried again.
 pub const SYNC_APPLY: &str = "AIQ-SYNC-APPLY";

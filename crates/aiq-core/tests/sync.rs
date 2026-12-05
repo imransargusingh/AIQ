@@ -571,3 +571,64 @@ fn why_analysis_fails_on_the_devbox_reaches_the_laptop() {
     let mine = std::fs::read_to_string(lap_home.join("sync").join(lap_id).join("computer.json")).unwrap();
     assert!(!mine.contains("analysis"), "{mine}");
 }
+
+/// DC-176: the Devbox's core is stopped after it wrote a change file and before its store marked it (an update ends
+/// the core with no warning), and the laptop takes that file. The Devbox's next pass used to cut the file again under
+/// the same number with the newer rows added, the laptop said "already", and the newer rows never arrived. A change
+/// file's number is used once: the next pass leaves the file as it is and sends everything not marked under the
+/// next number.
+#[test]
+fn a_change_file_the_store_never_marked_keeps_its_number_and_no_prompt_is_lost() {
+    let mut laptop = computer();
+    let mut devbox = computer();
+    let lap_home = laptop.paths.data.clone();
+    devbox.store.set_setting(SETTING_SYNC, "on", 1).unwrap();
+    prompt(&mut devbox, "dev-1", "fix the failing export test", 10);
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 20);
+    pass(&mut laptop.store, &laptop.paths, &[], 30);
+    assert_eq!(events(&laptop), ["dev-1"]);
+
+    // File 2 is written whole; the core stops before the store marks it.
+    let dev_id = devbox.store.device_id().unwrap();
+    let mine = devbox.paths.data.join("sync").join(&dev_id);
+    let second = mine.join("00000002.jsonl");
+    prompt(&mut devbox, "dev-2", "add a test for the empty file", 40);
+    let stopped = devbox.store.sync_export(
+        5000,
+        |seg| {
+            std::fs::write(&second, seg.to_jsonl("t"))?;
+            Err(std::io::Error::other("the core stopped here"))
+        },
+        50,
+    );
+    assert!(stopped.is_err() && devbox.store.sync_last_export().unwrap() == 1);
+    let as_written = std::fs::read_to_string(&second).unwrap();
+    // The laptop takes file 2 as it is.
+    let on_laptop = lap_home.join("sync").join(&dev_id);
+    std::fs::copy(&second, on_laptop.join("00000002.jsonl")).unwrap();
+    pass(&mut laptop.store, &laptop.paths, &[], 60);
+    assert_eq!(events(&laptop), ["dev-1", "dev-2"]);
+
+    // The Devbox's core starts again, and the person goes on working.
+    prompt(&mut devbox, "dev-3", "now run the whole suite", 70);
+    let st = pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 80);
+    assert!(st.errors.is_empty(), "{:?}", st.errors);
+    let now = std::fs::read_to_string(&second).unwrap();
+    assert_eq!(now, as_written, "a file another computer may hold is never written again");
+    assert!(mine.join("00000003.jsonl").exists(), "the newer rows go out under the next number");
+    assert_eq!(devbox.store.sync_last_export().unwrap(), 3);
+    pass(&mut laptop.store, &laptop.paths, &[], 90);
+    assert_eq!(events(&laptop), ["dev-1", "dev-2", "dev-3"], "the laptop has every prompt");
+
+    // A leftover that is not whole (a write in place that stopped) was applied nowhere: it goes, and the next file
+    // takes its number.
+    let fourth = mine.join("00000004.jsonl");
+    std::fs::write(&fourth, as_written.lines().next().unwrap()).unwrap();
+    let st = pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 100);
+    assert!(st.errors.is_empty() && !fourth.exists(), "{:?}", st.errors);
+    prompt(&mut devbox, "dev-4", "and tag the release", 110);
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 120);
+    assert_eq!(devbox.store.sync_last_export().unwrap(), 4);
+    pass(&mut laptop.store, &laptop.paths, &[], 130);
+    assert_eq!(events(&laptop), ["dev-1", "dev-2", "dev-3", "dev-4"]);
+}
