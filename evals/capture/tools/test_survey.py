@@ -13,7 +13,7 @@ import unittest
 
 import capture
 import survey
-from test_capture import P, at, copilot_session, line, long_session, message
+from test_capture import P, at, claude_session, copilot_session, line, long_session, message
 
 LONG = f"{P} " + "please go through every service and make each retry use the same helper " * 3
 
@@ -474,6 +474,243 @@ class Survey(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("no cut of 400 lines or fewer shows: client github/cli\n", text)
         self.assertIn("0 files there, 0 problems, 0 shapes still to look at: done", text)
+
+
+SESSION = f"{P}-session"
+
+
+def write_transcript(top, records, name=SESSION, project=f"C--{P}-repo"):
+    folder = os.path.join(top, project)
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, f"{name}.jsonl")
+    capture.write(path, "".join(line(r) + "\n" for r in records))
+    return path
+
+
+def typed(seconds, text, prompt_id=None, **more):
+    """A record Claude Code writes for a typed turn, on the terminal."""
+    r = {"type": "user", "timestamp": at(seconds), "sessionId": SESSION, "cwd": f"C:\\{P}\\repo", "version": "2.1.316",
+         "entrypoint": "cli", "message": {"role": "user", "content": text}}
+    return r | ({"promptId": prompt_id} if prompt_id else {}) | more
+
+
+def queued(seconds, text):
+    """A message the person sent while the agent worked: queued, then handed to the running turn."""
+    return [{"type": "queue-operation", "operation": "enqueue", "timestamp": at(seconds - 10), "sessionId": SESSION,
+             "content": text},
+            {"type": "attachment", "timestamp": at(seconds), "sessionId": SESSION,
+             "attachment": {"type": "queued_command", "prompt": text}},
+            {"type": "queue-operation", "operation": "remove", "timestamp": at(seconds), "sessionId": SESSION}]
+
+
+def claude_store(path, prompts, stops=(), aside=None, rules=()):
+    """A store shaped like AIQ's, holding Claude Code prompts as (seconds, ms, prompt id, computer) and stops as
+    (seconds, computer); computer None is this one."""
+    ms_of = lambda seconds, ms=0: round(capture.parse_time(at(seconds, ms)).timestamp() * 1000)
+    db = sqlite3.connect(path)
+    db.execute("CREATE TABLE event (event_id TEXT, surface TEXT, surface_session_id TEXT, kind TEXT, "
+               "ts_utc_ms INTEGER, prompt_id TEXT, collector_version TEXT, computer TEXT)")
+    db.execute("CREATE TABLE set_aside_session (surface TEXT, surface_session_id TEXT, folder TEXT, reason TEXT, "
+               "utc_ms INTEGER, computer TEXT)")
+    db.execute("CREATE TABLE folder_rule (rule_id INTEGER PRIMARY KEY AUTOINCREMENT, folder TEXT, action TEXT, "
+               "reason TEXT, source TEXT, utc_ms INTEGER)")
+    db.executemany("INSERT INTO event VALUES (?, 'claude-code', ?, 'prompt', ?, ?, '0.1.85', ?)", [
+        (f"p{n}", SESSION, ms_of(s, ms), pid, computer) for n, (s, ms, pid, computer) in enumerate(prompts)])
+    db.executemany("INSERT INTO event VALUES (?, 'claude-code', ?, 'stop', ?, NULL, '0.1.85', ?)", [
+        (f"s{n}", SESSION, ms_of(s), computer) for n, (s, computer) in enumerate(stops)])
+    if aside:
+        db.execute("INSERT INTO set_aside_session VALUES ('claude-code', ?, 'x', ?, 0, NULL)", (SESSION, aside))
+    db.executemany("INSERT INTO folder_rule (folder, action, reason, source, utc_ms) "
+                   "VALUES (?, ?, 'person', 'person', 0)", rules)
+    db.commit()
+    db.close()
+
+
+class ClaudeSurvey(unittest.TestCase):
+    maxDiff = None
+
+    def claude_counts(self, records, prompts=None, **store):
+        with tempfile.TemporaryDirectory() as top:
+            path = write_transcript(top, records)
+            if prompts is None:
+                return survey.survey_claude_session(path)[0]
+            claude_store(os.path.join(top, "aiq.db"), prompts, **store)
+            return survey.survey_claude_session(path, survey.ClaudeStore(os.path.join(top, "aiq.db")))[0]
+
+    def test_the_report_prints_no_value_of_a_transcript(self):
+        with tempfile.TemporaryDirectory() as top:
+            projects = os.path.join(top, "projects")
+            write_transcript(projects, claude_session())
+            write_transcript(projects, [typed(1, f"{P} hello", f"{P}-p")], name=f"{P}-session-2",
+                             project=f"C--{P}-repo-2")
+            os.makedirs(os.path.join(projects, f"C--{P}-repo", SESSION, "subagents"))
+            state = os.path.join(top, "state.json")
+            self.assertEqual(said(survey.survey_claude, projects, state, 36_500, 100, None),
+                             (0, "2 transcripts read, 0 still to read: done\n"))
+            code, text = said(survey.report, state)
+        self.assertEqual(code, 0)
+        self.assertNotIn(P, text)
+        self.assertNotIn("2026-11-20", text)
+        self.assertNotIn("316", text)
+        # The public words are there, and a word no list holds is only counted.
+        self.assertIn("claude session | entrypoint claude-desktop | Projects marker in the head | has turn of a person",
+                      text)
+        self.assertIn("claude turn | a tool's: origin | turnOrigin peer | origin another word/projects-relay", text)
+        self.assertIn("record rule own | parts with an image", text)
+
+    def test_each_turn_says_who_wrote_it_and_what_the_core_makes_of_its_record(self):
+        image = [{"type": "text", "text": f"{P} look"}, {"type": "image", "source": {"data": P}}]
+        records = [
+            typed(1, f"{P} fix the login test", "p1", turnOrigin="human", origin={"kind": "human"}),
+            {"type": "assistant", "timestamp": at(2), "sessionId": SESSION,
+             "message": {"role": "assistant", "content": []}},
+            typed(3, [{"type": "tool_result", "tool_use_id": P, "content": P}], "p1"),
+            typed(4, f"{P} and the signup one", "p1", turnOrigin="human"),
+            {"type": "system", "subtype": "stop_hook_summary", "timestamp": at(5), "sessionId": SESSION},
+            # An older Claude Code: no origin on the record, so the core takes it for the person's outside a Projects
+            # session, and never takes a record of parts at all.
+            typed(10, f"{P} now the docs"),
+            typed(20, image),
+            *queued(40, f"{P} and keep the old names"),
+            typed(50, "<command-name>/goal</command-name>\n<command-args>the build passes</command-args>", "p3",
+                  turnOrigin="human"),
+            typed(60, f"<task-notification>{P}</task-notification>", "p4", turnOrigin="task_notification",
+                  origin={"kind": "task-notification"}),
+            {"type": f"{P}-kind", "timestamp": at(61), "sessionId": f"{P}-another"},
+            # A shell line the person typed after `!`, and a tag no list holds.
+            typed(65, f"<bash-input>ls {P}</bash-input>", "p6", turnOrigin="human"),
+            typed(70, f"<{P}-tag>{P}</{P}-tag>", "p7", turnOrigin="human"),
+        ]
+        self.assertEqual(self.claude_counts(records), {
+            "claude session | entrypoint cli | no Projects marker | has turn of a person": 1,
+            "claude session | Claude Code 2.1.3xx": 1,
+            "claude session | under 100 kB": 1,
+            "claude record | user": 9,
+            "claude record | assistant": 1,
+            "claude record | system": 1,
+            "claude record | system stop_hook_summary": 1,
+            "claude record | attachment": 1,
+            "claude record | queue-operation": 2,
+            "claude record | queue enqueue": 1,
+            "claude record | queue remove": 1,
+            "claude record | another word": 1,
+            "claude record | written under another session's id": 1,
+            "claude queued | text | plain text | commandMode none": 1,
+            "claude turn | a person's: text | turnOrigin human | origin human/none | record rule own | text": 1,
+            "claude turn | a person's: text | turnOrigin human | origin none/none | record rule own | text": 1,
+            "claude turn | a person's: unmarked | turnOrigin none | origin none/none | record rule own, no origin | "
+            "text": 1,
+            "claude turn | a person's: unmarked | turnOrigin none | origin none/none | record rule not read | "
+            "parts with an image": 1,
+            "claude turn | a person's: text | turnOrigin human | origin none/none | record rule own | text | "
+            "slash command goal": 1,
+            "claude turn | a person's turn in mode goal": 1,
+            "claude turn | a tool's: origin | turnOrigin task_notification | origin task-notification/none | "
+            "record rule other | text | opens with tag task-notification": 1,
+            "claude turn | a person's: text | turnOrigin human | origin none/none | record rule own | text | "
+            "opens with tag bash-input": 1,
+            "claude turn | a person's: text | turnOrigin human | origin none/none | record rule own | text | "
+            "opens with tag another word": 1,
+            "claude turn | no promptId": 2,
+            "claude turn | a later typed record of a prompt id already seen": 1,
+        })
+
+    def test_the_store_says_which_turns_aiq_stored_by_prompt_id_or_by_time(self):
+        records = [
+            typed(1, f"{P} before AIQ", "p0", turnOrigin="human"),
+            typed(10, f"{P} one", "p1", turnOrigin="human"),
+            typed(40, f"{P} two", "p2", turnOrigin="human"),
+            typed(50, f"{P} three", "p3", turnOrigin="human"),
+            typed(100, f"<task-notification>{P}</task-notification>", "p4", turnOrigin="task_notification"),
+            *queued(130, f"{P} and keep the old names"),
+            typed(200, f"{P} after the copy", "p5", turnOrigin="human"),
+        ]
+        counts = self.claude_counts(records, [
+            (10, 300, "p1", None),          # the hook's prompt id is the record's
+            (40, 500, "", None),            # no prompt id: the newest record before it, not the one before AIQ
+            (50, 400, "p3", "devbox"),      # synced from another computer: not this computer's prompt
+            (100, 200, "p4", None),         # a tool's turn AIQ stored
+            (120, 100, "", None),           # the queued message, stored when it was typed
+            (150, 0, "zz", None),           # a prompt no record explains
+        ], stops=[(160, None)])
+        store = {label: n for label, n in counts.items() if label.startswith("in AIQ's store")}
+        start = "in AIQ's store | a person's: text | entrypoint cli | no Projects marker | "
+        self.assertEqual(store, {
+            start + "before AIQ's first Claude Code event": 1,
+            start + "stored, same prompt id": 1,
+            start + "stored, matched by time": 1,
+            start + "not stored": 1,
+            start + "after the store's last event": 1,
+            "in AIQ's store | a tool's: origin | entrypoint cli | no Projects marker | stored, same prompt id": 1,
+            "in AIQ's store | stored, same prompt id | under 1 s after its record": 2,
+            "in AIQ's store | stored, matched by time | under 1 s after its record": 1,
+            "in AIQ's store | a tool's turn stored | origin | turnOrigin task_notification | AIQ 0.1.85": 1,
+            "in AIQ's store | a person's turn not stored | AIQ 0.1.85 | session has stored prompts | folder no rule | "
+            "record rule own": 1,
+            "in AIQ's store | a message sent while the agent works | plain text | stored, matched by time": 1,
+            survey.NOT_EXPLAINED: 1,
+        })
+
+    def test_a_message_sent_while_the_agent_works_with_no_stored_prompt_is_counted_as_not_stored(self):
+        records = [typed(10, f"{P} one", "p1", turnOrigin="human"), *queued(40, f"{P} and the docs")]
+        counts = self.claude_counts(records, [(10, 300, "p1", None)], stops=[(100, None)])
+        self.assertEqual(counts["in AIQ's store | a message sent while the agent works | plain text | not stored"], 1)
+        self.assertNotIn(survey.NOT_EXPLAINED, counts)
+
+    def test_a_turn_aiq_did_not_store_says_how_its_session_and_folder_stand(self):
+        records = [typed(10, f"{P} one", "p1"), typed(40, f"{P} two", "p2", turnOrigin="human")]
+        # The person's last rule for the folder is the one that stands; the key is AIQ's (small letters, back slashes).
+        folder = f"c:\\{P.lower()}\\repo"
+        counts = self.claude_counts(records, [(5, 0, "", None)], stops=[(100, None)], aside="burst",
+                                    rules=[(folder, "set_aside"), (folder, "include")])
+        start = "in AIQ's store | a person's turn not stored | AIQ 0.1.85 | session set aside: burst | folder counted"
+        self.assertEqual({label: n for label, n in counts.items() if "not stored |" in label}, {
+            start + " by the person | record rule own, no origin": 1,
+            start + " by the person | record rule own": 1,
+        })
+        self.assertEqual(counts[survey.NOT_EXPLAINED], 1)
+
+    def test_a_projects_marker_past_the_head_the_core_reads_is_counted_apart(self):
+        filler = {"type": "assistant", "timestamp": at(2), "sessionId": SESSION,
+                  "message": {"role": "assistant", "content": [{"type": "text", "text": P * 400}]}}
+        records = [typed(1, f"{P} one"), *[filler] * 12, typed(30, f"{P} brief", turnOrigin="peer")]
+        counts = self.claude_counts(records)
+        self.assertEqual(counts["claude session | entrypoint cli | Projects marker after the head only | no turn of a "
+                                "person"], 1)
+        # The core reads only the head, so it takes the old record for the person's; the recording does not.
+        self.assertEqual(counts["claude turn | a tool's: unmarked in a project session | turnOrigin none | origin "
+                                "none/none | record rule own, no origin | text"], 1)
+
+    def test_the_claude_survey_stops_at_its_time_and_reads_an_unchanged_transcript_once(self):
+        with tempfile.TemporaryDirectory() as top:
+            projects = os.path.join(top, "projects")
+            for n in (1, 2):
+                write_transcript(projects, [typed(n, f"{P} hello")], name=f"{P}-{n}")
+            state = os.path.join(top, "state.json")
+            self.assertEqual(said(survey.survey_claude, projects, state, 36_500, -1, None)[1],
+                             "0 transcripts read, 2 still to read: run again\n")
+            self.assertEqual(said(survey.survey_claude, projects, state, 36_500, 100, None)[1],
+                             "2 transcripts read, 0 still to read: done\n")
+            os.remove(os.path.join(projects, f"C--{P}-repo", f"{P}-1.jsonl"))
+            self.assertEqual(said(survey.survey_claude, projects, state, 36_500, 100, None)[1],
+                             "2 transcripts read, 0 still to read: done\n")
+            self.assertEqual(said(survey.main, ["survey.py", "claude", projects, state])[1],
+                             "2 transcripts read, 0 still to read: done\n")
+            self.assertEqual(said(survey.survey_claude, os.path.join(top, "none"), state, 36_500, 100, None)[1],
+                             "2 transcripts read, 0 still to read: done\n")
+
+    def test_a_transcript_too_large_to_read_whole_is_counted_not_read(self):
+        with tempfile.TemporaryDirectory() as top:
+            projects, state = os.path.join(top, "projects"), os.path.join(top, "state.json")
+            write_transcript(projects, [typed(1, f"{P} hello " * 40)])
+            limit, survey.MAX_TRANSCRIPT_BYTES = survey.MAX_TRANSCRIPT_BYTES, 100
+            try:
+                said(survey.survey_claude, projects, state, 36_500, 100, None)
+            finally:
+                survey.MAX_TRANSCRIPT_BYTES = limit
+            text = said(survey.report, state)[1]
+        self.assertIn("1  session that could not be read | too large to read\n", text)
+        self.assertNotIn("claude turn", text)
 
 
 if __name__ == "__main__":

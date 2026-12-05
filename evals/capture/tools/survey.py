@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""What the Copilot session logs on this computer hold, as counts, and the sessions worth recording (see ../README.md).
+"""What the Copilot session logs and Claude Code transcripts on this computer hold, as counts, and the Copilot sessions
+worth recording (see ../README.md).
 
   survey.py copilot <session-state folder> <state file> [--days N] [--seconds S] [--store <copy of aiq.db>]
+  survey.py claude <Claude Code projects folder> <state file> [--days N] [--seconds S] [--store <aiq.db>]
   survey.py report <state file>
   survey.py record <state file> <session-state folder> <out folder> [--most N] [--max-lines N] [--seconds S]
             [--store <copy of aiq.db>]
@@ -9,8 +11,12 @@
 `copilot` reads every session changed in the last N days (30) and adds what it found to the state file. It stops
 after S seconds (100) and says how far it got: run it again until it says `done`. With `--store` it also asks a
 copy of AIQ's store which of the messages AIQ stored as prompts.
+`claude` does the same for every transcript of a Claude Code projects folder: who wrote each turn (as a recording
+says it), the rule the core applies to the turn's record, and the messages a person sent while the agent worked,
+which no reader of AIQ's reads from the transcript. With `--store` (AIQ's store itself, opened read-only, or a copy)
+it asks which turns and messages AIQ stored, by prompt id or by time, and counts what it did not store.
 `report` prints the counts. A line is a label made of this file's own words and a number: no text, id, path or
-time of a log is printed, and a word of a log is printed only when ../fields.json lists it.
+time of a log is printed, and a word of a log is printed only when ../fields.json or a list in this file holds it.
 `record` writes cleaned cuts that together hold every shape the survey saw: for each shape a few turns of one
 session (`capture.window`), at most N cuts (12) of at most N lines each (400). It stops after S seconds like
 `copilot`, and checks what is in the out folder. With `--store` a cut is wholly before AIQ's first stored prompt
@@ -20,9 +26,12 @@ computer.
 
 Inputs are only read; standard library only.
 """
+import bisect
 import collections
 import json
 import os
+import pathlib
+import re
 import sqlite3
 import sys
 import time
@@ -298,7 +307,7 @@ def open_store(store_path):
     holds none). (None, None) with no store."""
     if not store_path:
         return None, None
-    store = sqlite3.connect(f"file:{store_path}?mode=ro", uri=True)
+    store = read_only(store_path)
     return store, store.execute("SELECT MIN(CASE WHEN kind = 'prompt' THEN ts_utc_ms END), MAX(ts_utc_ms) FROM event"
                                 ).fetchone()
 
@@ -449,6 +458,397 @@ def record(state_path, top, out, most, max_lines, seconds, store_path=None):
     return 1 if problems else 0
 
 
+# ---- Claude Code transcripts -------------------------------------------------------------------------------------
+
+CLAUDE_FIELD = {row["path"]: row for row in capture.FIELDS["claude"]}
+CLAUDE_WORDS = {path: CLAUDE_FIELD[path]["words"] for path in ("entrypoint", "subtype", "turnOrigin", "origin.kind",
+                                                                "origin.subkind")}
+# Claude Code's record types and queue operations as public write-ups of its transcripts name them, the hook events
+# its documentation names, and the modes of a queued message worth telling apart. A value on no list is counted as
+# "another word".
+RECORD_TYPES = ("user", "assistant", "system", "summary", "attachment", "queue-operation", "file-history-snapshot",
+                "progress", "hook_progress", "bash_progress", "permission-mode", "ai-title", "custom-title",
+                "last-prompt", "pr-link")
+QUEUE_OPERATIONS = ("enqueue", "dequeue", "remove", "popAll")
+HOOK_NAMES = ("UserPromptSubmit", "Stop", "SessionStart", "SessionEnd", "PreToolUse", "PostToolUse", "Notification",
+              "SubagentStop", "PreCompact")
+COMMAND_MODES = ("prompt", "bash", "task-notification")
+QUEUED = "queued_command"      # the attachment that carries a message sent while the agent works (Claude Code
+                               # 2.1.101 and later, as claude-code-log describes it); no reader of AIQ's reads it
+ASIDE_REASONS = ("aiq-check", "folder", "template", "burst", "agent")
+TAGS = ("command-name", "command-message", "command-args", "local-command-stdout", "local-command-stderr",
+        "local-command-caveat", "bash-input", "bash-stdout", "bash-stderr", "user-prompt-submit-hook",
+        "system-reminder", "task-notification", "wake", "relay", "coordinator-relay", "scheduled-task")
+OPENING_TAG = re.compile(r"<([A-Za-z][A-Za-z0-9_-]*)[\s>]")
+HEAD_BYTES = 32 * 1024         # `projects::HEAD_BYTES`: how much of a transcript the core reads for rule RC
+TURN_MATCH_MS = 60_000         # `projects::TURN_MATCH_MS`: a record may sit this long before its prompt's hook,
+AFTER_HOOK_MS = 2_000          # and this long after it (`projects::turn_at`)
+NOT_EXPLAINED = "in AIQ's store | a stored prompt no typed record or queued message of the transcript explains"
+# simplify: a transcript is read whole into memory, so one larger than this is counted, not read. Ceiling: the turns
+# of the largest sessions. Upgrade trigger: the report counts transcripts "too large to read".
+MAX_TRANSCRIPT_BYTES = 100_000_000
+
+
+def claude_era(version):
+    """A Claude Code version by its hundreds: 2.1.316 is 2.1.3xx."""
+    if not isinstance(version, str) or not capture.VERSION.match(version):
+        return "another word"
+    parts = version.split("-")[0].split(".")
+    return ".".join(parts[:2] + [f"{int(parts[2]) // 100}xx"]) if len(parts) > 2 else version
+
+
+def aiq_version(v):
+    return v if isinstance(v, str) and capture.VERSION.match(v) else "another word"
+
+
+def folder_key(cwd):
+    """`automated::folder_key`: how AIQ names a folder in its rules."""
+    k = cwd.strip()
+    if "\\" in k or k[1:2] == ":":
+        k = k.replace("/", "\\").lower()
+    while len(k) > 1 and k[-1] in "\\/" and not k.endswith(":\\"):
+        k = k[:-1]
+    return k
+
+
+def head_marker(path):
+    """`projects::scan`: a Projects marker in the transcript's first `HEAD_BYTES`, the only part the core reads."""
+    with open(path, "rb") as f:
+        head = f.read(HEAD_BYTES).decode("utf-8", errors="replace")
+    return any(capture.is_projects_marker(r) for r in capture.parse(head.split("\n")))
+
+
+def record_rule(r, marker):
+    """What the core makes of a typed record when its prompt is matched to it (`projects::turn_at`, then
+    `rc_prompt_turn`): own; other; "own, no origin" for a record with no turnOrigin and no origin outside a Projects
+    session (inside one it is other); "not read" for a record `turn_at` never takes (parts with no origin)."""
+    message = r.get("message") if isinstance(r.get("message"), dict) else {}
+    if not (isinstance(message.get("content"), str) or "turnOrigin" in r or "origin" in r):
+        return "not read"
+    if r.get("turnOrigin") == "human":
+        return "own"
+    if "turnOrigin" not in r and "origin" not in r:
+        return "other" if marker else "own, no origin"
+    return "other"
+
+
+def text_of(content):
+    if isinstance(content, str):
+        return content
+    blocks = content if isinstance(content, list) else []
+    return "\n".join(b["text"] for b in blocks if isinstance(b, dict) and isinstance(b.get("text"), str))
+
+
+def shape_of(content):
+    if isinstance(content, str):
+        return "text"
+    if not isinstance(content, list):
+        return "none"
+    return "parts with an image" if any(isinstance(b, dict) and b.get("type") == "image" for b in content) else "parts"
+
+
+def opening_of(text):
+    return "opens with an envelope" if any(text.lstrip().startswith(o) for o in capture.OPENINGS["envelopes"]) \
+        else "plain text"
+
+
+def what_opens(content):
+    """" | slash command <name>" or " | opens with tag <tag>" for a record that opens with one, else "": Claude
+    Code keeps a typed command, a `!` shell line and its output, and envelopes in tags."""
+    text = text_of(content).strip()
+    command = capture.command_parts(text)
+    if command:
+        return f" | slash command {word(command[1], capture.FIELDS['commands'])}"
+    tag = OPENING_TAG.match(text)
+    return f" | opens with tag {word(tag.group(1), TAGS)}" if tag else ""
+
+
+def hook_named(r):
+    """The hook event a record of a hook's run names, from `HOOK_NAMES`; None when it names none."""
+    for s in capture.strings_in({k: v for k, v in r.items() if k != "message"}):
+        for name in HOOK_NAMES:
+            if s == name or s.startswith(name + ":"):
+                return name
+    return None
+
+
+def at_ms(t):
+    return round(t.timestamp() * 1000)
+
+
+def columns(conn, table):
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def read_only(store_path):
+    """A store opened so that nothing in it can change."""
+    return sqlite3.connect(f"{pathlib.Path(store_path).absolute().as_uri()}?mode=ro", uri=True)
+
+
+class ClaudeStore:
+    """What AIQ's store holds of this computer's Claude Code sessions (rows synced from another computer are left
+    out): each session's prompts as (time in ms, prompt id or "", the AIQ version that sent it), the sessions AIQ set
+    aside and why, the folder rules, and the times of AIQ's first Claude Code event and of the store's last event (ms;
+    None where it holds none). Read once, then the store is closed."""
+
+    def __init__(self, store_path):
+        conn = read_only(store_path)
+        try:
+            mine = lambda table: " AND computer IS NULL" if "computer" in columns(conn, table) else ""
+            self.prompts = collections.defaultdict(list)
+            for session, ts, pid, version in conn.execute(
+                    "SELECT surface_session_id, ts_utc_ms, prompt_id, collector_version FROM event WHERE kind = "
+                    f"'prompt' AND surface = 'claude-code'{mine('event')}"):
+                if isinstance(ts, int):
+                    self.prompts[session].append((ts, pid if isinstance(pid, str) else "", version))
+            for rows in self.prompts.values():
+                rows.sort(key=lambda row: row[0])
+            self.versions = sorted((ts, aiq_version(v)) for rows in self.prompts.values() for ts, _, v in rows)
+            self.first = conn.execute("SELECT MIN(ts_utc_ms) FROM event WHERE surface = 'claude-code'"
+                                      f"{mine('event')}").fetchone()[0]
+            self.last = conn.execute(f"SELECT MAX(ts_utc_ms) FROM event WHERE 1{mine('event')}").fetchone()[0]
+            self.aside = dict(conn.execute(
+                "SELECT surface_session_id, reason FROM set_aside_session WHERE surface = 'claude-code'"
+                f"{mine('set_aside_session')}")) if columns(conn, "set_aside_session") else {}
+            self.rules = dict(conn.execute(
+                "SELECT folder, action FROM folder_rule r WHERE rule_id = (SELECT MAX(rule_id) FROM folder_rule "
+                "WHERE folder = r.folder)")) if columns(conn, "folder_rule") else {}
+        finally:
+            conn.close()
+
+    def version_at(self, t):
+        """The AIQ version that sent the stored Claude Code prompt nearest this time (ms)."""
+        if not self.versions:
+            return "none"
+        n = bisect.bisect_left(self.versions, (t, ""))
+        return min(self.versions[max(n - 1, 0):n + 1], key=lambda row: abs(row[0] - t))[1]
+
+    def unstored(self, t):
+        """Why a turn of this time (ms) was not looked for, or "not stored"."""
+        if self.first is None or t < self.first:
+            return "before AIQ's first Claude Code event"
+        return "after the store's last event" if self.last is None or t > self.last else "not stored"
+
+
+def survey_claude_session(path, store=None):
+    """One transcript's counts and shapes (`survey_claude_records`)."""
+    lines = capture.read_lines(path)
+    stem = os.path.splitext(os.path.basename(path))[0]
+    counts, shapes = survey_claude_records(capture.parse(lines), sum(len(line) for line in lines),
+                                           head_marker(path), stem, store)
+    return counts, sorted(shapes)
+
+
+def survey_claude_records(raw, log_bytes, marker, stem, store=None):
+    """The counts of one Claude Code transcript, and for each shape it holds the records that show it. `marker`: a
+    Projects marker in the head the core reads; `stem`: the file's name, the session's id; `store`: a ClaudeStore.
+    Who wrote each turn is `capture.claude_turns`'s answer, the one a recording keeps; beside it stands the rule the
+    core applies to the record, and with a store whether AIQ stored the turn as a prompt."""
+    counts, shapes = collections.Counter(), collections.defaultdict(list)
+    stamp = [capture.parse_time(r.get("timestamp")) for r in raw]
+    turns = {t["line"]: t for t in capture.claude_turns(raw, range(len(raw)))}
+    first_of = lambda key: next((r[key] for r in raw if isinstance(r.get(key), str)), None)
+    entry, cwd = word(first_of("entrypoint"), CLAUDE_WORDS["entrypoint"]), first_of("cwd")
+    projects = ("Projects marker in the head" if marker else "Projects marker after the head only"
+                if any(capture.is_projects_marker(r) for r in raw) else "no Projects marker")
+    session_of = lambda r: r["sessionId"] if isinstance(r.get("sessionId"), str) and r["sessionId"] else stem
+    people = sum(t["who"] == "person" for t in turns.values())
+    counts[f"claude session | entrypoint {entry} | {projects} | {'has' if people else 'no'} turn of a person"
+           f"{' | an AIQ check folder' if is_aiq_check_folder(cwd) else ''}"] += 1
+    counts[f"claude session | Claude Code {claude_era(first_of('version'))}"] += 1
+    counts[f"claude session | {next((name for limit, name in SIZES if log_bytes < limit), 'over 5 MB')}"] += 1
+    shapes[f"claude entrypoint {entry}"].append(min(turns, default=0))
+    shapes[projects].append(min(turns, default=0))
+    queued, enqueued = [], []
+    for i, r in enumerate(raw):
+        kind, side = word(r.get("type"), RECORD_TYPES), r.get("isSidechain") is True
+        counts[f"claude record | {kind}{' | sub-agent' if side else ''}"] += 1
+        if session_of(r) != stem:
+            counts["claude record | written under another session's id"] += 1
+        a = r.get("attachment") if isinstance(r.get("attachment"), dict) else {}
+        if kind == "system":
+            counts[f"claude record | system {word(r.get('subtype'), CLAUDE_WORDS['subtype'])}"] += 1
+        elif kind == "queue-operation":
+            operation = word(r.get("operation"), QUEUE_OPERATIONS)
+            counts[f"claude record | queue {operation}"] += 1
+            if operation == "enqueue" and stamp[i] is not None:
+                enqueued.append(at_ms(stamp[i]))
+        elif kind == "hook_progress" or (kind == "attachment" and str(a.get("type")).startswith("hook")):
+            counts[f"claude record | {kind} of a hook's run | hook {hook_named(r) or 'another word'}"] += 1
+        elif kind == "attachment" and a.get("type") == QUEUED:
+            if side:
+                counts["claude queued | in a sub-agent"] += 1
+                continue
+            counts[f"claude queued | {shape_of(a.get('prompt'))} | {opening_of(text_of(a.get('prompt')))} | "
+                   f"commandMode {word(a.get('commandMode'), COMMAND_MODES)}"] += 1
+            shapes["a message sent while the agent works"].append(i)
+            # Typed while a turn ran: a prompt hook, had one run for it, ran between the queueing and the delivery.
+            since = max((e for e in enqueued if stamp[i] is None or e <= at_ms(stamp[i])), default=None)
+            queued.append((i, since))
+        elif kind == "attachment":
+            counts["claude record | attachment of another kind"] += 1
+        elif kind == "user" and r.get("isMeta") is True and not side:
+            origin = word(r.get("turnOrigin"), CLAUDE_WORDS["turnOrigin"])
+            counts[f"claude record | meta user record | turnOrigin {origin}"] += 1
+    # The turns a prompt hook runs for: the first typed record of each prompt id (each typed record, without one).
+    openers, seen = [], set()
+    for i in sorted(turns):
+        r, turn = raw[i], turns[i]
+        content = (r.get("message") if isinstance(r.get("message"), dict) else {}).get("content")
+        origin = r.get("origin") if isinstance(r.get("origin"), dict) else {}
+        counts[f"claude turn | a {turn['who']}'s: {turn['why']} | turnOrigin "
+               f"{word(r.get('turnOrigin'), CLAUDE_WORDS['turnOrigin'])} | origin "
+               f"{word(origin.get('kind'), CLAUDE_WORDS['origin.kind'])}/"
+               f"{word(origin.get('subkind'), CLAUDE_WORDS['origin.subkind'])} | record rule "
+               f"{record_rule(r, marker)} | {shape_of(content)}{what_opens(content)}"] += 1
+        shapes[f"a {turn['who']}'s turn: {turn['why']}"].append(i)
+        if turn.get("mode"):
+            counts[f"claude turn | a person's turn in mode {turn['mode']}"] += 1
+            shapes[f"mode {turn['mode']}"].append(i)
+        pid = r.get("promptId") if isinstance(r.get("promptId"), str) else None
+        if pid is None:
+            counts["claude turn | no promptId"] += 1
+            shapes["a typed record with no promptId"].append(i)
+        elif (session_of(r), pid) in seen:
+            counts["claude turn | a later typed record of a prompt id already seen"] += 1
+            continue
+        seen.add((session_of(r), pid))
+        if stamp[i] is not None:
+            openers.append(i)
+    if store is not None:
+        stored_turns(raw, stamp, turns, openers, queued, store, session_of, counts, shapes,
+                     {"entry": entry, "projects": projects, "cwd": cwd, "marker": marker, "stem": stem})
+    return dict(counts), dict(shapes)
+
+
+def stored_turns(raw, stamp, turns, openers, queued, store, session_of, counts, shapes, about):
+    """Which turns AIQ stored as prompts: a stored prompt of the same session with the record's prompt id, else one
+    matched by time as the core matches a prompt to a record; each stored prompt explains one turn. A message sent
+    while the agent works takes a stored prompt no turn took, from its queueing (or its turn's start) to a minute
+    after its delivery."""
+    used = set()
+
+    def take(session, fits, near):
+        rows = store.prompts.get(session, [])
+        free = [n for n, row in enumerate(rows) if (session, n) not in used and fits(row)]
+        if not free:
+            return None
+        n = min(free, key=lambda n: abs(rows[n][0] - near))
+        used.add((session, n))
+        return rows[n]
+
+    found = {}
+    for i in openers:   # by prompt id first, so that a match by time never takes the prompt another record names
+        pid = raw[i].get("promptId")
+        row = take(session_of(raw[i]), lambda row: row[1] == pid, at_ms(stamp[i])) if isinstance(pid, str) else None
+        if row:
+            found[i] = (row, "stored, same prompt id")
+    for session in {session_of(raw[i]) for i in openers}:
+        for n, row in enumerate(store.prompts.get(session, [])):
+            if (session, n) in used:
+                continue
+            # As the core matches a prompt to a record: the newest one stamped at most `TURN_MATCH_MS` before the
+            # prompt, else the first one stamped at most `AFTER_HOOK_MS` after it.
+            free = [(at_ms(stamp[i]), i) for i in openers if i not in found and session_of(raw[i]) == session]
+            before = [c for c in free if row[0] - TURN_MATCH_MS <= c[0] <= row[0]]
+            after = [c for c in free if row[0] < c[0] <= row[0] + AFTER_HOOK_MS]
+            if before or after:
+                used.add((session, n))
+                found[max(before)[1] if before else min(after)[1]] = (row, "stored, matched by time")
+    for i in openers:
+        r, turn, t = raw[i], turns[i], at_ms(stamp[i])
+        row, how = found.get(i, (None, store.unstored(t)))
+        moved = " | written under another session's id" if session_of(r) != about["stem"] else ""
+        counts[f"in AIQ's store | a {turn['who']}'s: {turn['why']} | entrypoint {about['entry']} | "
+               f"{about['projects']} | {how}{moved}"] += 1
+        if row:
+            counts[f"in AIQ's store | {how} | {span(row[0] - t)} after its record"] += 1
+            if turn["who"] == "tool":
+                counts[f"in AIQ's store | a tool's turn stored | {turn['why']} | turnOrigin "
+                       f"{word(r.get('turnOrigin'), CLAUDE_WORDS['turnOrigin'])} | AIQ {aiq_version(row[2])}"] += 1
+                shapes["a tool's turn AIQ stored"].append(i)
+        elif how == "not stored" and turn["who"] == "person":
+            session, cwd = session_of(r), about["cwd"]
+            state = (f"session set aside: {word(store.aside[session], ASIDE_REASONS)}" if session in store.aside
+                     else "session has stored prompts" if store.prompts.get(session)
+                     else "session has no stored prompt")
+            rule = store.rules.get(folder_key(cwd)) if isinstance(cwd, str) else None
+            content = (r.get("message") if isinstance(r.get("message"), dict) else {}).get("content")
+            counts[f"in AIQ's store | a person's turn not stored | AIQ {store.version_at(t)} | {state} | folder "
+                   f"{'counted by the person' if rule == 'include' else 'set aside' if rule else 'no rule'} | "
+                   f"record rule {record_rule(r, about['marker'])}{what_opens(content)}"] += 1
+            shapes["a person's turn AIQ did not store"].append(i)
+    for i, since in queued:
+        if stamp[i] is None:
+            continue
+        q = at_ms(stamp[i])
+        start = since if since is not None else max((at_ms(stamp[k]) for k in openers if k < i), default=q)
+        row = take(session_of(raw[i]), lambda row: start - AFTER_HOOK_MS <= row[0] <= q + TURN_MATCH_MS, q)
+        prompt = raw[i]["attachment"].get("prompt")
+        counts[f"in AIQ's store | a message sent while the agent works | {opening_of(text_of(prompt))} | "
+               f"{'stored, matched by time' if row else store.unstored(q)}"] += 1
+    times = [at_ms(t) for t in stamp if t is not None]
+    for session in {session_of(r) for r in raw if r} if times else ():
+        for n, row in enumerate(store.prompts.get(session, [])):
+            if (session, n) not in used and min(times) - TURN_MATCH_MS <= row[0] <= max(times) + TURN_MATCH_MS:
+                counts[NOT_EXPLAINED] += 1
+
+
+def transcripts(top):
+    """Every Claude Code transcript under a projects folder, as (its name in the state file, path). A sub-agent's
+    own transcript sits a folder deeper and is not read."""
+    try:
+        projects = sorted((e for e in os.scandir(top) if e.is_dir()), key=lambda e: e.name)
+    except OSError:
+        return
+    for project in projects:
+        try:
+            files = sorted((e for e in os.scandir(project.path) if e.is_file() and e.name.endswith(".jsonl")),
+                           key=lambda e: e.name)
+        except OSError:
+            continue
+        for f in files:
+            yield f"{project.name}/{f.name}", f.path
+
+
+def survey_claude(top, state_path, days, seconds, store_path):
+    """`claude`: what `survey` does for Copilot sessions. A transcript over `MAX_TRANSCRIPT_BYTES` is not read, and
+    is counted as such. The state file is written as it goes, so a run that stops loses at most a few seconds."""
+    state, began = load(state_path), time.time()
+    cutoff, saved = began - days * 86_400, began
+    store = ClaudeStore(store_path) if store_path else None
+    waiting = 0
+    for name, path in transcripts(top):
+        try:
+            info = os.stat(path)
+        except OSError:
+            continue
+        if info.st_mtime < cutoff:
+            continue
+        known = state["sessions"].get(name)
+        if known and known["changed"] == info.st_mtime and known["bytes"] == info.st_size:
+            continue
+        if time.time() - began > seconds:
+            waiting += 1
+            continue
+        counts, shapes, problem = {}, [], None
+        if info.st_size > MAX_TRANSCRIPT_BYTES:
+            problem = "too large to read"
+        else:
+            try:
+                counts, shapes = survey_claude_session(path, store)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError) as e:
+                problem = type(e).__name__
+        state["sessions"][name] = {"changed": info.st_mtime, "bytes": info.st_size, "counts": counts,
+                                   "shapes": shapes, "problem": problem}
+        if time.time() - saved > 10:
+            save(state_path, state)
+            saved = time.time()
+    save(state_path, state)
+    print(f"{len(state['sessions'])} transcripts read, {waiting} still to read: {'run again' if waiting else 'done'}")
+    return 0
+
+
 def option(argv, name, default):
     if name in argv:
         at = argv.index(name)
@@ -465,6 +865,8 @@ def main(argv):
     most, max_lines = int(option(argv, "--most", 12)), int(option(argv, "--max-lines", 400))
     if len(argv) == 4 and argv[1] == "copilot":
         return survey(argv[2], argv[3], days, seconds, store)
+    if len(argv) == 4 and argv[1] == "claude":
+        return survey_claude(argv[2], argv[3], days, seconds, store)
     if len(argv) == 3 and argv[1] == "report":
         return report(argv[2])
     if len(argv) == 5 and argv[1] == "record":
