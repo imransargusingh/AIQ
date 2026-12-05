@@ -17,7 +17,8 @@ fn repo() -> PathBuf {
 
 fn workflow(name: &str) -> String {
     let p = repo().join(".github/workflows").join(name);
-    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+    // A Windows checkout ends lines with CRLF; the readers here look for "\n" (job, pr_block).
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display())).replace("\r\n", "\n")
 }
 
 #[test]
