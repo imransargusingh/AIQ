@@ -87,7 +87,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-45 | DC-180, DC-171 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
 | P-46 | DC-183 | The hard store (`seed::hard`) does not hold: a Kind whose tips AIQ paused after an accuracy check, a team tool, a tool that keeps failing (it holds a signed-out one), a store that cannot be read, a refresh that fails. The loop draws light at 1280 px and dark at 720 px, not high contrast. The UI still runs on the TypeScript stand-in for the shell (review R9-3). | One of these states meets a screen nobody drew it on: the person is the first to see it, as with DC-083 to DC-086. |
 | P-47 | DC-184 | The old-store fixtures hold no analyses, labels, tips, deleted prompts or rows from a second computer, so an update step that loses only those passes. AIQ home reading a store before the core has updated it fails on formats before 13 (it shows an error until the core is up; how long was not measured). | A release changes a step that touches those rows, or a person opens AIQ home on an old store while the core cannot start. |
-| P-48 | DC-186 | Rule FAST (`automated::sent_by_turn_end_hook`) leaves out a message of 150 characters or more that was not pasted and reaches the hook within 15 s of the session's turn end. The live core applies it also when Copilot's own log says a person wrote the message (`service.rs`, `not_typed_gate`). A message the person sends while the agent works (`queued`) is delivered when the turn ends, and its prompt hook runs then, not when it was typed as the rule's `assume:` says: on one computer (2026-12-05, the Copilot sessions of 30 days, counts only) both queued messages whose hooks the log records had the prompt hook start under 5 s after the turn-end hook. None of that computer's 273 turn-opening messages had the rule's shape (its three queued messages were short), and Copilot's log alone told all 45 tool-written messages apart. The replay shows the loss on a session written by hand. The log's answer is also missing when the tool writes the message more than 5 s after the prompt hook started (`MATCH_AFTER_MS`; 3 of 257 on that computer, where other hooks on the event ran long). | A person sends a long follow-up while the agent works: the prompt is not stored, no screen shows it and no tip follows it. |
+| P-48 | DC-187 | Rule FAST (`automated::sent_by_turn_end_hook`) is still the guess where Copilot's log gives no answer: a session with no log in Copilot's folder, and a message Copilot writes more than 5 s after the prompt hook started (`copilot_log::MATCH_AFTER_MS`; 3 of 257 person messages on one computer, 2026-12-05, where other hooks on the event ran long). There a message of 150 characters or more that was not pasted and reaches the hook within 15 s of the session's turn end is left out, and a message the person queued while the agent worked has that shape (2 of 2 queued messages reached the hook under 5 s after the turn end). Whether a client with no log queues messages, and how often a late message is also long, is not measured. | A person sends a long follow-up while the agent works, in a session with no log or whose message Copilot writes late: the prompt is not stored, no screen shows it and no tip follows it. |
 | P-49 | DC-186 | The history import decides who wrote a turn by rules of its own (`import::claude_prompt`, `import::copilot_prompt`). It reads no `turnOrigin` and no `isCompactSummary`, so a turn the desktop app or a schedule started and a compaction summary count as typed. It skips a prompt sent with a picture, every `queued` message and every delivery word other than `idle` and `steering`. It counts a scheduled Copilot prompt in the session's typed turns. | A person imports history: turns nobody typed count as theirs, and prompts they sent with a picture or while the agent worked are missing from it. |
 | P-50 | DC-186 | The prompt check (`check::missed`) reads a tool's history through the import's reader and calls a session missed when the core has nothing of it. The core keeps nothing of a session in which it decided that every turn was a tool's. | Every turn of a session is a tool's by the live rules and typed by the import's rules (a desktop-app session with no project): the check reports prompts that never arrived, and none was lost. |
 | P-51 | DC-186 | Every recording under `evals/capture/recordings` is written by hand: no real log has been cleaned and replayed yet. A count over one computer's Copilot sessions of 30 days (`evals/capture/tools/survey.py`, 2026-12-05) found shapes no hand-written session holds: a prompt hook with no message after it (5), a person's turn with no prompt hook record (7 of 264 in logs that record hooks), a message written more than 5 s after its prompt hook started (3 of 257), a turn-end hook's message more than 5 s after the hook ended (3 of 24). Where a log does not record its hooks, the replay takes the hook's time from a measured window (`hook_windows_ms` in `evals/capture/fields.json`). Sessions of sub-agents, rule AGENT and the text the analysis is sent are outside the replay. No Claude Code log has been counted. | A tool writes a turn another way than the hand-written session says: the replay passes on a shape no tool writes, and the real shape is proven by nothing. |
@@ -3268,7 +3268,7 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Sweep:** the replay's first run over ten sessions written by hand (four Copilot, six Claude Code), five
   readers each. It found 18 places where a reader's answer differs from the session's own, in four groups, and
   nobody had listed one of them. Rule FAST leaves out a long message that Copilot's log calls the person's
-  (2 places) `open(P-48)`. The history import decides by rules of its own (13 places) `open(P-49)`. The prompt
+  (2 places) `closed(DC-187)`. The history import decides by rules of its own (13 places) `open(P-49)`. The prompt
   check calls a session missed when every turn of it was a tool's (1 place) `open(P-50)`. The import sets a
   Projects session aside whole (2 places; row P-6 of DC-043). Each place is a line of
   `evals/capture/known.json` with its row, and this entry changes none of them. 32 past bugs of this kind were
@@ -3277,7 +3277,7 @@ an area, read its rows here: they are what earlier work knew and left.
   session shows those `open(P-51)`. The last two switch off a check that the import makes in two places, and
   are red when both places are off. A count over one computer's Copilot sessions of 30 days (2026-12-05, counts
   only) is the first measure of what rule FAST takes for granted about a queued message, and it says the
-  opposite (row P-48). It also found four real shapes that no hand-written session holds (row P-51).
+  opposite (DC-187). It also found four real shapes that no hand-written session holds (row P-51).
 - **Control (tests):** `crates/aiq/src/capture_replay.rs`, on every recording under `evals/capture/recordings`
   (a cleaned log, who wrote each turn and when each hook ran, and Copilot's client name).
   `every_reader_counts_the_turns_a_person_wrote_in_every_recording` sends each log through the real hook code,
@@ -3298,3 +3298,36 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Rule:** a rule that reads a tool's log is proven on a recording of that log that keeps every value the
   rule reads, by every reader of the same fact, against an answer worked out apart from them. A difference
   between two readers is listed with its open row, or it fails.
+
+### DC-187 — A guess kept for turns no record answers runs after the record answered, and drops what it kept
+- **Signature:** 2026-12-05, the replay of DC-186 on a Copilot session written by hand: a 194-character follow-up
+  that the person queued while the agent worked was left out by the live core, and so by Home, at all three
+  timings, though Copilot's log said the person wrote it (`queued`, no `source`, no turn-end hook's text in it).
+  Rule FAST's own comment called it "the backstop where no log is read", but `not_typed_gate` ran it after
+  `typed_gate` had read the log and answered `Own`. Copilot delivers a queued message when the turn ends, so its
+  prompt hook runs just after the turn-end hook: on one computer's Copilot logs of 30 days, 2 of 2 queued
+  messages reached it under 5 s after, which is the rule's shape for a message of 150 characters or more. None
+  of that computer's 273 turn-opening messages had the shape (its queued messages were short), so no loss
+  happened there. Imran chose "Fix it, merge on green" on the card (2026-12-05).
+- **Why it survives:** the two gates decide alone. The log's answer only said "hold the prompt or go on"; it was
+  not a fact the next rule read. Each gate was tested apart: rule FAST on VS Code sessions with no log, the log's
+  answer on short prompts. No test sent a long message soon after a turn end through a session with a log. Home
+  reads only stored rows, so a fact the core did not store could not reach Home's copy of the rule.
+- **Sweep:** every rule of `automated::not_typed` that runs after the log's answer. TOOL, WRAP and AGENT read
+  what the log does not say (the hook's text, the session's first prompt) and stay. The core's other fallbacks
+  run only where no answer came: a prompt whose message never shows counts as the person's after `TURN_WAIT_MS`,
+  and a Claude Code record with no `turnOrigin` counts as the person's outside Projects. Home: live prompts
+  (fixed, by the stored fact) and imported Copilot prompts, which the import keeps only when the log calls them
+  the person's (fixed, same instance). Where the log gives no answer, rule FAST stays the guess: a session with
+  no log, and a message Copilot writes more than 5 s after the prompt hook started `open(P-48)`.
+- **Control (tests):** `a_long_message_queued_while_the_agent_works_counts_when_copilots_log_says_the_person_wrote_it`
+  (crates/aiq-core/tests/service.rs: counted and stored with `log_says_typed`; the same text whose message never
+  shows is still left out; a prompt the log did not answer carries no such fact).
+  `a_long_message_copilots_log_calls_the_persons_counts_right_after_a_turn_end` and
+  `an_imported_copilot_prompt_right_after_a_turn_end_counts` (crates/aiq-home/tests/snapshot.rs).
+  `not_typed_applies_the_rules_in_order` (the log's word lifts rule FAST only). The typed-turn library row
+  `queued-long-log-says-person` (evals/typed-turns/corpus.jsonl). The replay's two rows for this are gone from
+  `evals/capture/known.json`; with the old rule the replay fails at every timing of the core and Home. Each new
+  test was run red on the old code.
+- **Rule:** a fallback runs only where the answer it stands in for is missing, and every reader of that answer
+  reads the same stored fact.

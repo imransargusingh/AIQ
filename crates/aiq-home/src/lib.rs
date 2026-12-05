@@ -1627,9 +1627,14 @@ fn task_list_with_bars(
     // tool wrote ("[Scheduled prompt #N]", `<task-notification>`) counted as typed on the laptop store (2026-12-04).
     if !imp.is_empty() {
         let known = known_sessions(store)?;
+        // Every imported Copilot prompt is a message Copilot's log names as the person's (the import keeps only what
+        // `copilot_log::typed_message` calls typed), so rule FAST does not run on it either (DC-187).
         let view: Vec<TurnRow<'_>> = imp
             .iter()
-            .map(|r| (r.1.as_str(), r.2.as_str(), r.4, r.6.as_deref(), r.5.as_deref(), Some(r.3.as_str())))
+            .map(|r| {
+                let log_says_typed = r.1 == "copilot-cli";
+                (r.1.as_str(), r.2.as_str(), r.4, r.6.as_deref(), r.5.as_deref(), Some(r.3.as_str()), log_says_typed)
+            })
             .collect();
         let computer_of_session: std::collections::BTreeMap<(&str, &str), Option<&str>> =
             imp.iter().map(|r| ((r.1.as_str(), r.2.as_str()), r.6.as_deref())).collect();
@@ -1637,7 +1642,7 @@ fn task_list_with_bars(
             .iter()
             .map(|s| {
                 let who = computer_of_session.get(&(s.1.as_str(), s.2.as_str())).copied().flatten();
-                (s.1.as_str(), s.2.as_str(), s.3, who, None, None)
+                (s.1.as_str(), s.2.as_str(), s.3, who, None, None, false)
             })
             .collect();
         let keep = typed_mask(pack, &known, &counted_folders(store)?, &view, &ends);
@@ -1838,9 +1843,22 @@ fn counted_folders(store: &Store) -> R<BTreeSet<String>> {
     Ok(rules.into_iter().filter(|(_, r)| r == "include").map(|(f, _)| f).collect())
 }
 
+/// Live prompts from `from` on whose stored facts say Copilot's log named the person as the writer (`log_says_typed`,
+/// DC-187): rule FAST does not run on them, as in the core when it stored them. A row synced from a computer running an
+/// older AIQ has no such fact, and its own core already applied the rule.
+fn log_says_typed(store: &Store, from: i64) -> R<BTreeSet<String>> {
+    let mut st = q(store.raw().prepare(
+        "SELECT event_id FROM event
+         WHERE kind = 'prompt' AND ts_utc_ms >= ?1 AND json_extract(payload_meta, '$.log_says_typed') = 1",
+    ))?;
+    let ids = q(st.query_map([from], |r| r.get::<_, String>(0)))?;
+    ids.map(q).collect()
+}
+
 /// One prompt as the typed-turn rules read it: tool, session, time, computer (None = this one), text, folder key
-/// (None for a turn end, or when not recorded).
-type TurnRow<'a> = (&'a str, &'a str, i64, Option<&'a str>, Option<&'a str>, Option<&'a str>);
+/// (None for a turn end, or when not recorded), and whether Copilot's log named the person as the writer (a live prompt:
+/// stored by the core as `log_says_typed`; an imported Copilot prompt: always; a turn end: never).
+type TurnRow<'a> = (&'a str, &'a str, i64, Option<&'a str>, Option<&'a str>, Option<&'a str>, bool);
 
 /// Which rows are turns the person typed, by the one shared answer (`automated::not_typed`): rows in time order, `stops`
 /// the same sessions' turn ends (tool, session, computer, time) in time order. Rule AGENT holds for every prompt of a
@@ -1854,12 +1872,12 @@ fn typed_mask(
 ) -> Vec<bool> {
     use aiq_domain::automated::{PromptFacts, named_sessions, not_typed};
     let mut ends: std::collections::BTreeMap<(&str, &str, Option<&str>), Vec<i64>> = Default::default();
-    for (tool, session, ts, computer, _, _) in stops.iter().filter(|s| s.0 != "claude-code") {
+    for (tool, session, ts, computer, _, _, _) in stops.iter().filter(|s| s.0 != "claude-code") {
         ends.entry((tool, session, *computer)).or_default().push(*ts);
     }
     let mut first: BTreeSet<(&str, &str)> = BTreeSet::new();
     let mut agent: BTreeSet<(&str, &str)> = BTreeSet::new();
-    for (tool, session, _, _, text, _) in rows {
+    for (tool, session, _, _, text, _, _) in rows {
         if first.insert((tool, session))
             && text
                 .map(|t| named_sessions(t, session))
@@ -1871,7 +1889,7 @@ fn typed_mask(
         }
     }
     rows.iter()
-        .map(|(tool, session, ts, computer, text, folder)| {
+        .map(|(tool, session, ts, computer, text, folder, log_says_typed)| {
             let gap_ms = ends
                 .get(&(*tool, *session, *computer))
                 .and_then(|e| e[..e.partition_point(|t| t <= ts)].last().map(|t| ts - t));
@@ -1882,6 +1900,7 @@ fn typed_mask(
                 gap_ms,
                 agent_session: agent.contains(&(*tool, *session)),
                 counted_folder: folder.is_some_and(|f| counted.contains(f)),
+                log_says_typed: *log_says_typed,
             };
             not_typed(&facts).is_none()
         })
@@ -1894,13 +1913,19 @@ fn typed_mask(
 fn not_typed_out(store: &Store, pack: &PackV1, stops: &[LiveStop], rows: &mut Vec<LiveRow>) -> R<()> {
     let known = known_sessions(store)?;
     let keys: Vec<Option<String>> = rows.iter().map(|r| r.4.as_deref().map(folder_key)).collect();
+    let typed = match rows.first() {
+        Some(r) => log_says_typed(store, r.3)?,
+        None => BTreeSet::new(),
+    };
     let view: Vec<TurnRow<'_>> = rows
         .iter()
         .zip(&keys)
-        .map(|(r, k)| (r.1.as_str(), r.2.as_str(), r.3, r.6.as_deref(), r.5.as_deref(), k.as_deref()))
+        .map(|(r, k)| {
+            (r.1.as_str(), r.2.as_str(), r.3, r.6.as_deref(), r.5.as_deref(), k.as_deref(), typed.contains(&r.0))
+        })
         .collect();
     let ends: Vec<TurnRow<'_>> =
-        stops.iter().map(|s| (s.1.as_str(), s.2.as_str(), s.3, s.4.as_deref(), None, None)).collect();
+        stops.iter().map(|s| (s.1.as_str(), s.2.as_str(), s.3, s.4.as_deref(), None, None, false)).collect();
     let keep = typed_mask(pack, &known, &counted_folders(store)?, &view, &ends);
     let mut keep = keep.into_iter();
     rows.retain(|_| keep.next().unwrap_or(true));

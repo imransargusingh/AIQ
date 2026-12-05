@@ -16,6 +16,8 @@ One JSON object per line in `corpus.jsonl`:
 | `gap_ms` | Time since the session's last turn end, or `null` (none, or Claude Code, whose transcript decides). |
 | `pasted` | The prompt was pasted (`text::Features::pasted`). |
 | `agent_session` | Another session's agent started the session (rule AGENT). |
+| `counted_folder` | Optional: the folder is one the person counts ("Count this folder"): rule FAST does not apply. |
+| `log_says_typed` | Optional: Copilot's own log names the person as the turn's writer: rule FAST does not apply (DC-187). |
 | `expect` | What AIQ answers today: `typed`, `tool`, `envelope`, `agent` or `turn-end-hook`. |
 | `should` | The right answer. Differs from `expect` only on a known gap. |
 | `words` | Optional: the person's words AIQ must read out of a wrapper or envelope. |

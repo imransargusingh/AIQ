@@ -147,6 +147,9 @@ pub struct Service<C: Clock> {
     /// Copilot prompts whose log keeps the person's words apart from the text the hook sent (a mode's wrapper), by
     /// event id: stored instead of the hook's text (`copilot_log::turn_at`). Bounded.
     copilot_words: std::collections::HashMap<String, String>,
+    /// Copilot prompts whose log names the person as the turn's writer (`copilot_log::turn_at` answered `Own`), by event
+    /// id: rule FAST does not run on them, and the fact is stored with the prompt for Home (DC-187). Bounded.
+    log_typed: std::collections::HashSet<String>,
     /// When `recheck_held` last re-read sessions whose head is unwritten (core clock).
     head_rechecked_ms: i64,
     /// Project messages already counted as a person's turn, by hash, oldest first (`DELIVERED_KEY`); None until read.
@@ -494,6 +497,7 @@ impl<C: Clock> Service<C> {
             rc_force_own: Default::default(),
             rc_matched: Default::default(),
             copilot_words: Default::default(),
+            log_typed: Default::default(),
             head_rechecked_ms: 0,
             stale_rechecked_ms: 0,
             rc_delivered: None,
@@ -755,6 +759,7 @@ impl<C: Clock> Service<C> {
         // older hook and any other client. Markers from either pass are counted, so status shows both.
         // Copilot's log keeps what the person typed apart from a mode's wrapper the hook sent (`copilot_log::turn_at`).
         let logged = self.copilot_words.remove(&ev.event_id);
+        let log_typed = self.log_typed.remove(&ev.event_id);
         let clean = match &ev.body {
             EventBody::Prompt(_) if logged.is_some() => logged.as_deref().map(|w| aiq_domain::secrets::redact(w).0),
             // Rule WRAP: an envelope a person's message arrived in is stored as the person's own words.
@@ -774,7 +779,7 @@ impl<C: Clock> Service<C> {
                 let unwrapped = logged.is_some()
                     || p.text.as_deref().is_some_and(|t| person_words(t).is_some_and(|w| w.len() != t.len()));
                 let chars = if unwrapped { clean.as_deref().map_or(0, |t| t.chars().count() as u64) } else { p.chars };
-                let meta = serde_json::json!({
+                let mut meta = serde_json::json!({
                     "hook_event": "UserPromptSubmit",
                     "chars": chars,
                     "has_text": p.text.is_some(),
@@ -788,6 +793,11 @@ impl<C: Clock> Service<C> {
                     // stored text is the person's words alone (DC-165).
                     "mode": p.text.as_deref().and_then(aiq_domain::text::mode_of).map(aiq_domain::text::Mode::as_str),
                 });
+                // Copilot's log named the person as the writer: Home's rule FAST skips it too (DC-187). Written only
+                // when true, so every other prompt's facts stay as they were.
+                if log_typed {
+                    meta["log_says_typed"] = serde_json::Value::Bool(true);
+                }
                 (p.prompt_id.as_deref(), clean.as_deref(), Some(chars as i64), meta)
             }
             EventBody::Stop(s) => (
@@ -1778,6 +1788,12 @@ impl<C: Clock> Service<C> {
                 }
                 self.copilot_words.insert(ev.event_id.clone(), w);
             }
+            if turn == Turn::Own {
+                if self.log_typed.len() >= 1024 {
+                    self.log_typed.clear();
+                }
+                self.log_typed.insert(ev.event_id.clone());
+            }
             (turn, matched, None)
         } else {
             turn_at(&path, at, taken, TAIL_BYTES)
@@ -1876,6 +1892,7 @@ impl<C: Clock> Service<C> {
             gap_ms: if fast { last_stop.map(|s| ts - s) } else { None },
             agent_session: agent != AgentSession::No,
             counted_folder: fast && self.rc_included(ev)?,
+            log_says_typed: self.log_typed.contains(&ev.event_id),
         };
         match not_typed(&facts) {
             Some(NotTyped::Tool | NotTyped::Envelope) => Ok(Some(Gate::Skip("not-typed"))),

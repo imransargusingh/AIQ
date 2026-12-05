@@ -24,6 +24,7 @@ fn answer(r: &Value) -> &'static str {
         gap_ms: r["gap_ms"].as_i64(),
         agent_session: r["agent_session"].as_bool().unwrap_or(false),
         counted_folder: r["counted_folder"].as_bool().unwrap_or(false),
+        log_says_typed: r["log_says_typed"].as_bool().unwrap_or(false),
     };
     match not_typed(&facts) {
         None => "typed",

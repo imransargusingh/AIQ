@@ -2,14 +2,6 @@
   "about": "Every place where a reader of 'did a person write this turn' and a recording differ today. The replay (crates/aiq/src/capture_replay.rs) fails on a difference that is not listed here, and on a listed one that is gone: delete its row with the fix. A row with no `when` holds at every timing of the live replay. `promise` is the row of the register's Open promises table (docs/lessons/defect-classes.md) that says what is open; README.md here says how to read a row.",
   "differences": [
     {
-      "recording": "copilot/hand-cli-plain", "reader": "core", "today": "left out", "lines": [20], "promise": "P-48",
-      "why": "Rule FAST (automated::sent_by_turn_end_hook): 150 or more characters, not pasted, within 15 s of the session's turn end read as a turn-end hook's text. The rule runs even when Copilot's own log says the person wrote the message (delivery `queued`, no source, no hook's output in it). The message was sent while the agent worked; its prompt hook is taken to run when Copilot delivers it, at the turn's end."
-    },
-    {
-      "recording": "copilot/hand-cli-plain", "reader": "home", "today": "left out", "lines": [20], "promise": "P-48",
-      "why": "The core stored nothing for it (the row above), so no page can show it."
-    },
-    {
       "recording": "copilot/hand-cli-plain", "reader": "import", "today": "left out", "lines": [11, 20], "promise": "P-49",
       "why": "The import keeps `idle` and `steering` messages only (import::copilot_prompt), so that a turn-end hook's `queued` message is never imported (DC-163). A message the person sent while the agent worked is `queued` too, and goes with it."
     },

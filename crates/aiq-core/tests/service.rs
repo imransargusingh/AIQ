@@ -2446,6 +2446,76 @@ fn copilot_turns_the_tool_wrote_are_read_from_its_log_and_left_out() {
     );
 }
 
+// DC-187: a long message the person sends while the agent works is queued, and Copilot delivers it at the turn's
+// end, so its prompt hook runs 2 s after the turn-end hook (laptop logs 2026-12-05: 2 of 2 queued messages under 5 s).
+// Rule FAST took it for a turn-end hook's text and left it out, though Copilot's log said the person wrote it. The log's
+// word wins and is stored with the prompt. Where no log answers (its message never shows), the rule still runs.
+#[test]
+fn a_long_message_queued_while_the_agent_works_counts_when_copilots_log_says_the_person_wrote_it() {
+    let mut h = H::new();
+    let home = TempDir::new().unwrap();
+    h.svc().set_copilot_home(home.path().to_owned());
+    let log = home.path().join("session-state").join("sess-q").join("events.jsonl");
+    std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+    std::fs::write(&log, "").unwrap();
+    let queued = "While you are at it, move the retry settings into the config file, keep the old names working for \
+                  one release, and tell me which call sites still read them directly.";
+    assert!(queued.len() >= aiq_domain::automated::FAST_MIN_CHARS);
+    // The prompt hook `gap` ms on, with the message Copilot writes 13 ms after it (or none).
+    let send = |h: &mut H, gap: i64, text: &str, delivery: Option<&str>| {
+        h.clock.advance(gap);
+        if let Some(d) = delivery {
+            use std::io::Write;
+            let ts = format_rfc3339_ms(h.clock.now().utc_ms + 13);
+            let m = serde_json::json!({"type":"user.message","timestamp":ts,"data":{"content":text,"delivery":d}});
+            let mut f = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+            writeln!(f, "{m}").unwrap();
+        }
+        let id = h.id();
+        let body = EventBody::Prompt(PromptPayload {
+            text: Some(text.into()),
+            chars: text.len() as u64,
+            prompt_id: None,
+            truncated: false,
+        });
+        let e = ev_on("copilot-cli", &id, "sess-q", h.clock.now().utc_ms, body);
+        h.svc().ingest(&e, None);
+    };
+    let meta = |h: &mut H| -> String {
+        h.svc()
+            .store()
+            .raw()
+            .query_row(
+                "SELECT payload_meta FROM event WHERE kind = 'prompt' ORDER BY ts_utc_ms DESC LIMIT 1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    send(&mut h, MIN, "fix the flaky login test", Some("idle"));
+    h.clock.advance(MIN);
+    h.cp_stop("sess-q");
+    send(&mut h, 2_000, queued, Some("queued"));
+    assert_eq!((h.prompts(), h.stops()), (2, 1), "the log says the person wrote it: counted");
+    assert!(meta(&mut h).contains("\"log_says_typed\":true"), "stored for Home: {}", meta(&mut h));
+
+    // The same text where the log never shows a message: the person's after the wait, but rule FAST still runs.
+    h.clock.advance(MIN);
+    h.cp_stop("sess-q");
+    send(&mut h, 2_000, queued, None);
+    h.clock.advance(11_000);
+    h.svc().recheck_held();
+    assert_eq!((h.prompts(), h.stops()), (2, 2), "no log's word: rule FAST leaves it out");
+
+    // A short prompt whose message never shows: the person's after the wait, stored without the log's word.
+    h.clock.advance(MIN);
+    send(&mut h, 0, "and update the docs", None);
+    h.clock.advance(11_000);
+    h.svc().recheck_held();
+    assert_eq!(h.prompts(), 3);
+    assert!(!meta(&mut h).contains("log_says_typed"), "only a prompt the log answered carries it: {}", meta(&mut h));
+}
+
 // A Copilot session with no log (a sub-agent's, or a computer whose Copilot home AIQ can't see) keeps the rules it had:
 // its prompts are counted at once, with no wait.
 #[test]
