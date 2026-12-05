@@ -1209,7 +1209,14 @@ for (const [fixture, width, theme] of [["full", 1280, undefined], ["tour", 1280,
 
 for (const theme of ["light", "dark", "contrast"]) {
   await test(`Right now card: the open task's estimate per turn, rung in words, tip at its turn, no axe violations (${theme})`, async () => {
-    const page = await open("live", { theme: theme === "light" ? undefined : theme });
+    // The stand-in serves the open task's own page, not analyzed yet, as the real core does for a live task.
+    const liveSnap = JSON.parse(readFileSync(join(fixtures, "live.json"), "utf8"));
+    const row = liveSnap.tasks.find((x) => x.task_id === liveSnap.live[0].task_id);
+    const editTask = (d) => {
+      d.task = row;
+      d.analysis = { ...d.analysis, state: "open", closes_ms: liveSnap.now_ms + 30 * 60_000 };
+    };
+    const page = await open("live", { theme: theme === "light" ? undefined : theme, editTask });
     const card = page.getByTestId("right-now");
     const t = await card.innerText();
     assert.match(t, /Right now · Writing a spec or PRD/);
@@ -1225,8 +1232,17 @@ for (const theme of ["light", "dark", "contrast"]) {
     assert.deepEqual(await axe(page), []);
     if (shots) await page.screenshot({ path: join(shots, `right-now-${theme}.png`) });
     if (theme === "light") {
-      await card.getByRole("button", { name: "Open task" }).click();
-      await page.waitForFunction(() => location.hash.startsWith("#task/"));
+      // The task's name is a link to its page (Imran 2026-12-05), as is "See task details".
+      const name = card.locator("h2").getByRole("link", { name: "Writing a spec or PRD" });
+      const href = await name.getAttribute("href");
+      assert.match(href ?? "", /^#task\//);
+      await name.click();
+      await page.waitForFunction((h) => location.hash === h, href);
+      // An open task's page says when it will be analyzed: never an empty or "isn't listed" page.
+      const state = await page.getByTestId("analysis-state").innerText();
+      assert.match(state, /Not analyzed yet\.\s*AIQ analyzes a task once it has been quiet for 30 minutes, so this one after/);
+      assert.doesNotMatch(await page.locator("body").innerText(), /isn't listed any more/);
+      assert.deepEqual(await axe(page), []);
     }
     assert.deepEqual(page.errors, []);
     await page.context().close();
@@ -1418,7 +1434,7 @@ for (const theme of ["light", "dark", "contrast"]) {
       assert.equal(await tabs.nth(0).getAttribute("aria-selected"), "true", "wraps to the first");
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("role")), "tab");
       await page.keyboard.press("ArrowLeft");
-      await panel.getByRole("button", { name: "Open task" }).click();
+      await panel.getByRole("button", { name: "See task details" }).click();
       await page.waitForFunction(() => location.hash.startsWith("#task/"));
     }
     assert.deepEqual(page.errors, []);

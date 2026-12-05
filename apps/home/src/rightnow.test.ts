@@ -117,3 +117,22 @@ describe("Right now across computers (Imran 2026-11-14)", () => {
     expect(q.silent).toEqual([]);
   });
 });
+
+import { what } from "./pages/RightNow";
+import { jobOf, NOT_CLASSIFIED } from "./format";
+import type { TaskRow } from "./types";
+
+describe("Right now names a task as the Tasks list does (Imran 2026-12-05)", () => {
+  const base = live[0];
+  it("never names a task with words that read as a button", () => {
+    const bare = { ...base, kind: null, job: null } as Live;
+    expect(what(bare)).toBe(NOT_CLASSIFIED);
+    expect(what(bare)).not.toMatch(/^open/i);
+  });
+  it("uses the kind, else the job, the same words the list shows", () => {
+    expect(what({ ...base, kind: "Fixing a bug" } as Live)).toBe("Fixing a bug");
+    const jobOnly = { ...base, kind: null, job: "code_change" } as Live;
+    const row = { job: null, so_far: { job: "code_change", kind: null } } as unknown as TaskRow;
+    expect(what(jobOnly)).toBe(jobOf(row));
+  });
+});
