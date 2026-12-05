@@ -1274,6 +1274,8 @@ summary: >-
   Settings rows for the affected tools, all from one blocked state, and that working or paused shows none of them.
 - **Rule:** when two surfaces describe the same tool, derive both from one reader, and say on each what the other
   one knows.
+- **Class control (2026-12-05):** `crates/aiq-home/tests/one_fact.rs` reads one store through the core's readers and
+  AIQ home's, fact by fact. See DC-171.
 
 ### DC-071 — An install that copies over a running exe, and a failure that says no reason
 - **Signature:** 2026-11-13, Imran's Devbox. Four installs failed in upgrade-log.txt with `AIQ-UPGRADE-SWAP: ...
@@ -1402,6 +1404,8 @@ summary: >-
   red with the old filter); e2e "nothing open: the other computer's newer turn is named"; unit "keeps this
   computer's last turn and names the other computer's".
 - **Rule:** reads that sit together on one surface share one scope, or each says its scope on screen.
+- **Class control (2026-12-05):** `crates/aiq-home/tests/one_fact.rs` seeds another computer's task by a real change
+  file and reads it on Home's analysis card and on the task's page. See DC-171.
 
 ### DC-079 — A design proven with two parties that silently assumes two
 - **Signature:** 2026-11-14, Imran connected a third computer (a second Devbox). Measured on the laptop: it synced
@@ -2415,6 +2419,25 @@ summary: >-
   (`AIQ-UPDATE-NOT-NEWER`).
   Both readers now ask `update::worth_offering`. Test: `a_waiting_release_is_said_only_where_aiq_home_offers_it`
   (crates/aiq-core/src/presence.rs) puts one update state before both (red before: a 0.1.83 build said "0.1.83").
+- **Class control (2026-12-05, test-gap review, finding 1):** each instance here, and DC-070 and DC-078 before it,
+  got a test that opens that one fact on both screens. Nothing looked for the next pair.
+  `crates/aiq-home/tests/one_fact.rs` now writes one store the way a running AIQ writes it (prompts and turn ends
+  through the core's `ingest`, Copilot's session log, labels and analyses as `aiq label` and `aiq analyze` store them,
+  another computer's task by a real change file) and reads it in the same test through the core's readers
+  (`aiq status`, the status line, the coaching cache) and AIQ home's (the snapshot and a task's page). Read this way:
+  an open task's kind, its rung and its estimate, a kind's row and its milestone, the tasks waiting for analysis, a
+  task's prompt count, the prompts left out today, paused, tips today, the daily limit and the tip counts.
+  Running it found twelve reader pairs that answer differently today. Each is a line in the file's `KNOWN` list, with
+  what each reader says. They are the owner's decisions, not faults fixed here: an open task's kind on the card and
+  the list against the tip path (three label cases); a progress check's rung; "could reach", a kind's row and a
+  milestone the status line announced, for a kind with a task Home leaves out; another computer's task "queued" on its
+  page; a turn-end hook's prompt that the card counts and the list does not (two cases); and paused, which Home reads
+  from the file and the core from its setting (two cases, and in one the core stores nothing while Home says AIQ is
+  running). A difference nobody listed fails, and a listed one that has gone fails until its line is deleted (DC-170's
+  rule). Red first: sixteen planted faults, twelve in a reader and four in the list, each failed the intended test.
+  A new reader of one of these facts, or a new fact shown in two places, is added to that file.
+  Not covered: the analysis queue (inside the `aiq` program), what the UI combines itself, the text the `aiq`
+  commands print, the VS Code and Claude Code readers, and a day's edge in a time zone other than UTC.
 
 ### DC-172 — A promise of "never blank" kept only on the fast path, so a slow answer still shows nothing
 - **Signature:** 2026-12-04, 0.1.82 bump PR #363, Windows release run: `e2e_copilot_tip_stays_until_opened_setting`
