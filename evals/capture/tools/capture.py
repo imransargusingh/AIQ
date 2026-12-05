@@ -12,6 +12,10 @@ times are replaced. No character of a log reaches a recording unless it is on a 
 `clean` writes the cleaned log and, beside it, recording.json: who wrote each turn and when each hook ran, both
 worked out here from the raw log. `check` reads a cleaned tree with rules written apart from the cleaning, and
 fails on any value the cleaning may not write. Inputs are only read; standard library only.
+
+A recording can be a cut of a long Copilot session (`window`, `cut`; survey.py's `record` makes them): a few turns
+around one message, of which it shows only the records a reader of "who wrote this turn" reads. Every record it
+does not show is still counted, with its size, so the cut sits as deep in the file as the turns did.
 """
 import datetime as dt
 import json
@@ -114,6 +118,37 @@ def is_stop_hook_end(r):
     d = r.get("data")
     return (r.get("type") == "hook.end" and isinstance(d, dict) and isinstance(d.get("hookType"), str)
             and d["hookType"].lower().endswith("stop"))
+
+
+def parse(lines):
+    """Each line as a JSON object; `{}` for a line that is none."""
+    raw = []
+    for line in lines:
+        try:
+            r = json.loads(line)
+        except ValueError:
+            r = None
+        raw.append(r if isinstance(r, dict) else {})
+    return raw
+
+
+def shown_in_a_cut(r):
+    """The Copilot records a cut shows: the ones a reader of "who wrote this turn" reads. That is each message, each
+    turn end, the runs of the two hooks AIQ installs, a turn-end hook's words and the session's start. A tool call, a
+    sub-agent's start and every other hook are counted in a line of their own, not shown."""
+    kind, d = r.get("type"), r.get("data")
+    if kind in ("session.start", "user.message", "assistant.turn_end"):
+        return True
+    hook = d.get("hookType") if kind in ("hook.start", "hook.end") and isinstance(d, dict) else None
+    return isinstance(hook, str) and (hook in HOOK_EVENTS or hook.lower().endswith("stop"))
+
+
+def cut(raw, keep):
+    """The records a cut of `raw` to the window `keep` (first record, the one after the last) shows, each in its
+    place, and `{}` in the place of every other: the session's first `session.start`, and inside the window the
+    records `shown_in_a_cut` names."""
+    opening = next((i for i, r in enumerate(raw) if r.get("type") == "session.start"), None)
+    return [r if i == opening or (keep[0] <= i < keep[1] and shown_in_a_cut(r)) else {} for i, r in enumerate(raw)]
 
 
 class Cleaner:
@@ -334,18 +369,15 @@ class Cleaner:
             return f"C:\\work\\folder-{self.number('folder', v)}" if isinstance(v, str) else DROP
         raise ValueError(f"fields.json names a kind this tool does not know: {kind}")
 
-    def clean(self, lines):
-        """Raw log lines to cleaned records, and for each raw line the cleaned line it became (1-based).
-        Records of a type AIQ does not read are kept as one line per run, with their size, so that the file a
-        test writes from the recording grows as the real one did."""
-        raw = []
-        for line in lines:
-            try:
-                r = json.loads(line)
-            except ValueError:
-                r = None
-            raw.append(r if isinstance(r, dict) else {})
-        first = next((t for t in (parse_time(r.get("timestamp")) for r in raw) if t is not None), None)
+    def clean(self, lines, keep=None):
+        """Raw log lines to cleaned records, for each raw line the cleaned line it became (1-based), and the raw
+        records the recording shows. Records of a type AIQ does not read are kept as one line per run, with their
+        size, so that the file a test writes from the recording grows as the real one did. With `keep` the recording
+        is a cut (`cut`): a record it does not show is counted in such a line too, and is `{}` in the raw records
+        returned. `self.whole` holds every raw record."""
+        self.whole = parse(lines)
+        raw = self.whole if keep is None else cut(self.whole, keep)
+        first = next((t for t in (parse_time(r.get("timestamp")) for r in self.whole) if t is not None), None)
         self.delta = (first - BASE) if first else dt.timedelta(0)
         if self.tool == "copilot":
             # Before any message is cleaned: a message can repeat a hook's words, wherever the hook's record is.
@@ -357,8 +389,10 @@ class Cleaner:
                             head = f"<turn-end hook text {len(self.hook_texts) + 1}>"
                             self.hook_texts[s] = head + "." * max(0, len(s) - len(head))
         out, where = [], []
-        for line, r in zip(lines, raw):
+        for line, r, real in zip(lines, raw, self.whole):
             rec = self.value(self.root, r)
+            if r is not real and self.time(real.get("timestamp")) is not DROP:
+                rec["timestamp"] = self.time(real.get("timestamp"))
             size = len(line.encode("utf-8"))
             if rec.get("type") in (None, OTHER):
                 filler = {"type": OTHER, "bytes": size, "records": 1}
@@ -523,47 +557,74 @@ def in_order(hooks):
     return [h for _, _, h in sorted(hooks, key=lambda h: (h[0], h[1]))]
 
 
-def copilot_hooks(raw, where, delta):
+def message_of(runs, n, messages, end):
+    """The message the n-th recorded run of the prompt hooks ran for: the first that opens a turn after the run's
+    first record and before the next run's (`end` after the last run). None when the log shows none."""
+    limit = runs[n + 1][0] if n + 1 < len(runs) else end
+    return next((i for i in messages if runs[n][0] < i < limit), None)
+
+
+def window(raw, anchor, before=1):
+    """The part of a Copilot log a cut around record `anchor` keeps, as (first record, the one after the last): from
+    the start of the turn `before` turns ahead of the anchor's own to the start of the turn after it. So the turn end
+    and the turn-end hook that a rule measures a turn from are inside. A turn starts at the first record of its prompt
+    hooks' run where the log records one, else at the message that opens it."""
+    messages = [i for i, r in enumerate(raw) if turn_message(r)]
+    runs = hook_runs(raw)["prompt"]
+    hooked = {message_of(runs, n, messages, len(raw)): run[0] for n, run in enumerate(runs)}
+    starts = [hooked.get(i, i) for i in messages]
+    own = max((k for k, start in enumerate(starts) if start <= anchor), default=None)
+    if own is None:
+        return 0, starts[0] if starts else len(raw)
+    return starts[max(0, own - before)], starts[own + 1] if own + 1 < len(starts) else len(raw)
+
+
+def hooks_logged_from(raw):
+    """Where a Copilot log starts to record hook runs: its first record of any hook, or None for a log with none.
+    One session can run for weeks under several Copilot versions, and its log can start before hooks were written
+    to it; from the first hook record on, a turn with no run of a hook had none."""
+    return next((i for i, r in enumerate(raw) if r.get("type") in ("hook.start", "hook.end")), None)
+
+
+def copilot_hooks(raw, where, delta, whole=None):
     """Every run of AIQ's two Copilot hooks, as the replay sends them. `recorded`: the log holds the hook's own
-    start and end. `assumed`: this log has no record of that hook, so one is taken to have run for every message
-    that opens a turn (measured 2026-11-03: 36 of 38 did), inside the window ../fields.json gives and never before
-    the end of the turn before it, and one turn end at each turn's last `assistant.turn_end`."""
+    start and end. `assumed`: the turn was written before the log recorded any hook (`hooks_logged_from`), so a
+    prompt hook is taken to have run for the message that opens it (measured 2026-11-03: 36 of 38 did), inside the
+    window ../fields.json gives and never before the end of the turn before it, and a turn end at the turn's last
+    `assistant.turn_end`. A turn written after the log's first hook record has the runs the log records and no
+    other. For a cut, `whole` is the whole log: where it starts to record hooks is not the cut's to say."""
     runs = hook_runs(raw)
+    logged = hooks_logged_from(raw if whole is None else whole)
     messages = [i for i, r in enumerate(raw) if turn_message(r)]
     hooks = []
-    if runs["prompt"]:
-        for n, (first, _, start, end) in enumerate(runs["prompt"]):
-            limit = runs["prompt"][n + 1][0] if n + 1 < len(runs["prompt"]) else len(raw)
-            line = next((where[i] for i in messages if first < i < limit), None)
-            hooks.append((start, 1, {"event": "prompt", "line": line, "from": iso(start - delta),
-                                     "to": iso(end - delta), "basis": "recorded"}))
-    else:
-        lo, hi = FIELDS["hook_windows_ms"]["copilot"]
-        ended = None
-        for i, r in enumerate(raw):
-            t = parse_time(r.get("timestamp"))
-            if r.get("type") == "assistant.turn_end" and r.get("agentId") is None and t is not None:
-                ended = t
-            if i not in messages:
-                continue
-            # A message sent while the agent worked is delivered once that turn has ended, and Copilot runs the
-            # turn-end hooks first (one can block the end): the prompt hook did not start before the turn's end.
-            start = max(t + ms(lo), ended) if ended is not None and ended <= t else t + ms(lo)
-            hooks.append((start, 1, {"event": "prompt", "line": where[i], "from": iso(start - delta),
-                                     "to": iso(max(start, t + ms(hi)) - delta), "basis": "assumed"}))
-    if runs["stop"]:
-        for _, _, start, end in runs["stop"]:
-            hooks.append((start, 0, {"event": "stop", "from": iso(start - delta), "to": iso(end - delta),
-                                     "basis": "recorded"}))
-    else:
-        for n, i in enumerate(messages):
-            limit = messages[n + 1] if n + 1 < len(messages) else len(raw)
-            ends = [parse_time(r.get("timestamp")) for r in raw[i + 1:limit]
-                    if r.get("type") == "assistant.turn_end" and r.get("agentId") is None]
-            ends = [t for t in ends if t is not None]
-            if ends:
-                hooks.append((ends[-1], 0, {"event": "stop", "from": iso(ends[-1] - delta),
-                                            "to": iso(ends[-1] - delta), "basis": "assumed"}))
+    for n, (_, _, start, end) in enumerate(runs["prompt"]):
+        i = message_of(runs["prompt"], n, messages, len(raw))
+        hooks.append((start, 1, {"event": "prompt", "line": None if i is None else where[i],
+                                 "from": iso(start - delta), "to": iso(end - delta), "basis": "recorded"}))
+    for _, _, start, end in runs["stop"]:
+        hooks.append((start, 0, {"event": "stop", "from": iso(start - delta), "to": iso(end - delta),
+                                 "basis": "recorded"}))
+    lo, hi = FIELDS["hook_windows_ms"]["copilot"]
+    ended = None
+    for i, r in enumerate(raw):
+        t = parse_time(r.get("timestamp"))
+        if r.get("type") == "assistant.turn_end" and r.get("agentId") is None and t is not None:
+            ended = t
+        if i not in messages or (logged is not None and logged < i):
+            continue
+        # A message sent while the agent worked is delivered once that turn has ended, and Copilot runs the
+        # turn-end hooks first (one can block the end): the prompt hook did not start before the turn's end.
+        start = max(t + ms(lo), ended) if ended is not None and ended <= t else t + ms(lo)
+        hooks.append((start, 1, {"event": "prompt", "line": where[i], "from": iso(start - delta),
+                                 "to": iso(max(start, t + ms(hi)) - delta), "basis": "assumed"}))
+        limit = next((k for k in messages if k > i), len(raw))
+        ends = [parse_time(x.get("timestamp")) for x in raw[i + 1:limit]
+                if x.get("type") == "assistant.turn_end" and x.get("agentId") is None]
+        ends = [x for x in ends if x is not None]
+        # The log can start to record hooks inside this turn: then its turn end is one of the recorded runs.
+        if ends and not any(i < first < limit for first, _, _, _ in runs["stop"]):
+            hooks.append((ends[-1], 0, {"event": "stop", "from": iso(ends[-1] - delta), "to": iso(ends[-1] - delta),
+                                        "basis": "assumed"}))
     return in_order(hooks)
 
 
@@ -686,20 +747,44 @@ def write_recording(target, tool, records, about):
     return about | lists
 
 
-def clean_copilot(folder, out, name, by_hand=False):
+def same_answers(whole, shown):
+    """True when every turn a cut shows is still whose it is in the whole log. A cut can leave out the record that
+    says who wrote a turn: a turn-end hook's words, which a later message repeats."""
+    places = range(len(whole))
+    answers = {t["line"]: t for t in copilot_turns(whole, places)}
+    return all(answers[t["line"]] == t for t in copilot_turns(shown, places))
+
+
+def clean_copilot(folder, out, name, by_hand=False, keep=None, before_aiq=False):
+    """One Copilot session as a recording; with `keep` (first raw record, the one after the last: `window`), a cut
+    of it. `part` in recording.json then says which records of how many the cut shows. `before_aiq`: every turn it
+    shows was written before AIQ stored its first prompt on that computer (survey.py's `record` asks a copy of the
+    store). No hook of AIQ's ran for those turns, so recording.json says `before_aiq` and holds no hook run, not even
+    an assumed one; a log that records a run of either hook AIQ installs there is refused."""
+    lines = read_lines(os.path.join(folder, "events.jsonl"))
     cleaner = Cleaner("copilot")
-    records, where, raw = cleaner.clean(read_lines(os.path.join(folder, "events.jsonl")))
+    records, where, raw = cleaner.clean(lines, keep)
+    if not same_answers(cleaner.whole, raw):
+        raise ValueError("the cut leaves out the record that says who wrote one of its turns: widen the window")
+    hooks = copilot_hooks(raw, where, cleaner.delta, cleaner.whole)
+    if before_aiq and any(h["basis"] == "recorded" for h in hooks):
+        raise ValueError("the log records a run of a hook AIQ installs before AIQ stored its first prompt")
     client = client_name(folder)
     target = os.path.join(out, "copilot", name)
-    about = write_recording(target, "copilot", records, {
+    about = {
         "tool": "copilot",
         "surface": "vscode" if (client or "").startswith("vscode") else "copilot-cli",
         "client": client,
         "tool_version": first_word(records, "data.copilotVersion", None),
         "source": SOURCES[by_hand],
         "turns": copilot_turns(raw, where),
-        "hooks": copilot_hooks(raw, where, cleaner.delta),
-    })
+        "hooks": [] if before_aiq else hooks,
+    }
+    if before_aiq:
+        about["before_aiq"] = True
+    if keep is not None:
+        about["part"] = {"from": keep[0] + 1, "to": keep[1], "of": len(lines)}
+    about = write_recording(target, "copilot", records, about)
     if client is not None:
         write(os.path.join(target, "workspace.yaml"), f"client_name: {client}\n")
     return about
@@ -884,7 +969,17 @@ def check_about(tool, path, lines):
     }
     problems = [f"{path}: {key}: not a value the cleaning writes" for key, ok in rules.items()
                 if key not in about or not ok(about[key])]
-    if set(about) - set(rules):
+    # A cut says which of the session's records it shows: three counts.
+    count = lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 1
+    part = about.get("part")
+    if "part" in about and not (tool == "copilot" and isinstance(part, dict) and set(part) == {"from", "to", "of"}
+                                and all(count(v) for v in part.values()) and part["from"] <= part["to"] <= part["of"]):
+        problems.append(f"{path}: part: not a value the cleaning writes")
+    # A recording of turns written before AIQ stored its first prompt: no hook of AIQ's ran for them.
+    if "before_aiq" in about and not (tool == "copilot" and about["before_aiq"] is True and about.get("hooks") == []
+                                      and about.get("source") == "recorded"):
+        problems.append(f"{path}: before_aiq: not a value the cleaning writes")
+    if set(about) - set(rules) - {"part", "before_aiq"}:
         problems.append(f"{path}: holds a field the cleaning does not write")
     return problems
 

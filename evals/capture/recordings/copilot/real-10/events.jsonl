@@ -1,0 +1,38 @@
+{"type":"session.start","timestamp":"2026-01-01T00:00:00.000Z","data":{"context":{"cwd":"C:\\work\\folder-1"},"startTime":"2025-12-31T23:59:59.913Z","copilotVersion":"1.0.118-2"},"bytes":972}
+{"type":"<other>","bytes":3266,"records":9,"timestamp":"2026-01-01T00:01:22.604Z"}
+{"type":"hook.start","timestamp":"2026-01-01T00:01:22.731Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-1","input":{"prompt":"<text 1>........................................................................................................................."}},"bytes":615}
+{"type":"hook.end","timestamp":"2026-01-01T00:01:22.798Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-1"},"bytes":267}
+{"type":"user.message","timestamp":"2026-01-01T00:01:22.811Z","data":{"source":"memory","content":"","transformedContent":"<text 2>.............................................................."},"bytes":400}
+{"type":"<other>","bytes":611,"records":1,"timestamp":"2026-01-01T00:01:22.812Z"}
+{"type":"user.message","timestamp":"2026-01-01T00:01:22.812Z","data":{"delivery":"idle","content":"<text 1>.........................................................................................................................","transformedContent":"<text 3>............................................................................................................................................................................................."},"bytes":870}
+{"type":"<other>","bytes":237886,"records":18,"timestamp":"2026-01-01T00:02:03.565Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:02:03.617Z","data":{},"bytes":184}
+{"type":"<other>","bytes":95219,"records":11,"timestamp":"2026-01-01T00:02:24.355Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:02:24.391Z","data":{},"bytes":184}
+{"type":"<other>","bytes":92051,"records":13,"timestamp":"2026-01-01T00:02:36.130Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:02:36.166Z","data":{},"bytes":184}
+{"type":"<other>","bytes":35556,"records":7,"timestamp":"2026-01-01T00:02:49.705Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:02:49.740Z","data":{},"bytes":184}
+{"type":"<other>","bytes":91399,"records":7,"timestamp":"2026-01-01T00:03:05.698Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:03:05.737Z","data":{},"bytes":184}
+{"type":"<other>","bytes":75202,"records":11,"timestamp":"2026-01-01T00:03:11.398Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:03:11.434Z","data":{},"bytes":184}
+{"type":"<other>","bytes":40234,"records":11,"timestamp":"2026-01-01T00:03:19.642Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:03:19.680Z","data":{},"bytes":184}
+{"type":"<other>","bytes":72237,"records":11,"timestamp":"2026-01-01T00:03:24.567Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:03:24.604Z","data":{},"bytes":184}
+{"type":"<other>","bytes":31623,"records":7,"timestamp":"2026-01-01T00:03:34.597Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:03:34.635Z","data":{},"bytes":184}
+{"type":"<other>","bytes":25020,"records":3,"timestamp":"2026-01-01T00:03:47.823Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:03:47.825Z","data":{},"bytes":184}
+{"type":"hook.start","timestamp":"2026-01-01T00:03:47.836Z","data":{"hookType":"agentStop","hookInvocationId":"id-2","input":{}},"bytes":627}
+{"type":"hook.end","timestamp":"2026-01-01T00:03:47.884Z","data":{"hookType":"agentStop","hookInvocationId":"id-2"},"bytes":257}
+{"type":"hook.start","timestamp":"2026-01-01T00:03:48.326Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-3","input":{"prompt":"<system_notification> <text 4>......................................................................"}},"bytes":590}
+{"type":"hook.end","timestamp":"2026-01-01T00:03:48.359Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-3"},"bytes":267}
+{"type":"<other>","bytes":45017,"records":11,"timestamp":"2026-01-01T00:03:52.586Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:03:52.636Z","data":{},"bytes":184}
+{"type":"<other>","bytes":51097,"records":4,"timestamp":"2026-01-01T00:04:23.013Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:04:23.014Z","data":{},"bytes":184}
+{"type":"hook.start","timestamp":"2026-01-01T00:04:23.029Z","data":{"hookType":"agentStop","hookInvocationId":"id-4","input":{}},"bytes":627}
+{"type":"hook.end","timestamp":"2026-01-01T00:04:23.062Z","data":{"hookType":"agentStop","hookInvocationId":"id-4"},"bytes":257}
+{"type":"<other>","bytes":15266,"records":2,"timestamp":"2026-01-01T18:14:51.371Z"}

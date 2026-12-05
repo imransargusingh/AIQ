@@ -13,7 +13,7 @@ import unittest
 
 import capture
 import survey
-from test_capture import P, at, copilot_session, line, message
+from test_capture import P, at, copilot_session, line, long_session, message
 
 LONG = f"{P} " + "please go through every service and make each retry use the same helper " * 3
 
@@ -50,14 +50,17 @@ def counts_of(records, **more):
 
 def with_store(records, prompts, copied_after_ms):
     """The session's counts beside a store that holds `prompts`: (ms after the session's first second, AIQ's
-    version), copied `copied_after_ms` after that second."""
+    version, and the mode AIQ kept when it kept one), copied `copied_after_ms` after that second."""
     first = round(capture.parse_time(at(1)).timestamp() * 1000)
     with tempfile.TemporaryDirectory() as top:
         folder = write_session(top, "s-1", records)
         store = sqlite3.connect(os.path.join(top, "aiq.db"))
-        store.execute("CREATE TABLE event (kind TEXT, surface_session_id TEXT, ts_utc_ms INTEGER, collector_version TEXT)")
-        store.executemany("INSERT INTO event VALUES ('prompt', 's-1', ?, ?)", [(first + ms, v) for ms, v in prompts])
-        counts, _ = survey.survey_session(folder, store, first + copied_after_ms)
+        store.execute("CREATE TABLE event (kind TEXT, surface_session_id TEXT, ts_utc_ms INTEGER, collector_version TEXT, "
+                      "payload_meta TEXT)")
+        store.executemany("INSERT INTO event VALUES ('prompt', 's-1', ?, ?, ?)", [
+            (first + ms, v, json.dumps({"chars": 9, "mode": mode[0] if mode else None})) for ms, v, *mode in prompts])
+        reach = (min((first + ms for ms, *_ in prompts), default=0), first + copied_after_ms)
+        counts, _ = survey.survey_session(folder, store, reach)
         store.close()
     return counts
 
@@ -170,6 +173,100 @@ class Survey(unittest.TestCase):
         self.assertEqual(counts["session | under 100 kB"], 1)
         self.assertEqual(counts["tool | turn-end hook's message under 15 s after the hook's end"], 1)
 
+    def test_a_turn_before_the_logs_first_hook_record_is_not_one_whose_hook_is_missing(self):
+        records = [
+            message(at(1), f"{P} one", delivery="idle"), turn_end(at(10)),                              # 0
+            # The log's first hook record is another hook's: from here on a turn with no prompt hook had none.
+            *hook("sessionStart", at(20), at(20, 40), 1),                                               # 2
+            message(at(30), f"{P} two", delivery="idle"), turn_end(at(40)),                             # 4
+            *hook("userPromptSubmitted", at(50), at(50, 40), 2), message(at(50, 50), f"{P} three", delivery="idle"),   # 8
+            turn_end(at(60)), message(at(70), f"{P} four", delivery="idle"),                            # 10
+        ]
+        counts, shapes = counts_of(records)
+        self.assertEqual(counts["person | delivery idle | written before the log's first hook record"], 1)
+        self.assertEqual(counts["person | delivery idle | no prompt hook record before it | no prompt hook ran yet"], 1)
+        self.assertEqual(counts["person | delivery idle | no prompt hook record before it | prompt hooks ran earlier"], 1)
+        self.assertEqual(counts["person | delivery idle | rule FAST keeps it | from the turn end's record"], 1,
+                         "the first turn alone is timed from the turn end's record")
+        with tempfile.TemporaryDirectory() as top:
+            folder = write_session(top, "s-1", records)
+            raw = capture.parse(capture.read_lines(os.path.join(folder, "events.jsonl")))
+        where = survey.survey_records(raw, 0, "github/cli")[1]
+        self.assertEqual((where["hooks not recorded"], where["hooks recorded"]), ([0], [4, 8, 10]))
+        self.assertEqual(where["a person's turn with no prompt hook record"], [4, 10])
+        self.assertEqual(shapes, sorted(where))
+        self.assertEqual(counts["no prompt hook | Copilot another word | no store asked | turn-end hook did not run for the "
+                                "turn | hooks before it: sessionStart"], 1)
+        self.assertEqual(counts["no prompt hook | Copilot another word | no store asked | turn-end hook did not run for the "
+                                "turn | hooks before it: sessionStart, userPromptSubmitted"], 1)
+        # Beside the store: the turn before the log's first hook record is asked about apart, and a turn with no
+        # prompt hook says whether AIQ had stored a prompt by then.
+        counts = with_store(records, [(50_000, "0.1.80")], 3_600_000)
+        head = "in AIQ's store | AIQ with rule FAST at 15 s | a person's turn "
+        self.assertEqual(counts[head + "before the log's first hook record | not stored"], 1)
+        self.assertEqual(counts[head + "with no prompt hook record | not stored"], 2)
+        tail = " | turn-end hook did not run for the turn | hooks before it: sessionStart"
+        self.assertEqual(counts["no prompt hook | Copilot another word | before AIQ's first stored prompt" + tail], 1)
+        self.assertEqual(counts["no prompt hook | Copilot another word | after AIQ's first stored prompt" + tail +
+                                ", userPromptSubmitted"], 1)
+
+    def test_a_turn_with_no_prompt_hook_says_whether_its_turn_end_hook_ran(self):
+        inside = [r | {"agentId": f"{P}-agent"} for r in hook("postToolUse", at(1), at(1, 40), 1)]
+        records = [
+            # A sub-agent's hook is a hook record too: the log was recording hooks by then.
+            *inside, message(at(2), f"{P} one", delivery="idle"), turn_end(at(10)), *hook(f"{P}Hook", at(11), at(11, 40), 2),
+            message(at(20), f"{P} two", delivery="idle"), turn_end(at(30)), *hook("agentStop", at(30, 5), at(30, 50), 3),
+        ]
+        counts, _ = counts_of(records)
+        head = "no prompt hook | Copilot another word | no store asked | turn-end hook "
+        self.assertEqual(counts[head + "did not run for the turn | hooks before it: postToolUse"], 1,
+                         "the turn-end hook of the turn after it is not this turn's")
+        self.assertEqual(counts[head + "ran for the turn | hooks before it: another word, postToolUse"], 1)
+
+    def test_a_session_with_nothing_stored_says_whether_its_prompt_hooks_ran_and_when(self):
+        records = [message(at(1), f"{P} one", delivery="idle"), turn_end(at(10)),
+                   *hook("userPromptSubmitted", at(20), at(20, 40), 1), message(at(20, 50), f"{P} two", delivery="idle")]
+        with tempfile.TemporaryDirectory() as top:
+            folder = write_session(top, "s-1", records)
+            store = sqlite3.connect(os.path.join(top, "aiq.db"))
+            store.execute("CREATE TABLE event (kind TEXT, surface_session_id TEXT, ts_utc_ms INTEGER, collector_version TEXT, "
+                          "payload_meta TEXT)")
+            first = round(capture.parse_time(at(1)).timestamp() * 1000)
+            counts, _ = survey.survey_session(folder, store, (first + 15_000, first + 3_600_000))
+            store.close()
+        head = "in AIQ's store | no prompt of the session is stored | "
+        self.assertEqual(counts[head + "no prompt hook ran | before AIQ's first stored prompt"], 1)
+        self.assertEqual(counts[head + "a prompt hook ran | after AIQ's first stored prompt"], 1)
+
+    def test_a_hooks_text_that_ends_the_text_the_model_got_is_named(self):
+        nudge = f"{P} you are not done"
+        records = [*hook("userPromptSubmitted", at(1), at(1, 40), 1, input={"prompt": nudge}),
+                   message(at(1, 50), "", delivery="idle", source="autopilot", transformedContent=f"<when>{P}</when>\n{nudge}")]
+        counts, _ = counts_of(records)
+        self.assertEqual(counts["hook's text | a tool's: source | the end of the text the model got"], 1)
+
+    def test_a_plan_mode_turn_says_where_its_wrapper_is_and_what_aiq_kept(self):
+        wrapped = "[[PLAN]] I want to create an implementation plan. " + f"{P} rules\nMy request: {P} do it"
+        records = [
+            *hook("userPromptSubmitted", at(1), at(1, 40), 1, input={"prompt": wrapped}),
+            message(at(1, 50), f"{P} do it", delivery="idle", agentMode="plan", transformedContent=f"<when>{P}</when>\n{wrapped}"),
+            turn_end(at(30)), *hook("agentStop", at(30, 5), at(30, 50), 2),
+            *hook("userPromptSubmitted", at(60), at(60, 40), 3, input={"prompt": f"{P} then this"}),
+            message(at(60, 50), f"{P} then this", delivery="idle", agentMode="plan", transformedContent=f"{P} other"),
+            turn_end(at(90)), message(at(100), f"{P} last", delivery="idle", agentMode="plan"),
+        ]
+        counts = with_store(records, [(0, "0.1.80", "plan"), (59_000, "0.1.80")], 3_600_000)
+        self.assertEqual(counts["person | mode plan | the hook's text starts with a mode's wrapper"], 1)
+        self.assertEqual(counts["person | mode plan | the hook's text holds no mode's wrapper"], 1)
+        self.assertEqual(counts["person | mode plan | the hook's text is not kept"], 1)
+        self.assertEqual(counts["person | mode plan | the text the model got holds a mode's wrapper after other text"], 1)
+        self.assertEqual(counts["person | mode plan | the text the model got holds no mode's wrapper"], 2)
+        self.assertEqual(counts["hook's text | a person's: idle | the end of the text the model got"], 1)
+        self.assertEqual(counts["hook's text | a person's: idle | the person's own text"], 1)
+        head = "in AIQ's store | AIQ with rule FAST at 15 s | a person's turn in plan mode | "
+        self.assertEqual((counts[head + "stored with mode plan"], counts[head + "stored with mode none"],
+                          counts[head + "not stored"]), (1, 1, 1))
+
     def test_a_message_after_the_store_copy_was_made_is_not_asked_about(self):
         records = [message(at(1), f"{P} one", delivery="idle"), message(at(100), f"{P} two", delivery="idle")]
         counts = with_store(records, [(0, "0.1.80")], 1_000)
@@ -190,52 +287,193 @@ class Survey(unittest.TestCase):
             self.assertGreaterEqual(os.stat(state).st_mtime_ns, before)
             self.assertEqual(said(survey.survey, sessions, state, 0, 100, None)[1], "2 sessions read, 0 still to read: done\n")
 
-    def test_record_cleans_the_smallest_session_that_holds_each_shape(self):
+    def recorded(self, sessions, most=12, max_lines=400, first_prompt=None):
+        """What `record` prints and writes for these sessions: its exit code, its words, and each recording.json.
+        `first_prompt`: the time of the first prompt in a copy of AIQ's store that `record` is given."""
         with tempfile.TemporaryDirectory() as top:
-            sessions, out = os.path.join(top, "sessions"), os.path.join(top, "out")
-            write_session(sessions, f"{P}-a", copilot_session())
-            write_session(sessions, f"{P}-b", [message(at(1), f"{P} hello", delivery="idle")])
-            two = [message(at(1), f"{P} hello", delivery="idle"), message(at(90), f"{P} and more", delivery="idle")]
-            write_session(sessions, f"{P}-c", two, client="vscode")
-            write_session(sessions, f"{P}-d", [message(at(1), f"{P} hello", delivery="idle")], client="vscode")
-            state = os.path.join(top, "state.json")
-            said(survey.survey, sessions, state, 36_500, 100, None)
-            code, text = said(survey.record, state, sessions, out, 12, 400_000)
-            self.assertEqual(code, 0, text)
-            self.assertNotIn(P, text)
-            # The one session with the shapes no other holds, then the smaller of the two with the other client
-            # (one turn, not two). The session that adds nothing is not written.
-            self.assertEqual(sorted(os.listdir(os.path.join(out, "copilot"))), ["real-1", "real-2"])
-            self.assertIn("copilot/real-2: 1 turns, 1 a person's, 1 hook runs; adds client vscode, hooks not recorded\n", text)
-            self.assertIn("6 files written, 0 problems", text)
-            for folder, _, files in os.walk(out):
+            folder, out = os.path.join(top, "sessions"), os.path.join(top, "out")
+            for name, (records, client) in sessions.items():
+                write_session(folder, name, records, client)
+            state, store = os.path.join(top, "state.json"), None
+            said(survey.survey, folder, state, 36_500, 100, None)
+            if first_prompt is not None:
+                store = os.path.join(top, "aiq.db")
+                db = sqlite3.connect(store)
+                db.execute("CREATE TABLE event (kind TEXT, surface_session_id TEXT, ts_utc_ms INTEGER)")
+                db.execute("INSERT INTO event VALUES ('prompt', 'another', ?)",
+                           (round(capture.parse_time(first_prompt).timestamp() * 1000),))
+                db.commit()
+                db.close()
+            code, text = said(survey.record, state, folder, out, most, max_lines, 100, store)
+            about = {}
+            for base, _, files in os.walk(out):
                 for name in files:
-                    with open(os.path.join(folder, name), encoding="utf-8") as f:
-                        self.assertNotIn(P, f.read(), name)
-            with open(os.path.join(out, "copilot", "real-1", "recording.json"), encoding="utf-8") as f:
-                self.assertEqual(json.load(f)["source"], "recorded")
+                    with open(os.path.join(base, name), encoding="utf-8") as f:
+                        body = f.read()
+                    self.assertNotIn(P, body, name)
+                    if name == "recording.json":
+                        about[os.path.basename(base)] = json.loads(body)
+        self.assertNotIn(P, text)
+        return code, text, about
 
-    def test_record_says_which_shape_no_small_session_holds(self):
+    def test_record_writes_a_cut_for_each_shape_until_every_shape_is_in_one(self):
+        code, text, about = self.recorded({
+            f"{P}-long": (long_session(), "github/cli"),
+            f"{P}-short": ([message(at(1), f"{P} hello", delivery="idle")], "vscode"),
+            f"{P}-same": ([message(at(1), f"{P} hello", delivery="idle"), turn_end(at(9))], "vscode"),
+        })
+        self.assertEqual(code, 0, text)
+        self.assertEqual(text.splitlines(), [
+            # The shape one session holds, first by name. Its message follows a turn that a turn-end hook's words
+            # opened, so the cut starts a turn earlier, where the hook says them.
+            "copilot/real-1: 27 lines, 4 turns, 3 a person's, 6 hook runs; adds a person's turn rule FAST leaves out: "
+            "queued, a person's turn: idle, a person's turn: queued, a person's turn: steering, a tool's turn: "
+            "turn-end hook, client github/cli, hooks recorded, turn-end hook with a long text",
+            "copilot/real-2: 17 lines, 2 turns, 2 a person's, 4 hook runs; adds a person's turn with no prompt hook "
+            "record, a prompt hook with no message after it",
+            # The smaller of the two sessions of the other client. The one that adds nothing is not written.
+            "copilot/real-3: 1 lines, 1 turns, 1 a person's, 1 hook runs; adds client vscode, hooks not recorded",
+            "9 files there, 0 problems, 0 shapes still to look at: done"])
+        self.assertEqual([about[name].get("part") for name in ("real-1", "real-2", "real-3")],
+                         [{"from": 15, "to": 54, "of": 70}, {"from": 44, "to": 66, "of": 70}, {"from": 1, "to": 1, "of": 1}])
+        self.assertEqual({a["source"] for a in about.values()}, {"recorded"})
+
+    def test_record_takes_the_shortest_cut_that_shows_the_shape(self):
+        rounds = [turn_end(at(20 + n)) for n in range(30)]
+        session = [
+            message(at(1), f"{P} one", delivery="idle"), message(at(5), f"{P} and this", delivery="steering"), *rounds,
+            message(at(100), f"{P} two", delivery="idle"), message(at(105), f"{P} and that", delivery="steering"),
+            turn_end(at(110)), message(at(200), f"{P} three", delivery="idle"),
+        ]
+        code, text, about = self.recorded({"s-1": (session, "github/cli")})
+        self.assertEqual(code, 0, text)
+        # A person opened each of the three turns. A cut around the first or the second holds the first turn's 30
+        # turn ends; the cut around the third holds the second turn and the third, and is the one written.
+        self.assertEqual(text, "copilot/real-1: 5 lines, 3 turns, 3 a person's, 3 hook runs; adds a person's turn: idle, "
+                               "a person's turn: steering, client github/cli, hooks not recorded\n"
+                               "3 files there, 0 problems, 0 shapes still to look at: done\n")
+        self.assertEqual(about["real-1"]["part"], {"from": 33, "to": 36, "of": 36})
+
+    def test_record_takes_a_cut_whose_hooks_the_log_records_before_a_shorter_one_with_assumed_hooks(self):
+        bare = [message(at(1), f"{P} one", delivery="idle"), turn_end(at(9)),
+                message(at(9, 200), f"{P} and then", delivery="queued"), turn_end(at(20))]
+        logged = [
+            *hook("userPromptSubmitted", at(1), at(1, 40), 1), message(at(1, 50), f"{P} one", delivery="idle"),
+            turn_end(at(9)), *hook("agentStop", at(9, 5), at(9, 50), 2),
+            *hook("userPromptSubmitted", at(9, 200), at(9, 240), 3), message(at(9, 250), f"{P} and then", delivery="queued"),
+            turn_end(at(20)), *hook("agentStop", at(20, 5), at(20, 50), 4),
+        ]
+        code, text, about = self.recorded({"s-1": (bare, "github/cli"), "s-2": (logged, "github/cli")})
+        self.assertEqual(code, 0, text)
+        self.assertEqual(text.splitlines(), [
+            "copilot/real-1: 3 lines, 1 turns, 1 a person's, 2 hook runs; adds a person's turn: idle, client github/cli, "
+            "hooks not recorded",
+            "copilot/real-2: 7 lines, 1 turns, 1 a person's, 2 hook runs; adds hooks recorded",
+            # The smaller session shows the queued message in 4 lines, with hooks that are assumed. The larger one's
+            # log says when the hooks ran, and is the one written.
+            "copilot/real-3: 12 lines, 2 turns, 2 a person's, 4 hook runs; adds a person's turn: queued",
+            "9 files there, 0 problems, 0 shapes still to look at: done"])
+        self.assertEqual({h["basis"] for h in about["real-3"]["hooks"]}, {"recorded"})
+        self.assertEqual({h["basis"] for h in about["real-1"]["hooks"]}, {"assumed"})
+
+    def test_record_opens_only_a_few_more_sessions_for_a_cut_with_no_assumed_hook(self):
+        bare = lambda n: [message(at(1), f"{P} one", delivery="idle"), *[turn_end(at(2 + k)) for k in range(n)]]
+        sessions = {f"s-{n}": (bare(n), "github/cli") for n in range(1, 8)}
+        opened = []
+        cuts_of = survey.cuts_of
+        survey.cuts_of = lambda folder, shape, max_lines, first: opened.append((shape, os.path.basename(folder))) or cuts_of(
+            folder, shape, max_lines, first)
+        try:
+            code, text, about = self.recorded(sessions)
+        finally:
+            survey.cuts_of = cuts_of
+        self.assertEqual((code, sorted(about)), (0, ["real-1"]), text)
+        # Every session holds the same shapes with assumed hooks: the smallest is written after MORE others were opened.
+        self.assertEqual(opened, [("a person's turn: idle", f"s-{n}") for n in range(1, survey.MORE + 2)])
+        self.assertEqual(about["real-1"]["part"], {"from": 1, "to": 2, "of": 2})
+
+    def test_record_takes_a_cut_from_after_aiqs_first_stored_prompt_before_a_smaller_one_from_before(self):
+        early = [message(at(1), f"{P} one", delivery="idle"), turn_end(at(9))]
+        later = [message(at(200), f"{P} one", delivery="idle"), turn_end(at(209)), turn_end(at(219))]
+        code, text, about = self.recorded({"s-1": (early, "github/cli"), "s-2": (later, "github/cli")},
+                                          first_prompt=at(100))
+        self.assertEqual(code, 0, text)
+        # Both show the same shapes. Only the larger one's turn reached AIQ's hooks, and it is the one written.
+        self.assertEqual(sorted(about), ["real-1"], text)
+        self.assertEqual(about["real-1"]["part"], {"from": 1, "to": 3, "of": 3})
+        self.assertNotIn("before_aiq", about["real-1"])
+        self.assertEqual({h["basis"] for h in about["real-1"]["hooks"]}, {"assumed"})
+
+    def test_record_writes_a_cut_from_before_aiqs_first_stored_prompt_when_no_other_shows_the_shape(self):
+        early = [message(at(1), f"{P} one", delivery="idle"), turn_end(at(9))]
+        code, text, about = self.recorded({"s-1": (early, "github/cli")}, first_prompt=at(100))
+        self.assertEqual(code, 0, text)
+        self.assertEqual(text.splitlines(), [
+            "copilot/real-1: 2 lines, 1 turns, 1 a person's, 0 hook runs, before AIQ; adds a person's turn: idle, "
+            "client github/cli, hooks not recorded",
+            "3 files there, 0 problems, 0 shapes still to look at: done"])
+        self.assertEqual((about["real-1"]["before_aiq"], about["real-1"]["hooks"]), (True, []),
+                         "no hook of AIQ's ran before it stored anything: none is assumed")
+
+    def test_record_takes_no_cut_with_turns_on_both_sides_of_aiqs_first_stored_prompt(self):
+        session = [message(at(1), f"{P} one", delivery="idle"), turn_end(at(9)),
+                   message(at(200), f"{P} and then", delivery="queued"), turn_end(at(209))]
+        code, text, about = self.recorded({"s-1": (session, "github/cli")}, first_prompt=at(100))
+        self.assertEqual(code, 0, text)
+        # The queued message's cut starts a turn earlier, before AIQ stored anything: it is not taken. The idle
+        # message's own turn is a cut wholly before.
+        self.assertIn("no cut of 400 lines or fewer on one side of AIQ's first stored prompt shows: "
+                      "a person's turn: queued\n", text)
+        self.assertEqual([(name, a.get("before_aiq"), len(a["turns"])) for name, a in sorted(about.items())],
+                         [("real-1", True, 1)])
+        # With no copy of the store, record cannot tell, and takes the cut.
+        code, text, about = self.recorded({"s-1": (session, "github/cli")})
+        self.assertEqual([(name, a.get("before_aiq"), len(a["turns"])) for name, a in sorted(about.items())],
+                         [("real-1", None, 1), ("real-2", None, 2)], text)
+
+    def test_record_says_which_shape_no_cut_of_the_length_shows(self):
+        code, text, about = self.recorded({"s-1": (long_session(), "github/cli"),
+                                           "s-2": ([message(at(1), f"{P} hello", delivery="idle")], "vscode")}, max_lines=16)
+        self.assertEqual(code, 0, text)
+        self.assertIn("no cut of 16 lines or fewer shows: a person's turn: queued\n", text)
+        self.assertIn("no cut of 16 lines or fewer shows: a person's turn with no prompt hook record\n", text)
+        self.assertEqual(sorted(about), ["real-1", "real-2"], "a shorter cut of the long session, and the short one")
+        self.assertIn("6 files there, 0 problems, 0 shapes still to look at: done", text)
+
+    def test_record_stops_at_the_number_of_cuts_it_may_write(self):
+        code, text, about = self.recorded({"s-1": (long_session(), "github/cli"),
+                                           "s-2": ([message(at(1), f"{P} hello", delivery="idle")], "vscode")}, most=1)
+        self.assertEqual((code, sorted(about)), (0, ["real-1"]))
+        self.assertIn("not recorded, 1 cuts are written: client vscode\n", text)
+
+    def test_record_stops_at_its_time_and_goes_on_where_it_stopped(self):
         with tempfile.TemporaryDirectory() as top:
-            sessions, out = os.path.join(top, "sessions"), os.path.join(top, "out")
-            write_session(sessions, "s-1", copilot_session())
+            folder, out = os.path.join(top, "sessions"), os.path.join(top, "out")
+            write_session(folder, "s-1", long_session())
             state = os.path.join(top, "state.json")
-            said(survey.survey, sessions, state, 36_500, 100, None)
-            code, text = said(survey.record, state, sessions, out, 12, 10)
+            said(survey.survey, folder, state, 36_500, 100, None)
+            code, text = said(survey.record, state, folder, out, 12, 400, -1)
+            self.assertEqual((code, text), (0, "0 files there, 0 problems, 10 shapes still to look at: run again\n"))
+            code, text = said(survey.record, state, folder, out, 12, 400, 100)
+            self.assertEqual(text.count("copilot/real-"), 2, text)
+            self.assertIn("6 files there, 0 problems, 0 shapes still to look at: done\n", text)
+            written = sorted(os.listdir(os.path.join(out, "copilot")))
+            # A third run has nothing left to look at, and writes nothing.
+            self.assertEqual(said(survey.record, state, folder, out, 12, 400, 100),
+                             (0, "6 files there, 0 problems, 0 shapes still to look at: done\n"))
+            self.assertEqual(sorted(os.listdir(os.path.join(out, "copilot"))), written)
+
+    def test_record_passes_over_a_session_whose_log_is_gone(self):
+        with tempfile.TemporaryDirectory() as top:
+            folder, out = os.path.join(top, "sessions"), os.path.join(top, "out")
+            write_session(folder, "s-1", [message(at(1), f"{P} hello", delivery="idle")])
+            state = os.path.join(top, "state.json")
+            said(survey.survey, folder, state, 36_500, 100, None)
+            os.remove(os.path.join(folder, "s-1", "events.jsonl"))
+            code, text = said(survey.record, state, folder, out, 12, 400, 100)
         self.assertEqual(code, 0)
-        self.assertIn("no session of 10 bytes or less holds: client github/cli (the smallest that holds it is under 100 kB)", text)
-        self.assertIn("0 files written, 0 problems", text)
-
-    def test_record_stops_at_the_number_of_sessions_it_may_write(self):
-        with tempfile.TemporaryDirectory() as top:
-            sessions, out = os.path.join(top, "sessions"), os.path.join(top, "out")
-            write_session(sessions, "s-1", copilot_session())
-            write_session(sessions, "s-2", [message(at(1), f"{P} hello", delivery="idle")], client="vscode")
-            state = os.path.join(top, "state.json")
-            said(survey.survey, sessions, state, 36_500, 100, None)
-            code, text = said(survey.record, state, sessions, out, 1, 400_000)
-            self.assertEqual((code, os.listdir(os.path.join(out, "copilot"))), (0, ["real-1"]))
-        self.assertIn("not recorded, 1 sessions are written: client vscode (the smallest that holds it is under 100 kB)", text)
+        self.assertIn("no cut of 400 lines or fewer shows: client github/cli\n", text)
+        self.assertIn("0 files there, 0 problems, 0 shapes still to look at: done", text)
 
 
 if __name__ == "__main__":

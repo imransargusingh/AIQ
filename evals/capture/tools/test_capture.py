@@ -68,6 +68,66 @@ def copilot_session():
     ]
 
 
+QUEUED = f"{P} " + "and when that is done go through every service once more " * 4
+
+
+def hook_run(event, start, end, n, **more):
+    """One command of one hook: its start and its end, as Copilot logs them."""
+    data = {"hookInvocationId": f"{P}-{n}", "hookType": event}
+    return [{"type": "hook.start", "timestamp": start, "data": data | more},
+            {"type": "hook.end", "timestamp": end, "data": data | {"success": True, "output": {}}}]
+
+
+def long_session():
+    """Six turns of one Copilot session with what a real log holds between the records AIQ reads (tool calls, other
+    hooks, replies): a steered turn whose turn-end hook blocks with words, those words as the next turn, a message
+    sent while the agent worked, a turn with no prompt hook record, and a prompt hook with no message after it.
+    The number beside a line is the place of its first record."""
+    def work(n, when):
+        call = {"toolCallId": f"{P}-call-{n}"}
+        return [*hook_run("preToolUse", when, when, f"pre-{n}"),
+                {"type": "tool.execution_start", "timestamp": when,
+                 "data": call | {"toolName": "powershell", "arguments": json.dumps({"command": f"cargo test {P}"})}},
+                {"type": "tool.execution_complete", "timestamp": when,
+                 "data": call | {"success": True, "result": {"content": f"{P} output"}}},
+                {"type": "assistant.message", "timestamp": when, "data": {"content": f"{P} reply"}}]
+
+    end = lambda when: {"type": "assistant.turn_end", "timestamp": when, "data": {"turnId": f"{P}-turn"}}
+    says = hook_run("agentStop", at(50, 5), at(56), "stop-2")
+    says[1]["data"]["output"] = {"decision": "block", "reason": HOOK_WORDS}
+    return [
+        {"type": "session.start", "timestamp": at(0), "data": {                                         # 0
+            "sessionId": f"{P}-session", "startTime": at(0), "copilotVersion": "1.0.121",
+            "context": {"cwd": f"C:\\{P}\\repo"}}},
+        *hook_run("sessionStart", at(1), at(1, 10), "start"),                                           # 1
+        *hook_run("userPromptSubmitted", at(10), at(10, 40), "prompt-1"),                               # 3
+        message(at(10, 50), f"{P} start", delivery="idle"),                                             # 5
+        *work(1, at(12)), end(at(20)),                                                                  # 6, 11
+        *hook_run("agentStop", at(20, 5), at(20, 50), "stop-1"),                                        # 12
+        *hook_run("userPromptSubmitted", at(40), at(40, 40), "prompt-2"),                               # 14
+        message(at(40, 50), f"{P} second", delivery="idle"),                                            # 16
+        *work(2, at(42)),                                                                               # 17
+        message(at(45), f"{P} also the tests", delivery="steering"),                                    # 22
+        end(at(50)), *says,                                                                             # 23, 24
+        *hook_run("userPromptSubmitted", at(56, 10), at(56, 20), "prompt-3"),                           # 26
+        message(at(56, 30), HOOK_WORDS, delivery="queued"),                                             # 28
+        *work(3, at(60)), end(at(65)), *work(4, at(66)), end(at(70)),                                   # 29, 34, 35, 40
+        *hook_run("agentStop", at(70, 5), at(70, 50), "stop-3"),                                        # 41
+        *hook_run("userPromptSubmitted", at(70, 100), at(70, 150), "prompt-4"),                         # 43
+        message(at(70, 200), QUEUED, delivery="queued"),                                                # 45
+        *work(5, at(80)), end(at(90)),                                                                  # 46, 51
+        *hook_run("agentStop", at(90, 5), at(90, 50), "stop-4"),                                        # 52
+        message(at(120), f"{P} fifth", delivery="idle"),                                                # 54
+        *work(6, at(122)), end(at(130)),                                                                # 55, 60
+        *hook_run("agentStop", at(130, 5), at(130, 50), "stop-5"),                                      # 61
+        *hook_run("userPromptSubmitted", at(150), at(150, 40), "prompt-5"),                             # 63
+        {"type": "session.info", "timestamp": at(150, 500), "data": {"message": P}},                    # 65
+        *hook_run("userPromptSubmitted", at(160), at(160, 40), "prompt-6"),                             # 66
+        message(at(160, 50), f"{P} last", delivery="idle"),                                             # 68
+        end(at(170)),                                                                                   # 69
+    ]
+
+
 def claude_session():
     wake = (f'<wake reason="{P}"><thread ts="{P}"><message trigger="true" from="human" trust="principal" '
             f'author-id="user_{P}" author="{P} Name" id="cmsg_{P}1" sent-at="2026-11-20T10:00:05Z">'
@@ -369,6 +429,176 @@ class Hooks(unittest.TestCase):
         self.assertEqual([(h["event"], h.get("line"), h["basis"]) for h in hooks], [
             ("prompt", where[0], "assumed"), ("stop", None, "assumed"), ("prompt", where[5], "assumed")])
         self.assertEqual(hooks[1]["from"], "2026-01-01T00:00:08.000Z", "the turn's last record")
+
+
+def write_raw(folder, records, client="github/cli"):
+    os.makedirs(folder)
+    capture.write(os.path.join(folder, "events.jsonl"), "".join(line(r) + "\n" for r in records))
+    capture.write(os.path.join(folder, "workspace.yaml"), f"id: {P}\nclient_name: {client}\n")
+    return folder
+
+
+class Cuts(unittest.TestCase):
+    """A recording that is a few turns of a long session."""
+
+    def test_a_window_runs_from_the_turn_before_the_records_own_to_the_turn_after_it(self):
+        raw = long_session()
+        self.assertEqual(len(raw), 70)
+        self.assertEqual(capture.window(raw, 45), (26, 54), "a turn starts at its prompt hooks, where the log has them")
+        self.assertEqual(capture.window(raw, 45, before=2), (14, 54))
+        self.assertEqual(capture.window(raw, 22), (3, 26), "a message sent into a turn: that turn and the one before")
+        self.assertEqual(capture.window(raw, 54), (43, 66), "a turn with no prompt hook starts at its message")
+        self.assertEqual(capture.window(raw, 63), (43, 66), "a prompt hook with no message belongs to no turn")
+        self.assertEqual(capture.window(raw, 5), (3, 14), "the first turn has none before it")
+        self.assertEqual(capture.window(raw, 1), (0, 3), "before the first turn")
+        self.assertEqual(capture.window(raw, 68), (54, 70), "the last turn runs to the end")
+        bare = [r for r in raw if not r["type"].startswith("hook.")]
+        messages = [i for i, r in enumerate(bare) if r["type"] == "user.message" and r["data"].get("delivery") != "steering"]
+        self.assertEqual(capture.window(bare, messages[3]), (messages[2], messages[4]), "a log with no hook records")
+        self.assertEqual(capture.window([], 0), (0, 0))
+
+    def test_a_cut_shows_what_says_who_wrote_its_turns_and_counts_every_other_record(self):
+        session = long_session()
+        with tempfile.TemporaryDirectory() as d:
+            raw, out = write_raw(os.path.join(d, "raw"), session), os.path.join(d, "out")
+            about = capture.clean_copilot(raw, out, "cut", keep=capture.window(session, 54))
+            self.assertEqual(capture.check_tree(out), ([], 3))
+            with open(os.path.join(out, "copilot", "cut", "events.jsonl"), encoding="utf-8") as f:
+                text = f.read()
+            with open(os.path.join(out, "copilot", "cut", "recording.json"), encoding="utf-8") as f:
+                self.assertEqual(json.load(f), about)
+        self.assertNotIn(P, text + json.dumps(about))
+        records = [json.loads(x) for x in text.splitlines()]
+        kinds = [r["type"] if r["type"] != "hook.start" and r["type"] != "hook.end" else r["data"]["hookType"] for r in records]
+        self.assertEqual(kinds, [
+            "session.start", "<other>",
+            "userPromptSubmitted", "userPromptSubmitted", "user.message", "<other>", "assistant.turn_end", "agentStop", "agentStop",
+            "user.message", "<other>", "assistant.turn_end", "agentStop", "agentStop",
+            "userPromptSubmitted", "userPromptSubmitted", "<other>"])
+        # The turns before the cut are one line: as many records and bytes as they were, at the time of the last.
+        sizes = [len(line(r).encode()) for r in session]
+        self.assertEqual(records[1], {"type": "<other>", "bytes": sum(sizes[1:43]) + 41, "records": 42,
+                                      "timestamp": "2026-01-01T00:01:10.050Z"})
+        self.assertEqual((records[5]["records"], records[10]["records"], records[16]["records"]), (5, 5, 5),
+                         "tool calls and other hooks inside the cut, and what follows it")
+        self.assertEqual(sum(r["bytes"] + 1 for r in records), sum(sizes) + len(sizes),
+                         "written a line each at these sizes, the file is as long as the session's")
+        self.assertEqual(records[2]["timestamp"], "2026-01-01T00:01:10.100Z", "times count from the session's start")
+        self.assertEqual(records[2]["data"]["hookInvocationId"], "id-1", "stand-ins count from the cut's first record")
+        self.assertEqual(about["part"], {"from": 44, "to": 66, "of": 70})
+        self.assertEqual(about["turns"], [{"line": 5, "who": "person", "why": "queued"},
+                                          {"line": 10, "who": "person", "why": "idle"}])
+        self.assertEqual([(h["event"], h.get("line"), h["basis"]) for h in about["hooks"]], [
+            ("prompt", 5, "recorded"), ("stop", None, "recorded"), ("stop", None, "recorded"), ("prompt", None, "recorded")],
+            "the turn with no prompt hook record has none, and the prompt hook with no message has no line")
+
+    def test_a_cut_of_a_log_that_records_its_hooks_never_gets_an_assumed_one(self):
+        end = lambda when: {"type": "assistant.turn_end", "timestamp": when, "data": {}}
+        session = [
+            *hook_run("userPromptSubmitted", at(1), at(1, 40), 1), message(at(1, 50), f"{P} one", delivery="idle"),
+            end(at(10)), *hook_run("agentStop", at(10, 5), at(10, 50), 2),
+            message(at(30), f"{P} two", delivery="idle"), end(at(40)), *hook_run("agentStop", at(40, 5), at(40, 50), 3),
+            message(at(60), f"{P} three", delivery="idle"), end(at(70)), *hook_run("agentStop", at(70, 5), at(70, 50), 4),
+        ]
+        keep = capture.window(session, 10)
+        self.assertEqual(keep, (6, 14))
+        cleaner = capture.Cleaner("copilot")
+        _, where, raw = cleaner.clean([line(r) for r in session], keep)
+        self.assertEqual(raw[:6], [{}] * 6)
+        hooks = capture.copilot_hooks(raw, where, cleaner.delta, cleaner.whole)
+        self.assertEqual([(h["event"], h["basis"]) for h in hooks], [("stop", "recorded"), ("stop", "recorded")])
+        alone = capture.copilot_hooks(raw, where, cleaner.delta)
+        self.assertEqual([(h["event"], h["line"]) for h in alone if h["basis"] == "assumed"], [("prompt", where[6])],
+                         "read alone, the cut's first turn looks written before the log recorded any hook")
+
+    def test_a_turn_written_before_the_logs_first_hook_record_gets_assumed_hooks_and_a_later_one_only_its_own(self):
+        end = lambda when: {"type": "assistant.turn_end", "timestamp": when, "data": {}}
+        session = [
+            message(at(1), f"{P} one", delivery="idle"), end(at(10)),                                   # 0, 1
+            message(at(20), f"{P} two", delivery="idle"), end(at(30)),                                  # 2, 3
+            *hook_run("agentStop", at(30, 5), at(30, 50), 1),                                           # 4
+            message(at(50), f"{P} three", delivery="idle"), end(at(60)),                                # 6, 7
+            *hook_run("userPromptSubmitted", at(70), at(70, 40), 2),                                    # 8
+            message(at(70, 50), f"{P} four", delivery="idle"), end(at(80)),                             # 10, 11
+            *hook_run("agentStop", at(80, 5), at(80, 50), 3),                                           # 12
+        ]
+        self.assertEqual(capture.hooks_logged_from(session), 4)
+        self.assertIsNone(capture.hooks_logged_from([r for r in session if not r["type"].startswith("hook.")]))
+        cleaner = capture.Cleaner("copilot")
+        _, where, raw = cleaner.clean([line(r) for r in session])
+        hooks = capture.copilot_hooks(raw, where, cleaner.delta)
+        self.assertEqual([(h["event"], h.get("line"), h["basis"]) for h in hooks], [
+            ("prompt", where[0], "assumed"), ("stop", None, "assumed"),
+            ("prompt", where[2], "assumed"), ("stop", None, "recorded"),
+            ("prompt", where[10], "recorded"), ("stop", None, "recorded")],
+            "the log starts to record hooks inside the second turn; the third turn, after it, has no run and gets none")
+
+    def test_a_cut_that_leaves_out_what_says_who_wrote_a_turn_is_not_written(self):
+        session = long_session()
+        narrow, wide = capture.window(session, 45), capture.window(session, 45, before=2)
+        self.assertFalse(capture.same_answers(session, capture.cut(session, narrow)),
+                         "the hook's words are before the window, so the message that repeats them reads as a person's")
+        self.assertTrue(capture.same_answers(session, capture.cut(session, wide)))
+        with tempfile.TemporaryDirectory() as d:
+            raw, out = write_raw(os.path.join(d, "raw"), session), os.path.join(d, "out")
+            with self.assertRaises(ValueError):
+                capture.clean_copilot(raw, out, "cut", keep=narrow)
+            self.assertFalse(os.path.exists(out))
+            about = capture.clean_copilot(raw, out, "cut", keep=wide)
+            with open(os.path.join(out, "copilot", "cut", "events.jsonl"), encoding="utf-8") as f:
+                text = f.read()
+        self.assertEqual([(t["who"], t["why"]) for t in about["turns"]], [
+            ("person", "idle"), ("person", "steering"), ("tool", "turn-end hook"), ("person", "queued")])
+        self.assertEqual(text.count("<turn-end hook text 1>"), 2, "the hook's words and the message that repeats them")
+        self.assertNotIn(P, text)
+
+    def test_a_recording_written_before_aiq_says_so_and_holds_no_hook_run(self):
+        end = lambda when: {"type": "assistant.turn_end", "timestamp": when, "data": {}}
+        bare = [message(at(1), f"{P} one", delivery="idle"), end(at(10)),
+                message(at(20), f"{P} two", delivery="queued"), end(at(30))]
+        logged = [*hook_run("userPromptSubmitted", at(1), at(1, 40), 1), message(at(1, 50), f"{P} one", delivery="idle"),
+                  end(at(10))]
+        with tempfile.TemporaryDirectory() as d:
+            raw, out = write_raw(os.path.join(d, "bare"), bare), os.path.join(d, "out")
+            self.assertEqual({h["basis"] for h in capture.clean_copilot(raw, out, "later")["hooks"]}, {"assumed"})
+            about = capture.clean_copilot(raw, out, "early", before_aiq=True)
+            self.assertEqual((about["before_aiq"], about["hooks"]), (True, []))
+            self.assertEqual([(t["who"], t["why"]) for t in about["turns"]], [("person", "idle"), ("person", "queued")],
+                             "who wrote each turn does not change")
+            self.assertEqual(capture.check_tree(out), ([], 6))
+            with self.assertRaises(ValueError):
+                capture.clean_copilot(write_raw(os.path.join(d, "logged"), logged), out, "refused", before_aiq=True)
+            self.assertFalse(os.path.exists(os.path.join(out, "copilot", "refused")))
+
+    def test_check_sees_a_before_aiq_the_cleaning_does_not_write(self):
+        session = [message(at(1), f"{P} one", delivery="idle"), {"type": "assistant.turn_end", "timestamp": at(10), "data": {}}]
+        with tempfile.TemporaryDirectory() as d:
+            raw, out = write_raw(os.path.join(d, "raw"), session), os.path.join(d, "out")
+            early = capture.clean_copilot(raw, out, "cut", before_aiq=True)
+            later = capture.clean_copilot(raw, os.path.join(d, "other"), "cut")
+            path = os.path.join(out, "copilot", "cut", "recording.json")
+            for n, about in enumerate((early | {"before_aiq": False}, early | {"before_aiq": P},
+                                       early | {"hooks": later["hooks"]}, early | {"source": "written by hand"})):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(about, f)
+                problems, _ = capture.check_tree(out)
+                self.assertEqual(len(problems), 1, f"fault {n}: {problems}")
+                self.assertNotIn(P, problems[0], f"fault {n}: the report prints no value")
+
+    def test_check_sees_a_part_the_cleaning_does_not_write(self):
+        session = long_session()
+        with tempfile.TemporaryDirectory() as d:
+            raw, out = write_raw(os.path.join(d, "raw"), session), os.path.join(d, "out")
+            good = capture.clean_copilot(raw, out, "cut", keep=capture.window(session, 54))
+            path = os.path.join(out, "copilot", "cut", "recording.json")
+            for n, part in enumerate(({"from": 0, "to": 66, "of": 70}, {"from": 44, "to": 71, "of": 70},
+                                      {"from": 67, "to": 66, "of": 70}, {"from": 44, "to": 66, "of": P},
+                                      {"from": 44, "to": 66, "of": 70, P: 1}, {"from": 44, "to": 66}, P, True)):
+                with open(path, "w", encoding="utf-8") as f:
+                    json.dump(good | {"part": part}, f)
+                problems, _ = capture.check_tree(out)
+                self.assertEqual(len(problems), 1, f"fault {n}: {problems}")
+                self.assertNotIn(P, problems[0], f"fault {n}: the report prints no value")
 
 
 class Check(unittest.TestCase):

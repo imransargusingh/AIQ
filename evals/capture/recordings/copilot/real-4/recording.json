@@ -1,0 +1,22 @@
+{
+ "tool": "copilot",
+ "surface": "vscode",
+ "client": "vscode-agent-host",
+ "tool_version": null,
+ "source": "recorded",
+ "part": {
+  "from": 6736,
+  "to": 6808,
+  "of": 21901
+ },
+ "turns": [
+  {"line": 6, "who": "person", "why": "idle"},
+  {"line": 16, "who": "tool", "why": "turn-end hook"}
+ ],
+ "hooks": [
+  {"event": "prompt", "line": 6, "from": "2026-01-01T09:43:06.172Z", "to": "2026-01-01T09:43:08.009Z", "basis": "recorded"},
+  {"event": "stop", "from": "2026-01-01T09:44:00.337Z", "to": "2026-01-01T09:44:02.509Z", "basis": "recorded"},
+  {"event": "prompt", "line": 16, "from": "2026-01-01T09:44:04.776Z", "to": "2026-01-01T09:44:07.307Z", "basis": "recorded"},
+  {"event": "stop", "from": "2026-01-01T09:44:20.517Z", "to": "2026-01-01T09:44:21.890Z", "basis": "recorded"}
+ ]
+}

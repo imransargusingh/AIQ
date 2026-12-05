@@ -10,6 +10,14 @@
       "why": "The import stored nothing for them (the row above)."
     },
     {
+      "recording": "copilot/real-6", "reader": "import", "today": "left out", "lines": [14], "promise": "P-49",
+      "why": "As copilot/hand-cli-plain, in a real log: a message the person sent while the agent worked is `queued`, and the import keeps `idle` and `steering` messages only. The live core counts it: its prompt hook ran."
+    },
+    {
+      "recording": "copilot/real-6", "reader": "home-import", "today": "left out", "lines": [14], "promise": "P-49",
+      "why": "The import stored nothing for it (the row above)."
+    },
+    {
       "recording": "copilot/hand-cli-plain", "reader": "import", "today": "left out", "lines": [29], "promise": "P-49",
       "why": "A delivery word AIQ does not know. The live core counts any message of the session's main line that has a delivery word and no other source (copilot_log::typed_message); the import keeps `idle` and `steering` only. So a word Copilot adds counts live and is left out of the history. The record is written by hand: no recorded log holds another word yet."
     },
