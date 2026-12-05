@@ -12,6 +12,10 @@ use aiq_store::{CheckRow, CheckRunRow, JudgmentRow, Store, TypeGuessRow};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 
+#[path = "support/judged.rs"]
+mod judged;
+use judged::judgment;
+
 const MIN: i64 = 60_000;
 const HOUR: i64 = 60 * MIN;
 const T0: i64 = 1_793_448_000_000;
@@ -31,18 +35,6 @@ struct H {
     svc: Service<Clk>,
     n: u64,
 }
-
-/// A Delegated task where the person ran the checks: the type coaches the step-3 moves.
-const FACTS: &str = r#"{"F1":{"value":true,"confidence":1.0,"source":"log","disputed":false},
- "F4":{"value":true,"confidence":0.9,"source":"model","disputed":false},
- "F5":{"value":true,"confidence":0.9,"source":"model","disputed":false},
- "F6":{"value":true,"confidence":0.9,"source":"model","disputed":false},
- "F7":{"value":false,"confidence":0.9,"source":"model","disputed":false},
- "F8":{"value":false,"confidence":1.0,"source":"log","disputed":false},
- "F12":{"value":false,"confidence":0.9,"source":"model","disputed":false},
- "F13":{"value":true,"confidence":0.9,"source":"model","disputed":false},
- "fit":{"value":true,"confidence":0.9,"source":"model","disputed":false},
- "F3":{"value":"person","source":"log"}}"#;
 
 const PAST: [&str; 3] = [
     "write unit tests for the parser module covering empty input and bad tokens",
@@ -144,39 +136,6 @@ impl H {
             }
         }
         ids
-    }
-}
-
-fn judgment(task_id: &str, task_type: &str) -> JudgmentRow {
-    JudgmentRow {
-        judgment_id: format!("j-{task_id}"),
-        task_id: task_id.into(),
-        origin: "live".into(),
-        provider: "copilot-cli".into(),
-        model: None,
-        judged_utc_ms: 1,
-        job: "code_change".into(),
-        job_confidence: 0.9,
-        model_rung: 3,
-        current_rung: 3,
-        current_confidence: 0.85,
-        potential_rung: 4,
-        potential_confidence: 0.85,
-        ceiling_rung: 5,
-        state: "judged".into(),
-        coachable: true,
-        facts: FACTS.into(),
-        evidence: r#"["The agent wrote the tests."]"#.into(),
-        gap: "Give it a brief.".into(),
-        blockers: "[]".into(),
-        placement: "[]".into(),
-        read: r#"{"prompts":1,"reprompts":0,"corrections":0}"#.into(),
-        call_ids: "[]".into(),
-        fact_set_version: "fs1".into(),
-        rubric_version: "r1".into(),
-        judge_version: "j2".into(),
-        task_type: Some(task_type.into()),
-        task_type_confidence: Some(0.9),
     }
 }
 
@@ -1396,4 +1355,34 @@ fn a_tip_held_for_a_vscode_task_is_decided_again_when_the_task_goes_on_in_a_new_
     let stop = h.ev("vscode", "v2", EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None }));
     h.svc.ingest(&stop, None);
     assert!(h.svc.offer_card_any("vscode").is_some(), "the held tip is offered at the task's turn end");
+}
+
+/// Found by the random histories (tests/tip_conservation.rs), 2026-12-05. A label that comes back after its turn has
+/// ended decides the tip then, and the status line can take it from that moment with no further turn end. When
+/// another tool's quiet time refused it there, the end of its wait read "expired": the rule that names what kept a
+/// tip back looked only at the time after a turn's end, and no turn end followed the decision. The tip is held for
+/// the quiet time now, so when its task goes on, the next turn end shows it.
+#[test]
+fn a_tip_decided_after_its_turn_ended_and_refused_for_the_quiet_time_is_held_not_expired() {
+    let mut h = H::new();
+    h.seed();
+    with_labeller(&mut h);
+    let task = h.prompt("copilot-cli", "s", UNLIKE);
+    assert!(full(h.cp_turn_end("s")).is_none(), "a short turn: it ends before the label is back");
+    h.prompt("claude-code", "cc", NEW); // another tool's task: its tip is ready
+    store_label(&h, &task, "s", "tests", 0.9);
+    h.svc.on_kind_label(&task).unwrap(); // the label is back: this task's tip is ready too, its turn over
+    let stop = h.ev("claude-code", "cc", EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None }));
+    let shown = h.svc.take_card(&stop, None, true).expect("the other tool's tip shows: the quiet time starts");
+    h.svc.card_shown(&shown.card_id, "claude-code", "cc");
+    assert!(full(h.svc.tip_line("copilot-cli", Some("s"))).is_none(), "the status line asks inside the quiet time");
+    // The task goes on with a long turn. Four hours after the decision the tip's wait is over.
+    h.advance(10 * MIN);
+    h.prompt("copilot-cli", "s", "also check the remember-me cookie");
+    h.advance(4 * HOUR);
+    h.svc.expire_stale().unwrap();
+    assert!(h.decisions().contains(&("hold".into(), "quiet_period".into(), 1)), "{:?}", h.decisions());
+    assert!(h.decisions().iter().all(|(_, r, _)| r != "expired"), "{:?}", h.decisions());
+    let card = full(h.cp_turn_end("s")).expect("the held tip shows at the task's next turn end");
+    assert_eq!(card.tip_id, "next_rung.written_brief");
 }

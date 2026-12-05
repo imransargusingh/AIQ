@@ -1301,6 +1301,21 @@ impl Store {
             .map_err(err(codes::STORE_OPEN))
     }
 
+    /// True when the session's turn was over at `at_ms` (core clock): of the events the core had received by then,
+    /// the latest is a turn end. `last_event_kind`, as it stood then.
+    pub fn turn_over_at(&self, surface: &str, session: &str, at_ms: i64) -> Result<bool> {
+        self.conn
+            .query_row(
+                "SELECT kind FROM event WHERE surface = ?1 AND surface_session_id = ?2 AND received_utc_ms <= ?3
+                 ORDER BY ts_utc_ms DESC, event_id DESC LIMIT 1",
+                params![surface, session, at_ms],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()
+            .map(|kind| kind.as_deref() == Some("stop"))
+            .map_err(err(codes::STORE_OPEN))
+    }
+
     /// A tip was shown between the two times (inclusive), on any tool and any of the person's computers: the same
     /// rows the quiet period reads (`last_delivery_ms`).
     pub fn delivered_between(&self, from_ms: i64, to_ms: i64) -> Result<bool> {

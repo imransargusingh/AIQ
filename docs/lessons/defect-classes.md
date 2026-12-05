@@ -2540,7 +2540,7 @@ summary: >-
   confirm that it drew the tip as the hooks do, so a tip it received and never drew (a window reload) counts as shown;
   a tip that waited while AIQ was paused reads `expired`; one tip a session means little in VS Code, where each turn
   is a session. The class-level control, a test that follows every decided tip to exactly one recorded end under
-  random orders of events, is the review's next step for tips.
+  random orders of events, came on 2026-12-05 (below).
 - **Control (tests):** crates/aiq-core/tests/service.rs:
   `a_vscode_tip_whose_reply_could_not_be_sent_is_not_shown_and_is_offered_again`,
   `a_tip_the_quiet_time_kept_back_at_its_turn_end_shows_at_the_tasks_next_turn_end`,
@@ -2556,6 +2556,52 @@ summary: >-
 - **Rule:** a tip's record is written when the step it names has happened, by the code that saw it happen. A rule
   that decides a waiting tip reads the person's answers and the budget from the store at that moment, and finds the
   tip by its task. The reason on a tip's last row is the thing that stopped it.
+- **Second instance (2026-12-05, found by the class control below; no field report):** case 2's wrong reason, for a
+  tip decided after its turn had ended. A label that comes back after a short turn's end decides the tip then
+  (`on_kind_label`), and the status line or the VS Code poll can take it from that moment with no further turn end.
+  `kept_back_by` asked what kept a tip back only for the time after a turn's end. With no turn end after the
+  decision it answered "nothing", so a tip that another tip's quiet time or the day's limit had refused at the
+  status line or the poll ended as `expired`, four hours later or when a new task started in its session.
+  Measured on one computer's store (31 days to 2026-12-04, counts only): of the 5 tips that ended `expired`, none
+  had this shape and 2 had case 2's.
+  **Why it survived:** case 2's sweep listed every place a wait ends. It did not ask where a wait begins, and the
+  rule assumed a wait begins at a turn's end.
+  **Fix:** `Store::turn_over_at` says whether the session's turn was over when the tip was decided. If it was and no
+  turn end followed, the wait `kept_back_by` reads is the time the tip waited (from its decision, at most
+  `READY_TURN_MAX_MS`). The tip is then recorded as held for the quiet time or the limit, and when its task goes on,
+  the next turn end decides it again. A tip decided while its agent worked, whose turn never ended, still expires.
+  **Tests:** crates/aiq-core/tests/next_rung.rs
+  `a_tip_decided_after_its_turn_ended_and_refused_for_the_quiet_time_is_held_not_expired` (red before);
+  crates/aiq-store/tests/store.rs `turn_over_at_reads_the_sessions_latest_event_as_it_stood_then`.
+- **Class control (2026-12-05):** crates/aiq-core/tests/tip_conservation.rs
+  `tips_and_prompts_are_conserved_in_any_history`. Random histories of what a person and their tools do (prompts,
+  whole turns, turn ends, each renderer asking and then printing, giving the tip back or dying with it, labels,
+  answers, a pause, a new daily limit, new sessions, events sent again, core restarts, idle ticks, waits from a second
+  to a day), on a computer with or without the VS Code extension, with Copilot CLI's chat tip on or off, and with a
+  local day that turns early or late. The test keeps its own record of what each renderer printed and checks the core
+  against it after every step. Every prompt and turn end is stored once. Shown is what was printed. Nothing is handed
+  out while AIQ is paused, inside the quiet time, twice in a session, past the day's limit, while another tip is
+  being printed, after the person turned the tip off or snoozed it, while its agent works, after its wait ran out, or
+  twice. Every refusal is explained by the test's own count. A tip the quiet time or the limit refused never ends
+  `expired`. At the end of every history nothing still waits or stays held for the budget.
+  `the_histories_walk_every_road` runs 200 fixed histories of the same kind and fails when they stop reaching one of
+  the 19 states the checks stand on. It exists because the first version of the property passed while two of those
+  states were never reached, and a later version passed while one rule (the status line leaves VS Code's tips to a
+  running extension) was never in play.
+  Proven by planting bugs, one at a time, in the core: each of 18 turns the fixed histories red. They are cases 1 to
+  3 of this entry, this entry's second instance, DC-022's hook that records a tip as shown at the hand-out, a held
+  tip never decided again (DC-140), a wait that never ends, a printed tip not recorded, a tip given back that stays
+  taken, a missing check for each of the quiet time, one tip a session, the day's limit and the pause, a tip shown
+  mid-turn by the poll and by the status line, the status line taking VS Code's tip from a running extension, the
+  chat tip shown though it is turned off, and events captured during a pause. A nineteenth is not caught here and
+  need not be: a copy of a stored event handled as new is stopped at `insert_event`, and what a copy does to the
+  rules for typed turns is DC-059's and DC-123's.
+  Beyond the fixed set, 34,000 random histories (2026-12-05, `PROPTEST_CASES`) found nothing further.
+  Not walked: events that arrive late or out of order (the live task under those is DC-073's class control), a clock
+  or time zone that moves back, tips shown on another computer.
+- **Rule, added:** a random test is proven twice: by what it reaches (count the states its checks stand on, and fail
+  when one is never reached) and by what it catches (plant each known bug and see it fail). A sweep asks where a
+  state begins as well as where it ends.
 
 ### DC-174 — A prompt the hook has handed over, held only in memory, lost when the core is stopped
 - **Signature:** 2026-12-04, test-gap review (finding 2). A prompt waits in the core's memory for its record in the

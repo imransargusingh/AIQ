@@ -398,6 +398,10 @@ Since DC-173 the row says why the card was not shown: when the tip budget kept i
 tip's quiet time was running, or the day's tips were used up when its turn ended) the row is `hold/quiet_period` or
 `hold/daily_cap`, and a later turn end of the same task decides the card again like any budget hold (DC-140). Only a
 card that nothing kept back is `drop/expired`. A new task in the session ends the wait the same way.
+A card decided after its turn had ended (a label that came back late) can be taken by the status line or the VS Code
+poll from its decision on. With no turn end since, its wait is the time from the decision, at most four hours, and
+the same rule reads that time (DC-173, second instance). A card decided while its agent worked, whose turn never
+ended, is still `drop/expired`.
 
 ### Local day and cap
 "Today" is the local calendar day at delivery, using `local_offset_min` stored on each delivery. A

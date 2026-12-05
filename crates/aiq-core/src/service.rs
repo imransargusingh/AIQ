@@ -299,7 +299,7 @@ struct Handover {
 /// assume: a turn ends within 4 h (longest measured on the laptop: 42 min, 2026-11-02). Confirm: no
 /// `expired` card in `card_decision` whose session's next stop came after 4 h. If false: that long turn's
 /// tip is dropped (no wrong tip shown).
-const READY_TURN_MAX_MS: i64 = 4 * 3_600_000;
+pub const READY_TURN_MAX_MS: i64 = 4 * 3_600_000;
 
 /// Rule RC per session: a settled answer, or how many reads found the head not yet written.
 #[derive(Debug, Clone, Copy)]
@@ -2231,30 +2231,36 @@ impl<C: Clock> Service<C> {
         Ok(())
     }
 
-    /// What in the tip budget kept a ready tip from showing during its wait (from its turn's end, for the expiry
-    /// window): a tip shown on any tool had its quiet time running, or the day's tips were used up when its turn
-    /// ended. None when the budget was free and no renderer took it, and None for a turn that never ended: nothing
-    /// is handed out before a turn's end. One tip a session is not asked here: a session that has shown a tip never
-    /// has a ready one (`decide` holds a later tip at once). Nor is a pause: a tip that waited while AIQ was paused
-    /// is dropped as expired.
+    /// What in the tip budget kept a ready tip from showing during its wait: a tip shown on any tool had its quiet
+    /// time running, or the day's tips were used up when the wait began. The wait is the expiry window after its
+    /// turn's end. A tip decided after its turn had ended (a label that came back late) with no turn end since could
+    /// be taken by the status line or the VS Code poll from its decision on: its wait is the time it waited. Before
+    /// (DC-173, second instance): such a tip, refused for the quiet time, was dropped as expired.
+    /// None when the budget was free and no renderer took it, and None for a turn that never ended: nothing is handed
+    /// out before a turn's end. One tip a session is not asked here: a session that has shown a tip never has a ready
+    /// one (`decide` holds a later tip at once). Nor is a pause: a tip that waited while AIQ was paused is dropped as
+    /// expired.
     ///
     /// Read from the stored tips and stops, bounded by the wait itself, so the answer is the same after a core
     /// restart and when the wait is closed late. It cannot see whether a renderer asked while the budget was in the
     /// way: a tip nobody asked for in that time is held too, which costs nothing (a hold is a second chance at the
     /// task's next turn end, never a second showing).
     fn kept_back_by(&self, c: &ReadyCard) -> Result<Option<Reason>, StoreError> {
-        let Some(ended) = self.store.first_stop_since(&c.surface, &c.session, c.decided_utc_ms)? else {
-            return Ok(None);
+        let (from, until) = match self.store.first_stop_since(&c.surface, &c.session, c.decided_utc_ms)? {
+            Some(ended) => (ended, ended + self.pack.trigger.ready_expiry_min as i64 * 60_000),
+            None if self.store.turn_over_at(&c.surface, &c.session, c.decided_utc_ms)? => {
+                (c.decided_utc_ms, c.decided_utc_ms + READY_TURN_MAX_MS)
+            }
+            None => return Ok(None),
         };
-        let until = ended + self.pack.trigger.ready_expiry_min as i64 * 60_000;
         let quiet_ms = self.pack.trigger.quiet_min as i64 * 60_000;
-        if self.store.delivered_between(ended - quiet_ms + 1, until)? {
+        if self.store.delivered_between(from - quiet_ms + 1, until)? {
             return Ok(Some(Reason::QuietPeriod));
         }
-        // assume: the local offset now is the one in force when the turn ended. Confirm: a clock or time-zone move
+        // assume: the local offset now is the one in force when the wait began. Confirm: a clock or time-zone move
         // inside one wait. If false, a tip the cap kept back on the day's edge reads "expired", as before this rule.
-        let that_day = local_day(ended, self.clock.now().offset_min);
-        let used = deliveries_counted_today(self.store.delivery_days_until(ended)?, that_day);
+        let that_day = local_day(from, self.clock.now().offset_min);
+        let used = deliveries_counted_today(self.store.delivery_days_until(from)?, that_day);
         Ok((used >= self.daily_cap()).then_some(Reason::DailyCap))
     }
 
