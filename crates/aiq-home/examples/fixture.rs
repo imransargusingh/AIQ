@@ -110,6 +110,9 @@ fn main() {
     aiq_core::control::finish_setup(&tour).unwrap();
     let mut t = aiq_home::snapshot(&tour, &pack, now);
     t.status.core = true;
+    // The state too, not only `core`: a "failed" left here drew "AIQ couldn't start." on every test that opened the
+    // tour's data, and no test asserted it (review R9-2).
+    t.status.core_state = aiq_home::CoreState::Running;
     t.status.read_ms = 12;
     // Fixed: four seeds open the store in turn, so its file size depends on when SQLite checkpoints.
     t.data.store_bytes = 336_000;
@@ -125,6 +128,39 @@ fn main() {
         .replace("\"foresight\"", "\"docs-site\"");
     assert!(!neutral.to_lowercase().contains("imran"), "the shipped example names no real person");
     std::fs::write(&path, neutral).unwrap();
+
+    // Every hard state at once (review gap R9, DC-183), and the page of each task that is a hard state of its own:
+    // the UI test draws every screen, and each of these pages, on it.
+    let hard = Paths::at(&tmp.join("hard"));
+    let marked = seed::hard(&hard);
+    aiq_core::control::finish_setup(&hard).unwrap();
+    let mut h = aiq_home::snapshot(&hard, &pack, now);
+    h.status.core = true;
+    h.status.core_state = aiq_home::CoreState::Running;
+    h.status.read_ms = 12;
+    // Fixed: several seeds open the store in turn, so its file size depends on when SQLite checkpoints.
+    h.data.store_bytes = 2_400_000;
+    assert_eq!(h.live.len(), 6, "six tasks open, the most the card holds");
+    assert!(h.data.items_capped, "more stored prompts than Your data lists");
+    assert_eq!(h.home.analysis.state, "blocked", "Copilot signed out blocks analysis");
+    assert!(h.tasks.iter().any(|t| t.computer.as_deref() == Some(seed::DEVBOX_ID)), "a task from another computer");
+    write(&out, "hard", &h);
+    let ids = [
+        &marked.app_task,
+        &marked.mode_task,
+        &marked.deleted_first,
+        &marked.no_rung,
+        &marked.blocked,
+        &marked.other_computer,
+        &marked.long_project,
+    ];
+    let mut pages = serde_json::Map::new();
+    for id in ids {
+        let mut det = aiq_home::task_detail(&hard, &pack, now, id).unwrap_or_else(|| panic!("no page for task {id}"));
+        det.read_ms = 9;
+        pages.insert(id.clone(), serde_json::to_value(&det).unwrap());
+    }
+    std::fs::write(out.join("hard-tasks.json"), serde_json::to_string_pretty(&pages).unwrap()).unwrap();
 
     let empty = Paths::at(&tmp.join("empty"));
     let mut e = aiq_home::snapshot(&empty, &pack, now);

@@ -10,7 +10,7 @@ export type FlagReason = "evidence_wrong" | "not_useful" | "blocked" | "other";
 declare global {
   interface Window {
     __TAURI_INTERNALS__?: unknown;
-    __AIQ_FIXTURE__?: { snapshot: Snapshot; task?: TaskDetail; peek?: Record<string, Peek>; check?: PromptCheck; calls: { cmd: string; args: unknown }[]; fail?: string[]; checkFinds?: string; checkDue?: boolean };
+    __AIQ_FIXTURE__?: { snapshot: Snapshot; task?: TaskDetail; tasks?: Record<string, TaskDetail>; peek?: Record<string, Peek>; check?: PromptCheck; calls: { cmd: string; args: unknown }[]; fail?: string[]; checkFinds?: string; checkDue?: boolean };
   }
 }
 
@@ -89,7 +89,8 @@ function fixture<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
       }
       break;
     case "task":
-      out = f.task && f.task.task.task_id === args.taskId ? f.task : null;
+      // A fixture with a page for each of several tasks (hard-tasks.json), else the one task.json page.
+      out = f.tasks?.[args.taskId as string] ?? (f.task && f.task.task.task_id === args.taskId ? f.task : null);
       break;
     case "forget_item": {
       const item = s.data.items.find((i) => i.event_id === args.eventId && i.text != null);

@@ -856,8 +856,13 @@ pub fn open_task(paths: &Paths) -> Seed {
 /// Two more tasks open beside `open_task` (several open tasks, option A): a VS Code bug fix whose agent made the
 /// edits at its third turn and is working on the fourth, and a Claude Code task waiting for the person.
 pub fn more_open_tasks(paths: &Paths) {
+    more_open_tasks_from(paths, 20_000); // after open_task's ids
+}
+
+/// `more_open_tasks` with its ids starting after `first`, so it can share a store with another seed.
+fn more_open_tasks_from(paths: &Paths, first: u32) {
     let mut s = Seed::new(paths);
-    s.n = 20_000; // after open_task's ids
+    s.n = first;
     let (sv, se) = ("vscode", "vs2");
     let at = |m: i64| NOW - 40 * MIN + m * MIN;
     let p = s.prompt(sv, se, at(0), Some(AIQ), "why does the date parser drop the time zone?");
@@ -910,4 +915,148 @@ fn live_label(s: &mut Seed, task_id: &str, sv: &str, se: &str, at: i64, job: &st
             utc_ms: at + 900,
         })
         .unwrap();
+}
+
+/// Two projects whose folder names are long (the hard seed): headings, chips and table cells must wrap or cut.
+pub const LONG_A: &str =
+    r"c:\users\you\source\repos\an-unusually-long-project-name-for-the-billing-and-invoicing-service";
+pub const LONG_B: &str = r"c:\users\you\source\repos\customer-onboarding-and-identity-verification-portal-v2";
+/// The other computer of the hard seed: a fixed id, so the fixture file is the same on every run.
+pub const DEVBOX_ID: &str = "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f";
+
+/// The task ids the hard seed marks, each a hard state of its own: the UI test opens each one's page.
+pub struct Hard {
+    pub app_task: String,
+    pub mode_task: String,
+    pub deleted_first: String,
+    pub no_rung: String,
+    pub blocked: String,
+    pub other_computer: String,
+    pub long_project: String,
+}
+
+/// Every hard state at once, written through the store as the core writes it (review gap R9, DC-183): the tour's
+/// filled views, six tasks open right now (one from the Copilot app, one whose prompt was typed in a mode), a
+/// month of 300 tasks with more stored prompts than Your data lists (500), two projects with long names, a task
+/// whose first prompt was deleted, tasks with no rung of their own, analysis blocked because Copilot is signed out
+/// (a task whose own analysis is blocked), and a task from another computer, carried here by a real change file.
+pub fn hard(paths: &Paths) -> Hard {
+    tour(paths);
+    more_open_tasks_from(paths, 40_000);
+    let mut s = Seed::new(paths);
+    s.n = 50_000;
+    // Three more tasks open right now: six in all, the most the card holds.
+    let app = "app1";
+    s.client_session("copilot-cli", app, "github/autopilot", NOW - 9 * MIN);
+    let app_task =
+        s.prompt("copilot-cli", app, NOW - 9 * MIN, Some(LONG_A), "Rename the invoice fields to match the API spec");
+    live_label(&mut s, &app_task, "copilot-cli", app, NOW - 9 * MIN, "code_change", "refactor");
+    let mode_task = s.prompt_in_mode(
+        "copilot-cli",
+        "plan1",
+        NOW - 8 * MIN,
+        Some(LONG_B),
+        "Plan the migration of the identity checks to the new provider; list the risks first",
+        Some("plan"),
+    );
+    let long_project =
+        s.prompt("claude-code", "long1", NOW - 7 * MIN, Some(LONG_A), "Why does the invoice total round twice?");
+    // Each has ended its first turn and gone on, so the card charts it (a task still on its first turn is "starting").
+    for (sv, se, folder) in
+        [("copilot-cli", app, LONG_A), ("copilot-cli", "plan1", LONG_B), ("claude-code", "long1", LONG_A)]
+    {
+        s.stop(sv, se, NOW - 4 * MIN);
+        s.prompt(sv, se, NOW - 2 * MIN, Some(folder), "go on");
+    }
+    // A month of finished work: 240 tasks of two prompts each over 29 days, in the two long-named projects.
+    let mut first_ids = Vec::new();
+    for i in 0..240_i64 {
+        let at = NOW - DAY - (i * 29 * DAY) / 240 - (i % 7) * 11 * MIN;
+        let se = format!("m{i}");
+        let (tool, folder) = if i % 3 == 0 { ("claude-code", LONG_B) } else { ("copilot-cli", LONG_A) };
+        let id =
+            s.prompt(tool, &se, at, Some(folder), &format!("Month task {i}: tidy the export module and its tests"));
+        s.prompt(tool, &se, at + 4 * MIN, Some(folder), "keep going, then run the tests");
+        s.stop(tool, &se, at + 9 * MIN);
+        if i % 4 == 0 {
+            let job = if i % 8 == 0 { "code_change" } else { "write_doc" };
+            let ty = if i % 8 == 0 { "tests" } else { "spec" };
+            s.store.insert_judgment(&coach_row(&id, job, ty, (1 + i % 3) as u8, "judged", 0)).unwrap();
+        }
+        first_ids.push(id);
+    }
+    // No rung of its own: a check on running work, and a release notice.
+    let no_rung = s.prompt("copilot-cli", "nr-hard1", NOW - 2 * DAY, Some(LONG_A), "how far along is the export page?");
+    s.stop("copilot-cli", "nr-hard1", NOW - 2 * DAY + 3 * MIN);
+    s.store.insert_judgment(&coach_row(&no_rung, "ask_research", "progress", 1, "judged", 0)).unwrap();
+    let notice = s.prompt("copilot-cli", "nr-hard2", NOW - 3 * DAY, Some(LONG_A), "0.4.2 is published");
+    s.stop("copilot-cli", "nr-hard2", NOW - 3 * DAY + 2 * MIN);
+    s.store.insert_judgment(&coach_row(&notice, "run_ship", "release", 1, "judged", 0)).unwrap();
+    // Analysis is on, and Copilot is signed out: its newest call failed so, on a task still waiting.
+    s.store.set_setting("judge", "auto", NOW - 20 * DAY).unwrap();
+    let blocked = first_ids[1].clone();
+    s.store
+        .insert_judge_call(&aiq_store::NewJudgeCall {
+            call_id: "call-hard-signed-out",
+            task_id: &blocked,
+            run: 1,
+            provider: "copilot-cli",
+            model: None,
+            started_utc_ms: NOW - 30 * MIN,
+            latency_ms: 800,
+            outcome: "not_signed_in",
+            code: Some("AIQ-JUDGE-SIGNED-OUT"),
+            input_chars: 1200,
+            tool_session_id: None,
+            cost_usd: None,
+            tokens_in: None,
+            tokens_out: None,
+        })
+        .unwrap();
+    // The person deleted a finished task's first prompt.
+    let deleted_first = first_ids[2].clone();
+    assert!(s.store.forget_content(&deleted_first).unwrap());
+    // An update downloaded and waiting for AIQ home to close.
+    std::fs::write(
+        paths.data.join("update.json"),
+        r#"{"state":"waiting","available":"v0.1.99","staged":"aiq-0.1.99-windows-x64.zip","blocked":"AIQ home is open","installed":"0.1.0","checked_at":"2026-11-01T11:00:00Z"}"#,
+    )
+    .unwrap();
+    drop(s);
+    // Another computer's finished task, analyzed there, carried here by a change file as sync carries it.
+    let dir = std::env::temp_dir().join(format!("aiq-hard-devbox-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let devbox = Paths::at(&dir);
+    let mut d = Seed::new(&devbox);
+    d.n = 60_000;
+    let other_computer = d.prompt(
+        "copilot-cli",
+        "dev1",
+        NOW - DAY - 3 * 60 * MIN,
+        Some(LONG_B),
+        "Draft the runbook for the identity outage",
+    );
+    d.prompt("copilot-cli", "dev1", NOW - DAY - 170 * MIN, Some(LONG_B), "add the rollback steps");
+    d.stop("copilot-cli", "dev1", NOW - DAY - 160 * MIN);
+    d.store.insert_judgment(&coach_row(&other_computer, "write_doc", "spec", 2, "judged", 0)).unwrap();
+    let mut text = String::new();
+    d.store
+        .sync_export(
+            100_000,
+            |seg| {
+                text = seg.to_jsonl("test");
+                Ok(())
+            },
+            NOW,
+        )
+        .unwrap()
+        .expect("the other computer has rows to send");
+    // A store's id is random and kept for good (append-only): the file's header names it, so it is written fixed here.
+    let id = d.store.device_id().unwrap();
+    drop(d);
+    let _ = std::fs::remove_dir_all(&dir);
+    let seg = aiq_store::sync::Segment::from_jsonl(&text.replace(&id, DEVBOX_ID)).unwrap();
+    let mut here = Store::open(&paths.db()).unwrap();
+    assert!(matches!(here.sync_apply(&seg, NOW).unwrap(), aiq_store::sync::Applied::Done { .. }));
+    Hard { app_task, mode_task, deleted_first, no_rung, blocked, other_computer, long_project }
 }
