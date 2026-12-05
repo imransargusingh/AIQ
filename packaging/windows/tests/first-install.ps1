@@ -49,8 +49,9 @@ Expand-Archive $Zip $un
 # Downloaded files: Mark-of-the-Web on each, and RemoteSigned for this user, as on a typical laptop.
 Get-ChildItem $un | ForEach-Object { Set-Content -Path $_.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3" }
 # This script runs under -ExecutionPolicy Bypass, which sets the process scope: Set-ExecutionPolicy writes the user
-# scope and then reports that override as an error. Drop the process scope so install.cmd starts as a person's would.
-Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force -ErrorAction SilentlyContinue
+# scope, then throws that override as an error whatever -ErrorAction says, so the next line checks what it wrote.
+# Then drop the process scope, so install.cmd starts as a person's would.
+try { Set-ExecutionPolicy RemoteSigned -Scope CurrentUser -Force } catch { "Set-ExecutionPolicy: $($_.Exception.Message)" }
 if ((Get-ExecutionPolicy -Scope CurrentUser) -ne 'RemoteSigned') { Fail "the user's execution policy is $(Get-ExecutionPolicy -Scope CurrentUser), want RemoteSigned" }
 Remove-Item Env:PSExecutionPolicyPreference -ErrorAction SilentlyContinue
 $env:AIQ_NO_PAUSE = '1'
