@@ -288,6 +288,9 @@ impl World {
         let prompt = "You are the nightly report agent. Read the run log in ./logs, list the failed steps with their \
                       error lines, and write the summary to ./out/report.md in the house format. Do not ask questions.";
         for i in 0..11 {
+            // A headless run is a Copilot session of its own, so Copilot writes its log (only a sub-agent has none,
+            // rule NOLOG).
+            self.agent_edits(&format!("{name}{i}"), prompt);
             self.says(&format!("{name}{i}"), folder, prompt);
             self.wait(MIN);
         }

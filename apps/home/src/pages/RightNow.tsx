@@ -37,10 +37,18 @@ export function reasons(l: Live): { ok: boolean; text: string }[] {
   return out;
 }
 
+/** The chart's rows: a rung's centre line, and the lane below Assisted where a turn with no estimate sits. A turn with
+ *  no estimate is never drawn on a rung's row (it read as Directed, Imran 2026-12-05). */
+export const TRACE = { top: 8, RH: 26, LANE: 18 };
+export const rungY = (r: number) => TRACE.top + (4 - r) * TRACE.RH + TRACE.RH / 2;
+export const noEstimateY = () => TRACE.top + 4 * TRACE.RH + TRACE.LANE / 2;
+
 function Trace({ l }: { l: Live }) {
   const n = Math.max(l.steps.length, 1);
-  const L = 124, W = Math.max(160, n * 44), top = 8, RH = 26, H = top + 4 * RH;
-  const Y = (r: number) => top + (4 - r) * RH + RH / 2;
+  const none = l.steps.some((s) => s.rung === null);
+  const { top, RH, LANE } = TRACE;
+  const L = 124, W = Math.max(160, n * 44), H = top + 4 * RH + (none ? LANE : 0);
+  const Y = rungY;
   const X = (i: number) => L + (n === 1 ? W / 2 : (i * W) / (n - 1));
   let d = "";
   let started = false;
@@ -64,6 +72,11 @@ function Trace({ l }: { l: Live }) {
           </text>
         </g>
       ))}
+      {none && (
+        <text x={L - 30} y={noEstimateY() + 4} textAnchor="end" className="rn-ax">
+          no estimate
+        </text>
+      )}
       {l.could !== null && l.could <= 4 && (
         <>
           <line x1={L} x2={L + W} y1={Y(l.could)} y2={Y(l.could)} className="rn-could" />
@@ -76,7 +89,7 @@ function Trace({ l }: { l: Live }) {
       {l.steps.map((s, i) => (
         <g key={s.turn}>
           {s.rung === null ? (
-            <rect x={X(i) - 5} y={Y(2) - 5} width={10} height={10} className="rn-none" />
+            <rect x={X(i) - 5} y={noEstimateY() - 5} width={10} height={10} className="rn-none" />
           ) : (
             <circle cx={X(i)} cy={Y(s.rung)} r={4.5} className={`rn-pt${i === l.steps.length - 1 ? " rn-last" : ""}${s.recorded ? "" : " rn-unrec"}`} />
           )}
