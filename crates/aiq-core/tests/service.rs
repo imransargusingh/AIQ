@@ -483,13 +483,15 @@ fn ready_card_expires_30_minutes_after_its_turn_ends() {
     assert_eq!(h.decisions(), vec![d("drop", "expired", 1)]);
 }
 
+/// DC-189: a running turn has no time limit on its tip; it waits for the turn's end (was: dropped after 4 hours).
 #[test]
-fn ready_card_with_no_turn_end_expires_after_4_hours() {
+fn ready_card_with_no_turn_end_waits_past_4_hours() {
     let mut h = H::new();
-    h.reprompt_run("s");
+    let pid = h.reprompt_run("s");
     h.clock.advance(4 * 60 * MIN + MIN);
     h.svc().expire_stale().unwrap();
-    assert_eq!(h.decisions(), vec![d("drop", "expired", 1)]);
+    assert_eq!(h.decisions(), vec![d("show_ready", "ok", 1)]);
+    assert!(h.stop("s", Some(&pid)).is_some());
 }
 
 #[test]
@@ -2663,18 +2665,41 @@ fn a_tip_the_days_limit_kept_back_is_recorded_as_held_for_it_not_as_expired() {
     assert_eq!(h.decisions(), vec![d("hold", "daily_cap", 1), d("shown", "ok", 1)]);
 }
 
-/// Nothing is handed out before a turn's end, so the budget cannot have kept back a tip whose turn never ended: it
-/// is dropped as expired after four hours as before, whatever tips showed meanwhile.
+/// Nothing is handed out before a turn's end, so a tip whose turn is still running cannot show in a wrong turn: it
+/// waits for that turn's end however long it runs, and shows there. Before (DC-189) it was dropped as expired four
+/// hours after its decision.
 #[test]
-fn a_tip_whose_turn_never_ended_expires_whatever_tips_showed_meanwhile() {
+fn a_tip_whose_turn_has_not_ended_waits_past_four_hours_and_shows_at_its_end() {
     let mut h = H::new();
-    h.reprompt_run("cc");
+    let pid = h.reprompt_run("cc");
     h.cp_run("c");
     h.cp_stop("c");
     assert!(matches!(h.tip("c"), Some(TipLineOut::Full(_))));
     h.clock.advance(4 * 60 * MIN + MIN);
     h.svc().expire_stale().unwrap();
-    assert_eq!(h.decisions(), vec![d("drop", "expired", 1), d("shown", "ok", 1)]);
+    assert_eq!(h.decisions(), vec![d("show_ready", "ok", 1), d("shown", "ok", 1)], "still waiting");
+    assert!(h.stop("cc", Some(&pid)).is_some(), "shown at its turn's end");
+    assert_eq!(h.decisions(), vec![d("shown", "ok", 2)]);
+}
+
+/// DC-189, as measured on a Devbox (2026-12-05): a Copilot CLI tip decided at the first prompt of a fleet turn that
+/// ran 4 h 7 min was dropped as "ready, but the session ended first" by the turn end that should have shown it, since
+/// the turn end clears stale tips before it hands one out and the decision's age counted though the turn had ended.
+/// The same with a stale sweep in the middle of the turn (another session's prompt, a spool drain).
+#[test]
+fn a_copilot_tip_decided_at_the_start_of_a_four_hour_turn_shows_at_that_turns_end() {
+    for sweep_mid_turn in [false, true] {
+        let mut h = H::new();
+        h.cp_run("c"); // the tip is decided while the turn runs
+        assert_eq!(h.decisions(), vec![d("show_ready", "ok", 1)]);
+        h.clock.advance(4 * 60 * MIN + 2 * MIN);
+        if sweep_mid_turn {
+            h.svc().expire_stale().unwrap();
+        }
+        h.clock.advance(5 * MIN);
+        assert!(h.cp_take("c").is_some(), "sweep mid-turn {sweep_mid_turn}: the tip shows at the turn's end");
+        assert_eq!(h.decisions(), vec![d("shown", "ok", 1)]);
+    }
 }
 
 /// The reason is read from the wait itself (the turn's end and the 30 minutes after it), so it is the same when the

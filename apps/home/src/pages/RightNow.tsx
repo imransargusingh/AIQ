@@ -4,7 +4,7 @@
 // (Imran 2026-11-07, option A): one chip per task names it and shows the rung it is heading for; the chosen task's
 // chart shows below, and it stays chosen while the others move.
 import { useState } from "react";
-import { clock, jobName, plural, rungLabel, sentence, toolName, when } from "../format";
+import { clock, jobName, NOT_CLASSIFIED, plural, rungLabel, sentence, toolName, when } from "../format";
 import { projectName } from "../project";
 import { Rung, type Ctx } from "../ui";
 import type { Live, Snapshot } from "../types";
@@ -102,7 +102,9 @@ function Trace({ l }: { l: Live }) {
 export const onComputer = (snap: Snapshot, id: string | null | undefined): string | null =>
   id ? snap.sync?.peers.find((p) => p.id === id)?.name || "Other computer" : null;
 
-const what = (l: Live) => l.kind ?? (l.job ? jobName(l.job) : "Open task");
+/** The task's name: the same words the Tasks list uses (kind, else job, else "Not classified yet"), never a word
+ *  that reads as a button (Imran 2026-12-05: "Open task" looked like a link that went nowhere). */
+export const what = (l: Live) => l.kind ?? (l.job ? jobName(l.job) : NOT_CLASSIFIED);
 
 /** The chosen task: the one picked while it stays open, else the newest activity. */
 export function chosen(all: Live[], picked: string | null): Live | undefined {
@@ -144,7 +146,20 @@ export function RightNow(ctx: Ctx) {
       <div className="head">
         <h2 id="rnhd">
           <span className="mute" style={{ fontWeight: 400 }}>Right now · </span>
-          {many ? `${all.length} open tasks` : what(l)}
+          {many ? (
+            `${all.length} open tasks`
+          ) : (
+            <a
+              href={`#task/${encodeURIComponent(l.task_id)}`}
+              className="rn-name"
+              onClick={(e) => {
+                e.preventDefault();
+                ctx.openTask(l.task_id);
+              }}
+            >
+              {what(l)}
+            </a>
+          )}
         </h2>
         {!many && <span className="meta num">{meta}</span>}
       </div>
@@ -232,7 +247,7 @@ export function RightNow(ctx: Ctx) {
         <p className="meta">
           {!l.checks_running_work && <>An estimate from what the agent did, until the task ends. The analyzed rung replaces it then. </>}
           <button className="btnlink" onClick={() => ctx.openTask(l.task_id)}>
-            Open task
+            See task details
           </button>
         </p>
       </div>

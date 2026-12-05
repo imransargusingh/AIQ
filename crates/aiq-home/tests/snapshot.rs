@@ -552,6 +552,26 @@ fn the_tasks_list_names_an_open_task_as_the_right_now_card_does() {
     assert_eq!(json["so_far"]["kind"], "Writing a spec or PRD");
 }
 
+/// Imran 2026-12-05: the Right now card's task name links to the task's page. That page, for a task still open,
+/// says when AIQ will analyze it: never "isn't listed any more", never an empty analysis.
+#[test]
+fn the_right_now_cards_link_opens_a_page_that_says_when_the_open_task_is_analyzed() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    coaching(&p);
+    let mut seed = open_task(&p);
+    seed.setting("judge", "auto", NOW - 60 * MIN);
+    drop(seed);
+    let s = snap(&p);
+    let l = s.live.first().expect("a task is open");
+    let pack = BundledPack.load().unwrap();
+    let det = aiq_home::task_detail(&p, &pack, now(), &l.task_id).expect("the open task has a page");
+    assert_eq!(det.task.task_id, l.task_id);
+    assert_eq!(det.analysis.state, "open");
+    assert!(det.analysis.closes_ms.is_some_and(|c| c > now().utc_ms), "{:?}", det.analysis.closes_ms);
+    assert_eq!(det.prompts.len() as u32, l.trend.prompts, "the page lists the prompts the card counts");
+}
+
 /// Several open tasks (Imran 2026-11-07, option A): every live session with a turn ended inside the idle gap,
 /// the newest activity first. A session whose first turn is still running, or whose last event is older than the
 /// gap, is not open on the card.
