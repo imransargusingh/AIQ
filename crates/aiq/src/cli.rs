@@ -228,7 +228,15 @@ fn status_text(paths: &Paths) -> (String, Vec<String>) {
             {
                 out += &format!("Secrets removed from prompts before storing, since the core started: {n}\n");
             }
-            let not_errors = [aiq_contracts::codes::INGEST_AUTOMATED, aiq_contracts::codes::INGEST_SECRET_REMOVED];
+            if let Some((_, n)) = s.core_counters.iter().find(|(k, _)| k == aiq_contracts::codes::INGEST_HELD_RESTORED)
+            {
+                out += &format!("Prompts kept through the core's last restart: {n}\n");
+            }
+            let not_errors = [
+                aiq_contracts::codes::INGEST_AUTOMATED,
+                aiq_contracts::codes::INGEST_SECRET_REMOVED,
+                aiq_contracts::codes::INGEST_HELD_RESTORED,
+            ];
             if s.core_counters.iter().any(|(k, _)| !not_errors.contains(&k.as_str())) {
                 let c: Vec<String> = s
                     .core_counters

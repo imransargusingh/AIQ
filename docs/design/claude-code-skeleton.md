@@ -522,7 +522,7 @@ crate (paths from `HOME` / `LOCALAPPDATA` / `XDG_*`, a few owned lines).
 | B2 Claude Code → hook stdin | T: hostile prompt text (e.g. control characters) echoed into the card | mitigate | The card never echoes prompt text; `aiq show` strips terminal control sequences before printing | `Show_PromptWithAnsiEscapes_PrintsSanitised` |
 | B2 | E: AIQ alters the agent's behaviour | prevent | Hook never writes `additionalContext`, `decision` or `continue`; output only `systemMessage` on Stop | Contract test: hook stdout is empty or exactly `{"systemMessage": string}` |
 | B3 store at rest | I: stolen disk or backup reads prompts | accept (was mitigate) | **Encryption deferred by Imran, 2026-10-31** ([note](../notes/note-20261031-encryption-deferred.md)): plain SQLite in a 0700 directory, files 0600 (Windows: per-user `%USERPROFILE%\.aiq` ACL). Residual: anyone with the disk, a backup or admin rights reads prompts | `store_file_is_owner_only`, `spool_file_is_owner_only` (file modes) |
-| B3 | I: spool holds plain text while the core is down | mitigate + accept | Spool is user-only, ≤ 1 MB, removed on drain. Residual: plain text on disk briefly (the store is also plain text now; see row above) | File-mode test; spool empty after drain |
+| B3 | I: spool holds plain text while the core is down; since DC-174 also a prompt the core holds for its record in the tool's own log, until it is decided | mitigate + accept | Spool is user-only, ≤ 1 MB, removed on drain; a held prompt's file is user-only and removed when the prompt is decided, whether it is recorded or left out. Residual: plain text on disk briefly (the store is also plain text now; see row above) | File-mode tests; spool empty after drain; `a_decided_prompt_leaves_nothing_beside_the_spool` |
 | B4 settings file (`~/.claude/settings.json`) | T: install corrupts the person's settings | mitigate | Parse, merge only AIQ entries, write to a temp file and rename, keep a backup, refuse on invalid JSON | Golden tests on settings files with other hooks; invalid JSON untouched |
 | B4 | R: person cannot tell what AIQ changed | mitigate | `install` shows the diff and asks; `uninstall` restores only AIQ entries | Round-trip test install → uninstall → byte-identical file |
 | B4 | E: repo-level hooks run AIQ for teammates | prevent | AIQ never writes to a repo's `.claude/` (ADR-0005) | Test: install never touches the working directory |
@@ -649,6 +649,14 @@ Where the build differs from the text above:
 - **Hook timings** are written by the hook to a small user-only log (in-process time), and `aiq status`
   reports p50/p95 from it, instead of being sent in the next frame. Whole-process time is measured by
   the e2e test and on the laptop.
+- **A prompt the core holds for a moment is kept beside the spool (DC-174).** A prompt waits in the core's memory
+  for its record in the tool's own log (Claude Code's transcript, Copilot's session log; rule RC and the typed-turn
+  rule): for at most 10 s outside a Projects session, and until the turn's end inside one. The hook has handed it
+  over, so it is in no spool, and an update stops the core with no warning (no graceful drain, below). Each waiting
+  prompt is written as `spool.d/<event id>.held`, user-only like the spool, and removed when it is decided. The next
+  core renames what it finds to spool frames before its first drain, and `aiq status` then says "Prompts kept
+  through the core's last restart: n". Not kept: the first prompt of a session set aside as automated (`held`,
+  never written to disk by design), and frames still queued for the writer.
 - **Not built (recorded):** JSON Schema for local-API frames (serde types are shared by both ends in one
   binary); peer-uid check on the Unix socket (0700 directory + token instead); graceful SIGTERM drain
   (the store is transactional; unflushed frames are lost as already accepted); install self-test uses

@@ -11,12 +11,17 @@
 //!
 //! Accepted risk (Imran, 2026-10-31): the spool holds recent prompt text in plain text, owner-only,
 //! until the next drain.
+//!
+//! The same folder holds the frames the core itself is keeping in memory for a moment (a prompt waiting for its
+//! record in the tool's own log), one `.held` file each (DC-174). A drain never reads them. They exist so that a core
+//! stopped with no warning does not lose them: the next core hands them back to the spool (`restore_held`).
 use aiq_contracts::frames::SpoolLine;
 use std::io::{self, Write};
 use std::path::Path;
 
 pub const MAX_SPOOL_BYTES: u64 = 1024 * 1024;
 const FRAME_EXT: &str = "jsonl";
+const HELD_EXT: &str = "held";
 /// A temporary file older than this was left by a hook that died mid-write: the drain removes it.
 const STALE_TMP: std::time::Duration = std::time::Duration::from_secs(3600);
 
@@ -27,10 +32,7 @@ pub fn append_frame(dir: &Path, name: &str, line: &str, max: u64) -> io::Result<
     if need > max {
         return Ok(1); // a single frame bigger than the spool is itself dropped
     }
-    let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(80).collect();
-    if safe.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "frame name"));
-    }
+    let safe = safe_name(name)?;
     create_dir_user_only(dir)?;
     let mut files = frames(dir)?;
     let mut size: u64 = files.iter().map(|(_, n)| n).sum();
@@ -45,7 +47,23 @@ pub fn append_frame(dir: &Path, name: &str, line: &str, max: u64) -> io::Result<
         size -= n;
     }
     files.clear();
-    let tmp = dir.join(format!(".{safe}.{}.tmp", std::process::id()));
+    write_whole(dir, &safe, FRAME_EXT, line)?;
+    Ok(dropped)
+}
+
+/// A file name made from a frame's id: letters, digits, `-` and `_` only.
+fn safe_name(name: &str) -> io::Result<String> {
+    let safe: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(80).collect();
+    if safe.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "frame name"));
+    }
+    Ok(safe)
+}
+
+/// Write `line` as `<stem>.<ext>` in `dir`, user-only, under a temporary name first: a reader sees it whole or not
+/// at all.
+fn write_whole(dir: &Path, stem: &str, ext: &str, line: &str) -> io::Result<()> {
+    let tmp = dir.join(format!(".{stem}.{}.tmp", std::process::id()));
     {
         let mut o = std::fs::OpenOptions::new();
         o.create(true).write(true).truncate(true);
@@ -56,10 +74,38 @@ pub fn append_frame(dir: &Path, name: &str, line: &str, max: u64) -> io::Result<
         }
         o.open(&tmp)?.write_all(format!("{line}\n").as_bytes())?;
     }
-    std::fs::rename(&tmp, dir.join(format!("{safe}.{FRAME_EXT}"))).inspect_err(|_| {
+    std::fs::rename(&tmp, dir.join(format!("{stem}.{ext}"))).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
-    })?;
-    Ok(dropped)
+    })
+}
+
+/// Keep a frame the core holds in memory as `<name>.held` in `dir`, until `drop_held` (the core decided it) or
+/// `restore_held` (a later core takes it up).
+pub fn keep_held(dir: &Path, name: &str, line: &str) -> io::Result<()> {
+    let safe = safe_name(name)?;
+    create_dir_user_only(dir)?;
+    write_whole(dir, &safe, HELD_EXT, line)
+}
+
+/// The core decided a frame it had kept: remove its file. A file already gone is fine.
+pub fn drop_held(dir: &Path, name: &str) -> io::Result<()> {
+    match std::fs::remove_file(dir.join(format!("{}.{HELD_EXT}", safe_name(name)?))) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// At core start: every frame an earlier core was holding becomes a spool frame, so the first drain takes it in id
+/// order with whatever the hooks spooled meanwhile. Returns how many were handed back; one that cannot be renamed
+/// now stays for the next start.
+pub fn restore_held(dir: &Path) -> io::Result<usize> {
+    let rd = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(0),
+        Err(e) => return Err(e),
+    };
+    let held = rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == HELD_EXT));
+    Ok(held.filter(|p| std::fs::rename(p, p.with_extension(FRAME_EXT)).is_ok()).count())
 }
 
 /// Whole frame files in `dir`, oldest name first, with their sizes. Missing dir: none.
@@ -322,6 +368,39 @@ mod tests {
         assert_eq!(take(&s, &dr).unwrap(), vec!["old", "new"]);
         assert!(!s.exists() && !dr.exists());
         assert!(take(&s, &dr).unwrap().is_empty());
+    }
+
+    /// DC-174: a frame the core holds is no spool frame until a later core hands it back; then it is one frame, also
+    /// when a hook spooled the same event meanwhile.
+    #[test]
+    fn a_held_frame_is_no_spool_frame_until_it_is_handed_back() {
+        let d = TempDir::new().unwrap();
+        let dir = d.path().join("spool.d");
+        assert_eq!(restore_held(&dir).unwrap(), 0, "no folder yet");
+        keep_held(&dir, "e1", "one").unwrap();
+        keep_held(&dir, "e2", "two").unwrap();
+        append_frame(&dir, "e2", "two", MAX_SPOOL_BYTES).unwrap(); // the hook's own copy of e2
+        assert_eq!(pending(&dir), 1);
+        assert_eq!(take_frames(&dir).unwrap().lines, vec!["two"], "a drain reads no held frame");
+        drop_held(&dir, "e1").unwrap();
+        drop_held(&dir, "e1").unwrap(); // already gone: fine
+        keep_held(&dir, "e3", "three").unwrap();
+        assert_eq!(restore_held(&dir).unwrap(), 2);
+        let got = take_frames(&dir).unwrap();
+        assert_eq!(got.lines, vec!["two", "three"]);
+        assert_eq!(got.remove(), 0);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "nothing is left behind");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn held_frame_is_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = TempDir::new().unwrap();
+        let dir = d.path().join("spool.d");
+        keep_held(&dir, "e1", "one").unwrap();
+        assert_eq!(std::fs::metadata(dir.join("e1.held")).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
     }
 
     #[cfg(unix)]

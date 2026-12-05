@@ -113,11 +113,12 @@ pub struct Service<C: Clock> {
     /// Events the core has decided (stored or left out), newest last, so a second copy of one is dropped before any
     /// rule (DC-123). Held events (`rc-pending`) are not decided yet and are not in it.
     decided: RecentIds,
-    /// Prompts of a Claude Code session that arrived while rule RC was unsettled (its transcript head not yet
-    /// written), in memory only. Recorded in order at the session's next event that is not held (its Stop at
-    /// the latest) unless the head then shows a Projects session; then dropped, so a Remote Control session never
-    /// leaves its first prompt behind as the person's task (DC-035). At most `RC_TRIES` per session (each event
-    /// is one read). Bounded like `held`.
+    /// Prompts of a Claude Code session that arrived while rule RC was unsettled (its transcript head not yet written),
+    /// or of any tool whose own record of the turn is not written yet. Recorded in order at the session's next event
+    /// that is not held (its Stop at the latest) unless the head then shows a Projects session; then dropped, so a
+    /// Remote Control session never leaves its first prompt behind as the person's task (DC-035). At most `RC_TRIES`
+    /// per session (each event is one read). Bounded, and counted when the bound lets them go (`hold`). The hook has
+    /// handed these over, so the server also keeps each on disk while it waits (`held_frames`, DC-174).
     rc_held: std::collections::HashMap<(String, String), Vec<EventV1>>,
     /// Folder keys where a claude.ai Projects / Remote Control session was set aside (rule RC), so
     /// "Include them" can be offered there although no folder rule exists. In memory; bounded.
@@ -1598,10 +1599,7 @@ impl<C: Clock> Service<C> {
                     if marker {
                         self.note_projects_folder(ev.cwd.as_deref().map(folder_key).unwrap_or_default());
                     }
-                    if self.rc_held.len() >= MAX_HELD {
-                        self.rc_held.clear();
-                    }
-                    self.rc_held.entry(key).or_default().push(ev.clone());
+                    self.hold(key, ev);
                     return Ok(Some(Gate::Skip("rc-pending")));
                 }
             },
@@ -1623,6 +1621,25 @@ impl<C: Clock> Service<C> {
             return Ok(Some(Gate::Skip("projects")));
         }
         Ok(Some(Gate::Skip("not-typed")))
+    }
+
+    /// Keep a prompt in memory until its record in the tool's own log can be read. Bounded like `held`, but never
+    /// silently: when more than `MAX_HELD` sessions have prompts waiting, the waiting ones are let go, counted and
+    /// logged.
+    fn hold(&mut self, key: (String, String), ev: &EventV1) {
+        if self.rc_held.len() >= MAX_HELD {
+            let n = self.rc_held.values().map(Vec::len).sum::<usize>();
+            (0..n).for_each(|_| self.counters.inc(codes::INGEST_HELD_DROPPED));
+            warn!(error.code = codes::INGEST_HELD_DROPPED, prompts = n, "waiting prompts let go: too many sessions");
+            self.rc_held.clear();
+        }
+        self.rc_held.entry(key).or_default().push(ev.clone());
+    }
+
+    /// The prompts waiting in memory for their record in the tool's own log. The server keeps each on disk while it
+    /// waits, so a core stopped in that time does not lose it (`server::HeldKeep`, DC-174).
+    pub fn held_frames(&self) -> impl Iterator<Item = &EventV1> {
+        self.rc_held.values().flatten()
     }
 
     /// How long the core waits before re-reading held prompts' records (`recheck_held`), while any wait. None when
@@ -1915,10 +1932,7 @@ impl<C: Clock> Service<C> {
             }
         }
         if self.rc_unsettled(ev) {
-            if self.rc_held.len() >= MAX_HELD {
-                self.rc_held.clear();
-            }
-            self.rc_held.entry(rc_key).or_default().push(ev.clone());
+            self.hold(rc_key, ev);
             return Ok(Gate::Skip("rc-pending"));
         }
         if let Some(earlier) = self.rc_held.remove(&rc_key) {

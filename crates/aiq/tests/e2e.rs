@@ -754,6 +754,50 @@ fn e2e_spooled_frame_goes_in_at_the_next_command_not_the_idle_tick() {
     assert!(spooled(&e.home()).is_empty());
 }
 
+/// DC-174, through the real core: a prompt waits in the core's memory for its transcript record, and the core is
+/// killed in that moment, as an update does. The hook had handed the prompt over, so no spool had it and it was gone.
+/// The core keeps each waiting prompt beside the spool, and the next core takes it up.
+#[test]
+fn e2e_a_prompt_waiting_for_its_transcript_record_survives_a_killed_core() {
+    let mut e = Env::new();
+    e.start_core();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let record = |ms: i64| {
+        let ts = aiq_core::sysclock::format_rfc3339_ms(ms);
+        format!("{{\"type\":\"user\",\"turnOrigin\":\"human\",\"entrypoint\":\"cli\",\"timestamp\":\"{ts}\"}}\n")
+    };
+    // A terminal session ten minutes old. This prompt's own record is not written yet, so the core holds the prompt.
+    let t = e.dir.path().join("held.jsonl");
+    std::fs::write(&t, record(now - 600_000)).unwrap();
+    let p = json!({"session_id": "s", "hook_event_name": "UserPromptSubmit", "prompt": BASE, "prompt_id": "p0",
+                   "cwd": "/repo", "transcript_path": t.to_string_lossy(), "permission_mode": "default"});
+    assert!(e.run(&["hook", "claude-code", "UserPromptSubmit"], p.to_string().as_bytes()).status.success());
+    let spool = e.home().join("spool.d");
+    let kept = || {
+        std::fs::read_dir(&spool)
+            .map_or(0, |d| d.flatten().filter(|f| f.path().extension().is_some_and(|x| x == "held")).count())
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while kept() == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(kept(), 1, "the waiting prompt is kept beside the spool: {}", e.status());
+    assert!(!e.status().contains("1 prompt"), "not recorded yet: {}", e.status());
+    e.stop_core(); // killed, with no warning
+    e.start_core();
+    let mut f = std::fs::OpenOptions::new().append(true).open(&t).unwrap();
+    f.write_all(record(now).as_bytes()).unwrap(); // the prompt's own record, typed by the person
+    e.wait_prompts(1);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while kept() > 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(kept(), 0, "nothing of a decided prompt stays beside the spool");
+    let st = e.status();
+    assert!(st.contains("Prompts kept through the core's last restart: 1"), "{st}");
+    assert!(!st.contains("AIQ-INGEST-HELD-RESTORED"), "a kept prompt is no core error: {st}");
+}
+
 /// DC-022: a hook that took a tip and then never printed it (its wait ran out, or it died) must not use the tip
 /// up. Before the fix the core counted it as shown the moment it handed it over: lost, yet it blocked the next.
 #[test]
