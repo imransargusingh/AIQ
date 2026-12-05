@@ -176,7 +176,19 @@ async function hardScreen(name, hash, view, { width, height, theme, project }) {
     const m = document.querySelector("main");
     return [document.documentElement.scrollWidth - document.documentElement.clientWidth, m.scrollWidth - m.clientWidth];
   });
-  assert.ok(over[0] <= 0 && over[1] <= 0, `${where}: overflows sideways by ${over.join(" / ")} px`);
+  if (over[0] > 0 || over[1] > 0) {
+    // Name what sticks out, so a failure on another computer's fonts says where to look.
+    const wide = await page.evaluate(() => {
+      const right = document.querySelector("main").getBoundingClientRect().right;
+      return [...document.querySelectorAll("main *")]
+        .map((e) => [Math.round(e.getBoundingClientRect().right - right), e])
+        .filter(([d]) => d > 0)
+        .sort((a, b) => b[0] - a[0])
+        .slice(0, 3)
+        .map(([d, e]) => `${e.tagName.toLowerCase()}.${[...e.classList].join(".")} +${d}px "${(e.textContent || "").trim().slice(0, 40)}"`);
+    });
+    assert.fail(`${where}: overflows sideways by ${over.join(" / ")} px: ${wide.join("; ")}`);
+  }
   const v = await axe(page);
   assert.deepEqual(v, [], `${where}: ${v.join("; ")}`);
   assert.deepEqual(page.errors, [], where);

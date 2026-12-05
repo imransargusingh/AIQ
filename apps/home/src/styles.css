@@ -201,6 +201,9 @@ td.clip{max-width:420px;overflow:hidden;text-overflow:ellipsis;white-space:nowra
 .field{display:flex;flex-direction:column;gap:var(--s2);max-width:460px}
 .field label{font-weight:600}
 .input{min-height:32px;padding:0 var(--s4);border:1px solid var(--ink-mute);border-radius:var(--r-sm);background:var(--surface);color:var(--ink);font:var(--t-body)}
+/* A long project name sets a select's width: let it shrink with the window and cut the name (DC-183, 720 px). */
+.projpick{min-width:0;max-width:100%}
+.projpick select{flex:0 1 auto;min-width:0;max-width:100%;text-overflow:ellipsis}
 .input.err{border-color:var(--danger)}
 .errtext{color:var(--danger);font:var(--t-caption)}
 .switch{width:40px;height:24px;border-radius:var(--r-pill);border:1px solid var(--ink-mute);background:var(--surface);position:relative;cursor:pointer;flex:none}

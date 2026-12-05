@@ -3097,7 +3097,9 @@ an area, read its rows here: they are what earlier work knew and left.
   data calls for.
 - **Sweep:** every fixture the fixture writer makes. `tour.json`: `core_state` now says running, and the README
   picture no longer patches around it. The tour itself shows the person's own status (`exampleSnapshot`), so no
-  person saw that banner. The other fixtures set both fields together.
+  person saw that banner. The other fixtures set both fields together. On the CI runner's wider font the hard store
+  found one more: the project picker took the width of the longest project name, so Home scrolled sideways by
+  11 px at 720 px. The picker now shrinks with the window and cuts the name (`styles.css` `.projpick`).
 - **Not covered:** the states and themes the hard store does not hold, listed in row P-46. `open(P-46)`
 - **Control (tests):** `crates/aiq-home/tests/support/seed.rs` `hard`, written by `crates/aiq-home/examples/fixture.rs`
   as `apps/home/tests/fixtures/hard.json` and `hard-tasks.json` (the page of each of seven marked tasks), all
