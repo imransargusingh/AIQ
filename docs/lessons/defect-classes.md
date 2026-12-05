@@ -2628,6 +2628,16 @@ an area, read its rows here: they are what earlier work knew and left.
   check on running work. It needs no rung of its own." and the status line "AIQ: checking on running work, no rung
   needed". Tests: `an_open_tasks_estimate_reads_alike_on_the_card_and_the_status_line` (its `KNOWN` line is gone)
   and the card's check in tests/e2e.mjs.
+- **Instance (2026-12-05, one_fact "prompts"):** rule FAST (a prompt a turn-end hook sends seconds after a turn)
+  read the session's last turn end from the core's memory only, so after a core start the core stored the hook's
+  prompt and the Right now card counted it, while the Tasks list and the task's page left it out. In a folder the
+  person counts, the core stored such prompts on purpose and the list and page had no such exception. Now the core
+  falls back to the newest stored turn end (`Store::last_stop_ms`), and "Count this folder" is a fact of the one
+  rule (`automated::PromptFacts::counted_folder`), passed by the core and by Home (`counted_folders`). Test:
+  `an_open_tasks_prompts_are_counted_alike_on_the_card_the_list_and_its_page` (its two `KNOWN` lines are gone). A
+  turn the rule left out stores no turn end, so after a core start in the middle of a chain of hook turns the stored
+  turn end is the person's own, older one, and the next hook prompt can count as typed on both screens alike.
+  `accepted(both screens read the same stored rows, so they agree; the miss is one prompt per core start)`
 
 ### DC-172 — A promise of "never blank" kept only on the fast path, so a slow answer still shows nothing
 - **Signature:** 2026-12-04, 0.1.82 bump PR #363, Windows release run: `e2e_copilot_tip_stays_until_opened_setting`

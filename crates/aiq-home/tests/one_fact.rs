@@ -87,18 +87,6 @@ const KNOWN: &[(&str, &str, &str)] = &[
         "The status line named this milestone and said \"see it in AIQ Home\". Home's list no longer has it, for the \
          reason under kind row.",
     ),
-    (
-        "prompts",
-        "after-a-core-start",
-        "The core tells a turn-end hook's prompt by the turn end it remembers; after a start it remembers none and \
-         stores the prompt. The card counts every stored prompt; the list and the page leave that one out.",
-    ),
-    (
-        "prompts",
-        "folder-the-person-counts",
-        "In a folder the person told AIQ to count, the core stores a turn-end hook's prompt. The card counts it; the \
-         list and the page have no such rule and leave it out.",
-    ),
 ];
 
 /// One fact, checked case by case against `KNOWN`.
@@ -664,7 +652,8 @@ fn an_open_tasks_prompts_are_counted_alike_on_the_card_the_list_and_its_page() {
         counted.push((card.trend.prompts, row.prompts));
     }
     fact.done();
-    assert_eq!(counted, [(2, 1), (1, 1), (2, 1)]);
+    // After a core start the hook prompt is left out (the stored turn end), and in a counted folder it counts.
+    assert_eq!(counted, [(1, 1), (1, 1), (2, 2)]);
 }
 
 /// Prompts left out as automated today: `aiq status` and AIQ home.

@@ -1370,6 +1370,19 @@ impl Store {
             .map_err(err(codes::STORE_OPEN))
     }
 
+    /// A session's newest stored turn end on this computer: rule FAST's last turn end after a core start, when the
+    /// core remembers none (DC-171, one_fact "prompts"). Home reads the same stored rows.
+    pub fn last_stop_ms(&self, surface: &str, session: &str) -> Result<Option<i64>> {
+        self.conn
+            .query_row(
+                "SELECT max(ts_utc_ms) FROM event
+                 WHERE surface = ?1 AND surface_session_id = ?2 AND kind = 'stop' AND computer IS NULL",
+                params![surface, session],
+                |r| r.get(0),
+            )
+            .map_err(err(codes::STORE_OPEN))
+    }
+
     /// A session's newest prompt on this computer, for the status line's "prompt received" (`presence`).
     pub fn last_prompt_ms(&self, surface: &str, session: &str) -> Result<Option<i64>> {
         self.conn

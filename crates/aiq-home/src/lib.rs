@@ -1608,18 +1608,20 @@ fn task_list(store: &Store, pack: &PackV1, window_start: i64, aside: &BTreeSet<&
     // tool wrote ("[Scheduled prompt #N]", `<task-notification>`) counted as typed on the laptop store (2026-12-04).
     if !imp.is_empty() {
         let known = known_sessions(store)?;
-        let view: Vec<TurnRow<'_>> =
-            imp.iter().map(|r| (r.1.as_str(), r.2.as_str(), r.4, r.6.as_deref(), r.5.as_deref())).collect();
+        let view: Vec<TurnRow<'_>> = imp
+            .iter()
+            .map(|r| (r.1.as_str(), r.2.as_str(), r.4, r.6.as_deref(), r.5.as_deref(), Some(r.3.as_str())))
+            .collect();
         let computer_of_session: std::collections::BTreeMap<(&str, &str), Option<&str>> =
             imp.iter().map(|r| ((r.1.as_str(), r.2.as_str()), r.6.as_deref())).collect();
         let ends: Vec<TurnRow<'_>> = imp_stops
             .iter()
             .map(|s| {
                 let who = computer_of_session.get(&(s.1.as_str(), s.2.as_str())).copied().flatten();
-                (s.1.as_str(), s.2.as_str(), s.3, who, None)
+                (s.1.as_str(), s.2.as_str(), s.3, who, None, None)
             })
             .collect();
-        let keep = typed_mask(pack, &known, &view, &ends);
+        let keep = typed_mask(pack, &known, &counted_folders(store)?, &view, &ends);
         let mut keep = keep.into_iter();
         imp.retain(|_| keep.next().unwrap_or(true));
     }
@@ -1804,8 +1806,19 @@ fn known_sessions(store: &Store) -> R<BTreeSet<(String, String)>> {
     Ok(known)
 }
 
-/// One prompt as the typed-turn rules read it: tool, session, time, computer (None = this one), text.
-type TurnRow<'a> = (&'a str, &'a str, i64, Option<&'a str>, Option<&'a str>);
+/// Folders the person told AIQ to count ("Count this folder", folder rule `include`), by folder key: rule FAST does
+/// not apply there, as in the core (`automated::PromptFacts::counted_folder`).
+fn counted_folders(store: &Store) -> R<BTreeSet<String>> {
+    if !store.has_table("folder_rule").map_err(|e| e.to_string())? {
+        return Ok(BTreeSet::new());
+    }
+    let rules = store.folder_rules_now().map_err(|e| e.to_string())?;
+    Ok(rules.into_iter().filter(|(_, r)| r == "include").map(|(f, _)| f).collect())
+}
+
+/// One prompt as the typed-turn rules read it: tool, session, time, computer (None = this one), text, folder key
+/// (None for a turn end, or when not recorded).
+type TurnRow<'a> = (&'a str, &'a str, i64, Option<&'a str>, Option<&'a str>, Option<&'a str>);
 
 /// Which rows are turns the person typed, by the one shared answer (`automated::not_typed`): rows in time order, `stops`
 /// the same sessions' turn ends (tool, session, computer, time) in time order. Rule AGENT holds for every prompt of a
@@ -1813,17 +1826,18 @@ type TurnRow<'a> = (&'a str, &'a str, i64, Option<&'a str>, Option<&'a str>);
 fn typed_mask(
     pack: &PackV1,
     known: &BTreeSet<(String, String)>,
+    counted: &BTreeSet<String>,
     rows: &[TurnRow<'_>],
     stops: &[TurnRow<'_>],
 ) -> Vec<bool> {
     use aiq_domain::automated::{PromptFacts, named_sessions, not_typed};
     let mut ends: std::collections::BTreeMap<(&str, &str, Option<&str>), Vec<i64>> = Default::default();
-    for (tool, session, ts, computer, _) in stops.iter().filter(|s| s.0 != "claude-code") {
+    for (tool, session, ts, computer, _, _) in stops.iter().filter(|s| s.0 != "claude-code") {
         ends.entry((tool, session, *computer)).or_default().push(*ts);
     }
     let mut first: BTreeSet<(&str, &str)> = BTreeSet::new();
     let mut agent: BTreeSet<(&str, &str)> = BTreeSet::new();
-    for (tool, session, _, _, text) in rows {
+    for (tool, session, _, _, text, _) in rows {
         if first.insert((tool, session))
             && text
                 .map(|t| named_sessions(t, session))
@@ -1835,7 +1849,7 @@ fn typed_mask(
         }
     }
     rows.iter()
-        .map(|(tool, session, ts, computer, text)| {
+        .map(|(tool, session, ts, computer, text, folder)| {
             let gap_ms = ends
                 .get(&(*tool, *session, *computer))
                 .and_then(|e| e[..e.partition_point(|t| t <= ts)].last().map(|t| ts - t));
@@ -1845,6 +1859,7 @@ fn typed_mask(
                 pasted: text.is_some_and(|t| aiq_domain::text::features(t, &pack.reprompt).pasted),
                 gap_ms,
                 agent_session: agent.contains(&(*tool, *session)),
+                counted_folder: folder.is_some_and(|f| counted.contains(f)),
             };
             not_typed(&facts).is_none()
         })
@@ -1856,11 +1871,15 @@ fn typed_mask(
 /// briefs and 11 more opened with a notification or a scheduled prompt. A kept envelope shows as the person's words.
 fn not_typed_out(store: &Store, pack: &PackV1, stops: &[LiveStop], rows: &mut Vec<LiveRow>) -> R<()> {
     let known = known_sessions(store)?;
-    let view: Vec<TurnRow<'_>> =
-        rows.iter().map(|r| (r.1.as_str(), r.2.as_str(), r.3, r.6.as_deref(), r.5.as_deref())).collect();
+    let keys: Vec<Option<String>> = rows.iter().map(|r| r.4.as_deref().map(folder_key)).collect();
+    let view: Vec<TurnRow<'_>> = rows
+        .iter()
+        .zip(&keys)
+        .map(|(r, k)| (r.1.as_str(), r.2.as_str(), r.3, r.6.as_deref(), r.5.as_deref(), k.as_deref()))
+        .collect();
     let ends: Vec<TurnRow<'_>> =
-        stops.iter().map(|s| (s.1.as_str(), s.2.as_str(), s.3, s.4.as_deref(), None)).collect();
-    let keep = typed_mask(pack, &known, &view, &ends);
+        stops.iter().map(|s| (s.1.as_str(), s.2.as_str(), s.3, s.4.as_deref(), None, None)).collect();
+    let keep = typed_mask(pack, &known, &counted_folders(store)?, &view, &ends);
     let mut keep = keep.into_iter();
     rows.retain(|_| keep.next().unwrap_or(true));
     // Rule WRAP: rows stored before it show and are read as the person's own words.

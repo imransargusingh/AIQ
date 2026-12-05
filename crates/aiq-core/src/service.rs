@@ -1841,12 +1841,20 @@ impl<C: Clock> Service<C> {
             return Ok(self.fast_turn.remove(&key).then_some(Gate::Skip("not-typed")));
         };
         let text = p.text.as_deref();
+        // The turn end the core remembers, else the newest stored one: after a core start it remembers none, and
+        // Home reads the stored rows (DC-171).
+        let last_stop = match self.last_stop.get(&key) {
+            Some(s) => Some(*s),
+            None if fast => self.store.last_stop_ms(&ev.surface, &ev.surface_session_id)?,
+            None => None,
+        };
         let facts = PromptFacts {
             text,
             chars: p.chars as usize,
             pasted: text.is_some_and(|t| features(t, &self.pack.reprompt).pasted),
-            gap_ms: if fast { self.last_stop.get(&key).map(|s| ts - s) } else { None },
+            gap_ms: if fast { last_stop.map(|s| ts - s) } else { None },
             agent_session: agent != AgentSession::No,
+            counted_folder: fast && self.rc_included(ev)?,
         };
         match not_typed(&facts) {
             Some(NotTyped::Tool | NotTyped::Envelope) => Ok(Some(Gate::Skip("not-typed"))),
@@ -1854,7 +1862,7 @@ impl<C: Clock> Service<C> {
                 self.note_agent_session(ev, agent);
                 Ok(Some(Gate::Skip("agent")))
             }
-            Some(NotTyped::TurnEndHook) if !self.rc_included(ev)? => {
+            Some(NotTyped::TurnEndHook) => {
                 if self.fast_turn.len() >= 4096 {
                     self.fast_turn.clear();
                 }
