@@ -80,7 +80,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-38 | DC-173 | Four tip behaviours the random-history test showed and nobody chose: a tip decided after its turn's end can show up to four hours later; an older held tip of a task that has a newer one is not decided again; the VS Code poll gets nothing when its first candidate is dropped; after a core restart the Copilot CLI status line can take a VS Code tip until the extension asks. | A person sees a tip hours after the task it is about, or a held tip never comes back. Each is the owner's call. |
 | P-39 | DC-030 | F9 (a saved workflow that others run) is never read from the log (`rung.rs`), so AIQ cannot be sure of Factory for any task, and the `saved_workflow` step is guide text only. | A person reaches Orchestrated: AIQ cannot see the step after it. |
 | P-40 | DC-178 | No test derives the path lists of `home.yml` and `site.yml`: they were read by hand on 2026-12-05. The search behind the Rust list does not see a path built from one-word pieces, or a walk of the whole repository: the test names those by hand. | A Home or site check starts to read a file outside its list, or a Rust test reads a file in a way the search does not see: the check skips the pull request that breaks it. |
-| P-41 | DC-178 | The rest of review finding R8-5 on the release run. The draft job waits only for the release run's own two jobs and takes a commit from any branch. The step that reuses the published status-line program reads any `gh` error as "no published release" and compares no hash. The script tests skip their PowerShell 7 runs when `pwsh.exe` is missing. Nothing checks that `config set update off` worked. The build tools (Rust `stable`, `windows-latest`, Node 22) can move between a pull request's run and the release run. | A release is drafted from a commit whose Rust or Home checks are red, or ships a rebuilt status-line program under an unchanged version (DC-170 keeps that file the same from release to release). |
+| P-41 | DC-182 | The build tools (Rust `stable`, `windows-latest`, Node 22) can move between a pull request's run and the release run. The draft now waits for the same commit's rust and home runs on main, but the release run builds the zip again with the tools of its own day. Pinning them needs the owner to choose how often they move. | A tool update between the push to main and the release run changes the built exe: the zip's own smoke jobs are then the only test of it. |
 | P-42 | DC-179 | The code's own `assume:` lines (57 on 2026-12-05) and `simplify:` lines (35) are promises of the same kind, and the register check does not read them. | An assumption written beside the code stops being true: nothing fails. |
 | P-43 | DC-180 | The recorded scores have no floor (review R5-1, part 2): a bless (`AIQ_EVAL_BLESS`) takes any drop in rung, job or Kind agreement on the recorded answers. | A rule change lowers the agreement on the recorded answers and is blessed: the gate is green on the lower numbers. |
 | P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. Copilot has no recording on today's prompt: its last numbers on the golden set are from 2026-11-05, and both recordings are Claude's. | A model name starts to mean a newer model, or Copilot reads today's prompt differently: rungs and Kinds move for people and no check says so. A Copilot recording needs a signed-in computer and about 100 premium requests. |
@@ -2922,9 +2922,8 @@ an area, read its rows here: they are what earlier work knew and left.
   `accepted(a change reaches main through a pull request, where the list is tested)`
 - **Not covered:** no test derives the lists of `home.yml` and `site.yml`. The search for what the Rust tests
   read sees a path written as one literal with a slash; a path built from one-word pieces and a walk of the
-  whole repository are named by hand in the test. `open(P-40)` The rest of finding R8-5 is the release run's
-  own gate, which this entry leaves as it was: what the draft job waits for, the reuse of the published
-  status-line program, the PowerShell 7 runs, the update switch and the moving build tools. `open(P-41)`
+  whole repository are named by hand in the test. `open(P-40)` The rest of finding R8-5, the release run's
+  own gate, is DC-182's. `closed(DC-182)`
 - **Control (tests):** `crates/aiq/tests/workflows_pinned.rs`.
   `the_rust_workflow_runs_for_every_file_its_tests_read` finds the files the Rust tests read (`include_str!`,
   and paths joined to the manifest folder or to the repository's root) and fails when a change to one would
@@ -3049,6 +3048,41 @@ an area, read its rows here: they are what earlier work knew and left.
   asks for each file by its number, so `Gap` is a backstop no pass reaches. `accepted(no pass reaches it)`
 - **Rule:** a row's place in a queue is the newest entry that names it; a file applies or fails as a whole, never
   on the order of its lines.
+
+### DC-182 — A release tested with the person's path switched off: the default first install was asserted nowhere
+- **Signature:** 2026-12-04, test-gap review (findings R8-1 and R8-5). Every install in CI passed `-NoLaunch`
+  (release.yml, `upgrade-from-published.ps1`, `bootstrap.ps1`). With it, install.ps1 connects the tools itself.
+  Without it, the path every new person takes, install.ps1 asks Explorer to run `aiq-home.exe --first-import`
+  and exits 0, and that program starts the core, connects the tools, starts the import and opens AIQ home, each
+  result written to `home.log` only. So "AIQ is installed" could print with nothing running, and no test would
+  fail. The path was rewritten on 2026-12-04 (#358). The release run's own gate was narrower than the release:
+  the draft job waited only for the zip's own two jobs and took a commit from any branch, so a draft could come
+  from a commit whose Rust or Home tests were red. The step that reuses the published status-line program read
+  any `gh` error as "no published release" and shipped a rebuilt file under an unchanged version (DC-170 keeps
+  that file the same). `bootstrap.ps1` passed with its PowerShell 7 runs skipped when `pwsh.exe` was missing.
+  Nobody read what `config set update off` answered, so a failed switch let the installed core reach the real release
+  feed during a test. No escape is known.
+- **Why it survives:** `-NoLaunch` was added so CI need not open a window, and then every new install test
+  copied it. A check that a step "ran" (exit code 0) stood in for a check of what the person ends with. The
+  gate's jobs were all in one file, and what they did not wait for was outside it.
+- **Sweep:** every install and update a release run does. The default first install: tested now, on its own
+  runner (see Control). An update: `upgrade-from-published.ps1` already asserts a running core that answers and a
+  stored prompt; the release job asserts the core starts again after an apply and a rollback. The manual
+  `upgrade.ps1 -Zip` path starts no core by design (the person runs it by hand and starts AIQ after). The draft
+  job, the status-line reuse, the PowerShell 7 runs and the update switch: fixed here. The moving build tools
+  stay open. `open(P-41)`
+- **Control (tests):** `packaging/windows/tests/first-install.ps1`, run by release.yml's `first-install` job on
+  a fresh Windows runner: install.cmd from the zip with no `-NoLaunch`, Mark-of-the-Web on and RemoteSigned as
+  on a laptop; within bounds, home.log records the three first-run steps done (connect exit 0, import started,
+  AIQ home opened), one core from `.aiq\bin` answers, AIQ home stays open 10 s, Copilot is connected, setup is
+  marked done, a prompt sent through a hook is stored, and no `core-error`. The draft job needs it, checks that
+  the commit is on main (`compare/main...`), and waits for that commit's rust and home runs on main to pass.
+  `crates/aiq/tests/workflows_pinned.rs`: `a_draft_waits_for_the_default_first_install_and_for_main_green`
+  (red when the draft stops waiting for the first install, or when the script passes `-NoLaunch`). The gate's
+  script was run against the real repository: green on main 6057ab5 and d0caf1c, red on a branch commit
+  ("not on main") and on main 59f2290 (its rust run failed).
+- **Rule:** a release test runs the path the person runs, with nothing switched off that the person has on;
+  a draft is made only from what main's own tests passed.
 
 ### DC-185 — A switch kept in two places, a file and the core's setting, joined only when the core starts
 - **Signature:** 2026-12-05, found by `one_fact.rs` (DC-171's class control), not seen in the field. AIQ home, the

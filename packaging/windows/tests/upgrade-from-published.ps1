@@ -89,7 +89,8 @@ $oldVersion = Ver (& $exe version | Out-String)
 if (-not $oldVersion) { Fail 'the published aiq.exe did not say its version' }
 if ([version]$oldVersion -ge [version]$NewVersion) { Fail "published $oldVersion is not older than this build $NewVersion" }
 # Its own hourly check must not reach the real GitHub while this runs.
-& $exe config set update off | Out-Null
+$off = & $exe config set update off | Out-String
+if ($LASTEXITCODE -ne 0 -or $off -notmatch 'Updates: off\.') { Fail "config set update off did not take: exit $LASTEXITCODE, '$off'" }
 
 # ---------------------------------------------------------------- 2. seed the store
 # Past sessions, spread over the last ten days, a few minutes between prompts (a person's pace, not a burst).

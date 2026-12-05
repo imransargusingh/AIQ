@@ -78,8 +78,14 @@ jobs:
           # every release until crates/aiq-statusline changes and its version is bumped.
           $built = 'target/release/aiq-statusline.exe'
           $ver = (Select-String -Path crates/aiq-statusline/Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          $tag = gh release view --repo '${{ github.repository }}' --json tagName -q .tagName 2>$null
-          if (-not $tag) { "No published release: using this build of aiq-statusline $ver."; exit 0 }
+          # Only "no release yet" means build the file here. Any other answer from gh (a network or sign-in error) used to
+          # read the same, and the release shipped a rebuilt file under an unchanged version (review R8-5, DC-182).
+          $tag = gh release view --repo '${{ github.repository }}' --json tagName -q .tagName 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) {
+            if ($tag -match 'release not found') { "No published release: using this build of aiq-statusline $ver."; exit 0 }
+            Write-Error "could not ask GitHub for the newest release: $tag"; exit 1
+          }
+          $tag = $tag.Trim()
           $dl = Join-Path $env:RUNNER_TEMP 'prev-release'
           gh release download $tag --repo '${{ github.repository }}' --pattern 'aiq-*-windows-x64.zip' --dir $dl
           if ($LASTEXITCODE -ne 0) { Write-Error "could not download $tag's zip"; exit 1 }
@@ -213,7 +219,8 @@ jobs:
           $up = Join-Path $env:USERPROFILE '.aiq\bin\upgrade.ps1'
           if (-not (Test-Path $up)) { Write-Error 'install did not copy upgrade.ps1'; exit 1 }
           # Updates restart the core; its own hourly kicker must not reach the real GitHub during these tests.
-          & (Join-Path $env:USERPROFILE '.aiq\bin\aiq.exe') config set update off
+          $off = & (Join-Path $env:USERPROFILE '.aiq\bin\aiq.exe') config set update off | Out-String
+          if ($LASTEXITCODE -ne 0 -or $off -notmatch 'Updates: off\.') { Write-Error "config set update off did not take: exit $LASTEXITCODE, '$off'"; exit 1 }
           $bad = Join-Path $env:RUNNER_TEMP 'bad'
           New-Item -ItemType Directory -Force $bad | Out-Null
           Copy-Item "dist/aiq-$v-windows-x64.zip", dist/SHA256SUMS $bad
@@ -678,14 +685,65 @@ jobs:
             -OldZip '${{ steps.old.outputs.zip }}' -NewZip "dist/aiq-$v-windows-x64.zip" -NewSums dist/SHA256SUMS -NewVersion $v -SchemaVersion $schema
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+  # The default first install, as a person runs it: install.cmd with no -NoLaunch on a profile AIQ never touched, so
+  # its own runner (review R8-1, DC-182). Every install above passes -NoLaunch.
+  first-install:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: |
+            packaging/windows/tests
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: aiq-release-windows-x64
+          path: dist
+      - name: Install from the zip as a person does; the first run finishes, the core answers, AIQ home opens, a prompt is stored
+        shell: pwsh
+        run: |
+          $v = '${{ needs.windows.outputs.version }}'
+          powershell -NoProfile -ExecutionPolicy Bypass -File packaging/windows/tests/first-install.ps1 -Zip "dist/aiq-$v-windows-x64.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   draft-release:
     if: github.ref_type == 'tag' || inputs.draft_release
-    needs: [windows, upgrade-from-published]
+    needs: [windows, upgrade-from-published, first-install]
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 40
     permissions:
       contents: write
+      actions: read
     steps:
+      # The jobs above test the zip, and run no cargo or npm tests. A draft is made only from a commit on main whose
+      # rust and home runs passed (review R8-5, DC-182): before, a dispatch from any branch, or from a commit whose
+      # Rust tests were red, made a draft.
+      - name: The commit is on main, and its rust and home runs passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq .status)
+          if [ "$status" != "identical" ] && [ "$status" != "behind" ]; then
+            echo "::error::$GITHUB_SHA is not on main (compare: $status): no draft from it."; exit 1
+          fi
+          # Those runs start on the push to main and can still be running: wait for them, up to 30 minutes.
+          for i in $(seq 1 60); do
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$GITHUB_SHA&event=push&per_page=100")
+            missing=""; waiting=""
+            for wf in rust home; do
+              newest=$(jq -c --arg wf "$wf" '[.workflow_runs[] | select(.name == $wf)] | sort_by(.run_attempt, .created_at) | last' <<<"$runs")
+              if [ "$newest" = "null" ]; then missing="$missing $wf"; continue; fi
+              st=$(jq -r .status <<<"$newest"); concl=$(jq -r .conclusion <<<"$newest")
+              if [ "$st" != "completed" ]; then waiting="$waiting $wf"; continue; fi
+              if [ "$concl" != "success" ]; then echo "::error::the $wf run on $GITHUB_SHA ended $concl: no draft from it."; exit 1; fi
+            done
+            if [ -n "$missing" ]; then echo "::error::no$missing run on $GITHUB_SHA for a push to main: no draft from it."; exit 1; fi
+            if [ -z "$waiting" ]; then echo "rust and home passed on $GITHUB_SHA."; exit 0; fi
+            echo "waiting for:$waiting"; sleep 30
+          done
+          echo "::error::rust or home still running on $GITHUB_SHA after 30 minutes."; exit 1
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: aiq-release-windows-x64

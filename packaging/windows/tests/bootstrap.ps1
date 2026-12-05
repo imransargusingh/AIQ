@@ -144,7 +144,10 @@ try {
     if (-not $up) { throw "stand-in server did not start: $(Receive-Job $server 2>&1)" }
 
     $hosts = @('powershell.exe')
-    if (Get-Command pwsh.exe -ErrorAction SilentlyContinue) { $hosts += 'pwsh.exe' } else { Write-Host 'pwsh.exe not found: PowerShell 7 runs skipped.' }
+    # On CI PowerShell 7 is on every runner, so a missing pwsh.exe is a broken runner, never a pass (review R8-5).
+    if (Get-Command pwsh.exe -ErrorAction SilentlyContinue) { $hosts += 'pwsh.exe' }
+    elseif ($env:GITHUB_ACTIONS -eq 'true') { Fail 'pwsh.exe not found on CI: the PowerShell 7 runs cannot be skipped there.' }
+    else { Write-Host 'pwsh.exe not found: PowerShell 7 runs skipped.' }
     foreach ($exe in $hosts) {
         foreach ($s in 'ok', 'api') {
             $r = Run-Scenario $exe $s
