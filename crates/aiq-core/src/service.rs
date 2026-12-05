@@ -302,10 +302,10 @@ struct Handover {
     card_json: String,
 }
 
-/// A show-ready card whose turn end is never seen expires this long after its decision.
-/// assume: a turn ends within 4 h (longest measured on the laptop: 42 min, 2026-11-02). Confirm: no
-/// `expired` card in `card_decision` whose session's next stop came after 4 h. If false: that long turn's
-/// tip is dropped (no wrong tip shown).
+/// How long a show-ready card decided after its turn had ended (a label that came back late) waits for the status line
+/// or the VS Code poll when no turn end comes after it. A card whose turn is still running has no such limit: it waits
+/// for that turn's end (`Store::stale_ready`). The old assumption that every turn ends within 4 h was false: 15 turns
+/// over 4 h in 30 days across Imran's computers (2026-12-05), and one lost its tip to it (DC-189).
 pub const READY_TURN_MAX_MS: i64 = 4 * 3_600_000;
 
 /// Rule RC per session: a settled answer, or how many reads found the head not yet written.
@@ -2251,7 +2251,8 @@ impl<C: Clock> Service<C> {
 
     /// End the wait of show-ready cards not delivered within the expiry window after their turn ended, so a stale
     /// card never shows in a later, unrelated turn. The window runs from the turn's end, not the decision:
-    /// on the laptop (2026-11-03 14:18Z) a 37-minute Copilot turn lost its tip 5 minutes before it ended.
+    /// on the laptop (2026-11-03 14:18Z) a 37-minute Copilot turn lost its tip 5 minutes before it ended, and on a
+    /// Devbox (2026-12-05) a 4 h 7 min turn lost its tip at its own end (DC-189). A turn still running never ends a wait.
     pub fn expire_stale(&mut self) -> Result<(), StoreError> {
         let now = self.clock.now().utc_ms;
         let ended_before = now - self.pack.trigger.ready_expiry_min as i64 * 60_000;
