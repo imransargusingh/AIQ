@@ -211,6 +211,8 @@ export interface Live {
   task_type: string | null;
   steps: { turn: number; at_ms: number; rung: number | null; recorded: boolean }[];
   rung: number | null;
+  /** The first-prompt label is sure the task only checks on running work: it has no rung of its own. */
+  checks_running_work: boolean;
   could: number | null;
   did_turns: number[];
   /** The work counted is looking things up (an answer or run job), not edits. */
@@ -700,7 +702,7 @@ export interface HeldTip {
 }
 
 export interface TaskAnalysis {
-  state: "analyzed" | "off" | "paused" | "no_tool" | "blocked" | "open" | "gave_up" | "retrying" | "today_done" | "queued";
+  state: "analyzed" | "elsewhere" | "off" | "paused" | "no_tool" | "blocked" | "open" | "gave_up" | "retrying" | "today_done" | "queued";
   /** open: when the task counts as finished. */
   closes_ms: number | null;
   /** retrying: when AIQ tries again. */
