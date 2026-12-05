@@ -51,26 +51,7 @@ const FACTS: [&str; 9] = [
 ];
 
 /// Readers that answer differently today: (fact, case, what each says). See the module text.
-const KNOWN: &[(&str, &str, &str)] = &[
-    (
-        "kind known",
-        "between-the-bars",
-        "The card and the list name a label's kind from 0.7. The tip rule needs 0.8, so the task's page and the tip \
-         counts say AIQ wasn't sure what kind of task it was.",
-    ),
-    (
-        "kind known",
-        "question",
-        "The card and the list name a question label's kind. The tip path counts that kind as not known until question \
-         labels have proved right.",
-    ),
-    (
-        "kind known",
-        "job-unsure-kind-sure",
-        "A code-change label under 0.7 on its job still gives a tip worded by its kind (that job's own bar is lower). \
-         The card and the list name no kind.",
-    ),
-];
+const KNOWN: &[(&str, &str, &str)] = &[];
 
 /// One fact, checked case by case against `KNOWN`.
 struct Fact {
@@ -486,13 +467,15 @@ fn an_open_tasks_kind_reads_alike_on_the_card_the_list_and_the_tip_path() {
         known += u32::from(step.kind_known() && step != Step::ProgressCheck);
     }
     fact.done();
+    // One measured rule (Imran 2026-12-05): a kind 0.7 to 0.8 sure and a question not yet earned name none; a
+    // code change sure of its kind at its job's lower bar names it.
     assert_eq!(
         named,
         [
             Some("Writing a spec or PRD"),
-            Some("Writing a spec or PRD"),
-            Some("Looking up a fact"),
             None,
+            None,
+            Some("Fixing a bug, test or build error"),
             Some("Checking on progress"),
             Some("Fixing a bug, test or build error"),
         ]
@@ -529,7 +512,8 @@ fn an_open_tasks_estimate_reads_alike_on_the_card_and_the_status_line() {
     // The full brief heads for Delegated; a one-line prompt for Assisted. Specs could reach Delegated (four analyzed).
     // A check on running work draws no rung on the card, and the status line says it needs none.
     let assisted = (Some(1), None);
-    assert_eq!(on_card, [(Some(3), None), (Some(1), Some(3)), assisted, assisted, (None, None), assisted]);
+    // The between-the-bars spec names no kind now, so no "could reach" either.
+    assert_eq!(on_card, [(Some(3), None), assisted, assisted, assisted, (None, None), assisted]);
     assert!(
         matches!(w.status_line("progress-check"), Some(TipLineOut::Trend(l)) if l.starts_with("AIQ: checking on running work, no rung needed · turn ")),
         "the status line names the check, with no rung"

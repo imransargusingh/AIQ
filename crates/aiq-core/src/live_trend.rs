@@ -5,7 +5,7 @@
 use aiq_contracts::card::CardV1;
 use aiq_contracts::judge::ActionSummary;
 use aiq_domain::reprompt::starts_new_task;
-use aiq_domain::rung::{JOB_THRESHOLD, TASK_TYPE_THRESHOLD, Turn};
+use aiq_domain::rung::Turn;
 use aiq_domain::trend::{briefed, trend_with};
 use aiq_store::{SessionEvent, Store, StoreError};
 use serde::Serialize;
@@ -66,12 +66,14 @@ pub struct LiveTrend {
 
 /// The open task of a session, or None when its last event is more than `idle_gap_ms` before `now_ms` (the
 /// task ended) or the session has no live prompt.
+/// `bars`: the measured label bars (`coaching::label_bars`), so the open task names a Kind exactly when a tip could.
 pub fn open_task(
     store: &Store,
     surface: &str,
     session: &str,
     now_ms: i64,
     idle_gap_ms: i64,
+    bars: &crate::coaching::LabelBars,
 ) -> Result<Option<LiveTrend>, StoreError> {
     let evs = store.session_events(surface, session, now_ms - LOOK_BACK_MS)?;
     let Some(last) = evs.last() else { return Ok(None) };
@@ -94,7 +96,7 @@ pub fn open_task(
     let evs = &evs[first..];
     let (turns, whys, working) = turns_of(evs);
     let first_text = evs[0].text.as_deref();
-    let ((job, task_type), checks_running_work) = label(store, surface, session, evs[0].ts_utc_ms)?;
+    let ((job, task_type), checks_running_work) = label(store, surface, session, evs[0].ts_utc_ms, bars)?;
     let (mut steps, why) = trend_with(&turns, job.as_deref(), first_text.map(briefed));
     if checks_running_work {
         steps.iter_mut().for_each(|s| s.rung = None);
@@ -179,8 +181,14 @@ fn turns_of(evs: &[SessionEvent]) -> (Vec<Turn>, Vec<Option<String>>, bool) {
 
 /// The session's first-prompt label at or after the task's start, kept only at the judge's own bars, and whether
 /// it says the task only checks on running work.
-type Kept = (Option<String>, Option<String>);
-fn label(store: &Store, surface: &str, session: &str, since_ms: i64) -> Result<(Kept, bool), StoreError> {
+pub type Kept = (Option<String>, Option<String>);
+fn label(
+    store: &Store,
+    surface: &str,
+    session: &str,
+    since_ms: i64,
+    bars: &crate::coaching::LabelBars,
+) -> Result<(Kept, bool), StoreError> {
     if !store.has_table("kind_label")? {
         return Ok(((None, None), false));
     }
@@ -195,16 +203,35 @@ fn label(store: &Store, surface: &str, session: &str, since_ms: i64) -> Result<(
             l.task_type.as_deref().unwrap_or(""),
             l.task_type_confidence.unwrap_or(0.0),
         );
-        (kept(l), checks)
+        (kind_known(l, bars), checks)
     }))
 }
 
-/// A first-prompt label's job and kind, each kept only at the judge's own bars (the kind only with the job). Home's
-/// Right now card and the Tasks list both read labels through this, so they name an open task's kind alike.
-pub fn kept(l: aiq_store::KindLabelRow) -> (Option<String>, Option<String>) {
-    let job = l.job.filter(|_| l.job_confidence.unwrap_or(0.0) >= JOB_THRESHOLD);
-    let ty = l.task_type.filter(|_| job.is_some() && l.task_type_confidence.unwrap_or(0.0) >= TASK_TYPE_THRESHOLD);
-    (job, ty)
+/// A first-prompt label's job and kind as the tip path accepts them: `label::accept` at the job's measured bar, only for
+/// a job whose labels may coach, the kind from the coaching bar. Home's Right now card and Tasks list read labels
+/// through this, so a Kind is named exactly when a tip could be worded by it (Imran 2026-12-05, "One measured rule
+/// everywhere"; DC-171).
+pub fn kind_known(l: aiq_store::KindLabelRow, bars: &crate::coaching::LabelBars) -> Kept {
+    let label = aiq_domain::label::Label {
+        job: l.job.unwrap_or_default(),
+        job_confidence: l.job_confidence.unwrap_or(0.0),
+        task_type: l.task_type.unwrap_or_default(),
+        task_type_confidence: l.task_type_confidence.unwrap_or(0.0),
+    };
+    // A sure check on running work: the tip path names it before any bar (no tip, no rung), so the card shows its Kind.
+    if aiq_domain::coach::label_checks_running_work(
+        &label.job,
+        label.job_confidence,
+        &label.task_type,
+        label.task_type_confidence,
+    ) {
+        return (Some(label.job), Some(label.task_type));
+    }
+    let (bar, earned) = crate::coaching::label_of(bars, &label.job);
+    match aiq_domain::label::accept(&label, bar) {
+        Some((job, kind)) if earned => (Some(job.to_owned()), kind.map(str::to_owned)),
+        _ => (None, None),
+    }
 }
 
 /// The rung judged tasks of this kind could reach, when it is above the estimate: the coaching row's

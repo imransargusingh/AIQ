@@ -84,7 +84,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-42 | DC-179 | The code's own `assume:` lines (57 on 2026-12-05) and `simplify:` lines (35) are promises of the same kind, and the register check does not read them. | An assumption written beside the code stops being true: nothing fails. |
 | P-43 | DC-180 | The recorded scores have no floor (review R5-1, part 2): a bless (`AIQ_EVAL_BLESS`) takes any drop in rung, job or Kind agreement on the recorded answers. | A rule change lowers the agreement on the recorded answers and is blessed: the gate is green on the lower numbers. |
 | P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. Copilot has no recording on today's prompt: its last numbers on the golden set are from 2026-11-05, and both recordings are Claude's. | A model name starts to mean a newer model, or Copilot reads today's prompt differently: rungs and Kinds move for people and no check says so. A Copilot recording needs a signed-in computer and about 100 premium requests. |
-| P-45 | DC-180 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
+| P-45 | DC-180, DC-171 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
 
 ---
 
@@ -2581,7 +2581,7 @@ an area, read its rows here: they are what earlier work knew and left.
   kind until analyzed, so it does not contradict), the Kind page and coaching counts (analyzed tasks only: they count,
   they do not name an open task).
 - **Control (tests):** `the_tasks_list_names_an_open_task_as_the_right_now_card_does` (crates/aiq-home/tests/snapshot.rs)
-  opens one task on both and fails when they differ; both read labels through one rule (`live_trend::kept`). format.test.ts
+  opens one task on both and fails when they differ; both read labels through one rule (`live_trend::kept` then, `live_trend::kind_known` since the fourth instance below). format.test.ts
   checks that the analysis's job wins once it exists.
 - **Rule:** when two screens name the same thing, they read it through one function, and a test opens one record on
   both.
@@ -2614,6 +2614,15 @@ an area, read its rows here: they are what earlier work knew and left.
   Paused (two lines) fixed by DC-185: the core reads the pause file too.
   Not covered: the analysis queue (inside the `aiq` program), what the UI combines itself, the text the `aiq`
   commands print, the VS Code and Claude Code readers, and a day's edge in a time zone other than UTC. `open(P-31)`
+- **Instance (2026-12-05, one_fact "kind known"; Imran chose "One measured rule everywhere"):** the Right now card
+  and the Tasks list named an open task's Kind at fixed bars (0.7 job, 0.7 kind, `live_trend::kept`), while the tip
+  path used the measured rule (`label::accept` at the job's own bar, questions only once earned, the kind from 0.8).
+  A kind 0.7 to 0.8 sure, or a question, was named on the card while the page said AIQ wasn't sure; a code change
+  under 0.7 on its job got a tip worded by a Kind the card did not name. Now every reader asks
+  `live_trend::kind_known` with the bars of `coaching::label_bars` (the coaching cache's own, over the one task list):
+  a Kind is named exactly when a tip could be worded by it, and a sure check on running work names its Kind. Test:
+  `an_open_tasks_kind_reads_alike_on_the_card_the_list_and_the_tip_path` (its three `KNOWN` lines are gone; `KNOWN`
+  is empty). The code-change start bar 0.5 was measured on the first label prompt. `open(P-45)`
 - **Third instance (2026-12-05, one_fact "waiting for analysis"):** another computer's finished task with no
   analysis said "queued" on its page and counted as ahead of this computer's tasks, while Home's analysis card counts
   this computer's tasks only (`own_tasks`) and this computer never analyzes the other one's. `task_analysis`

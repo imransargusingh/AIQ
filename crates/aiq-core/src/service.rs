@@ -2738,7 +2738,9 @@ impl<C: Clock> Service<C> {
         }
         let started = std::time::Instant::now();
         let now = self.clock.now().utc_ms;
-        let t = crate::live_trend::open_task(&self.store, surface, session, now, self.engine.idle_gap_ms())?;
+        let none = coaching::LabelBars::new();
+        let bars = self.coach.as_ref().map_or(&none, |c| &c.label_jobs);
+        let t = crate::live_trend::open_task(&self.store, surface, session, now, self.engine.idle_gap_ms(), bars)?;
         let could = t.as_ref().and_then(|t| self.coach.as_ref().and_then(|c| crate::live_trend::could(c, t)));
         let line = t.as_ref().and_then(|t| crate::live_trend::status_text(t, could));
         info!(
