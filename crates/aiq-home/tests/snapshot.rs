@@ -982,6 +982,57 @@ fn a_stored_turn_end_hook_prompt_is_not_the_persons() {
     assert_eq!(got, vec![("claude-code", 2), ("copilot-cli", 3)], "the hook's prompt is left out of its task");
 }
 
+// DC-187: a long message the person sent while the agent worked reaches the prompt hook 2 s after the turn end.
+// When Copilot's log said the person wrote it, the core stored it with `log_says_typed`, and Home counts it too; the
+// same text with no such fact (no log answered) is still read as a turn-end hook's.
+#[test]
+fn a_long_message_copilots_log_calls_the_persons_counts_right_after_a_turn_end() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    let mut s = Seed::new(&p);
+    let sid = "a9689ded-1111-4222-8333-944455556666";
+    let t0 = NOW - 10 * 3_600_000;
+    let min = 60_000;
+    let queued = "While you are at it, move the retry settings into the config file, keep the old names working for \
+                  one release, and tell me which call sites still read them directly.";
+    assert!(queued.len() >= aiq_domain::automated::FAST_MIN_CHARS);
+    s.prompt("copilot-cli", sid, t0, Some("c:\\repos\\work"), "fix the flaky login test");
+    s.stop("copilot-cli", sid, t0 + 10 * min);
+    s.prompt_log_says_typed("copilot-cli", sid, t0 + 10 * min + 2_000, Some("c:\\repos\\work"), queued);
+    s.stop("copilot-cli", sid, t0 + 12 * min);
+    s.prompt("copilot-cli", sid, t0 + 12 * min + 2_000, Some("c:\\repos\\work"), queued);
+    drop(s);
+    let snap = snap(&p);
+    let got: Vec<(&str, u32)> = snap.tasks.iter().map(|t| (t.tool.as_str(), t.prompts)).collect();
+    assert_eq!(got, vec![("copilot-cli", 2)], "the log's word counts it; with no log's word the rule still runs");
+}
+
+// DC-187's sweep: the history import keeps only the Copilot messages the log calls the person's, so Home's rule FAST
+// must not leave out an imported one that came 3 s after the turn before it ended.
+#[test]
+fn an_imported_copilot_prompt_right_after_a_turn_end_counts() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    let mut s = Seed::new(&p);
+    let t0 = NOW - 3 * DAY;
+    let long = "While you are at it, move the retry settings into the config file, keep the old names working for \
+                one release, and tell me which call sites still read them directly.";
+    assert!(long.len() >= aiq_domain::automated::FAST_MIN_CHARS);
+    // The helper ends each imported turn one minute after its prompt.
+    let sid = "d4d4d4d4-1111-4222-8333-944455556666";
+    s.imported_session(
+        "copilot-cli",
+        sid,
+        r"c:\repos\work",
+        "imported",
+        &[(t0, "fix the parser"), (t0 + MIN + 3_000, long)],
+    );
+    drop(s);
+    let snap = snap(&p);
+    let got: Vec<(&str, u32)> = snap.tasks.iter().map(|t| (t.tool.as_str(), t.prompts)).collect();
+    assert_eq!(got, vec![("copilot-cli", 2)], "both imported prompts are the person's, as Copilot's log said");
+}
+
 #[test]
 fn an_envelope_shows_the_persons_words_and_one_without_them_is_not_a_task() {
     let d = tempfile::tempdir().unwrap();

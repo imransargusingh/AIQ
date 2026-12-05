@@ -122,11 +122,15 @@ pub fn is_aiq_check_folder(cwd: &str) -> bool {
 /// typed. Measured over the laptop store with synced rows (2026-12-04, Copilot CLI and VS Code): 7 prompts of 150+
 /// characters came 5 to 15 s after a turn end, none typed (the 2 hook texts, an autopilot nudge, a scheduled prompt,
 /// a shell notification, 2 messages between agents). Copilot's own log is read first (`copilot_log::turn_at`); this is
-/// the backstop where no log is read (VS Code, an older Copilot, a log written late).
-/// assume: nobody types 150 characters within 15 seconds of a turn ending, and a message queued while the agent
-/// works reaches the hook when it is typed, not when the turn ends. Unmeasured: VS Code and Copilot CLI can queue
-/// a message. If false: that turn is left out as "not typed" (Home's left-out line shows the count), and
-/// `aiq include <folder>` brings its folder back.
+/// the backstop where no log answers (a session with no log in Copilot's folder, an older Copilot, a log written
+/// late). Where the log names the person as the writer, the rule does not run (`PromptFacts::log_says_typed`, DC-187):
+/// a message the person queued while the agent worked reaches the prompt hook just after the turn end. Measured on one
+/// computer's Copilot CLI logs of 30 days (2026-12-05): 2 of 2 queued messages reached it under 5 s after the turn-end
+/// hook, and the log told all 45 messages a tool wrote apart from the person's.
+/// assume: nobody types 150 characters within 15 seconds of a turn ending, where no log says who wrote the turn (a
+/// session with no log in Copilot's folder, a message the log never showed). Unmeasured there: a queued message breaks
+/// it wherever a client queues one. If false: that turn is left out as "not typed" (Home's left-out line shows the
+/// count), and `aiq include <folder>` brings its folder back.
 pub const FAST_AFTER_STOP_MS: i64 = 15_000;
 pub const FAST_MIN_CHARS: usize = 150;
 
@@ -169,6 +173,11 @@ pub struct PromptFacts<'a> {
     /// The prompt's folder is one the person told AIQ to count ("Count this folder", folder rule `include`): every
     /// turn there counts, so rule FAST does not apply. The core and Home both pass it (DC-171, one_fact "prompts").
     pub counted_folder: bool,
+    /// The tool's own log names the person as this turn's writer: Copilot's `user.message` record, read by
+    /// `copilot_log::turn_at` when the prompt arrived (not a wait that ran out). Rule FAST is a guess for turns no log
+    /// answers, so it does not run on these (DC-187). The core reads it at ingest and stores it with the prompt
+    /// (`log_says_typed` in the event's facts); Home reads it from there.
+    pub log_says_typed: bool,
 }
 
 /// The rules in order, the first that holds: TOOL, WRAP, AGENT, FAST. None: the person's typed turn.
@@ -182,7 +191,8 @@ pub fn not_typed(p: &PromptFacts<'_>) -> Option<NotTyped> {
     if p.agent_session {
         return Some(NotTyped::Agent);
     }
-    (!p.counted_folder && sent_by_turn_end_hook(p.gap_ms, p.chars, p.pasted)).then_some(NotTyped::TurnEndHook)
+    (!p.counted_folder && !p.log_says_typed && sent_by_turn_end_hook(p.gap_ms, p.chars, p.pasted))
+        .then_some(NotTyped::TurnEndHook)
 }
 
 /// Rule TOOL: openings the tool itself writes into a session as a prompt. Copilot CLI sends a background agent's or
@@ -462,6 +472,16 @@ mod tests {
         assert_eq!(not_typed(&PromptFacts { gap_ms: None, ..hook }), None, "no turn end, or a tool with a transcript");
         assert_eq!(not_typed(&PromptFacts { pasted: true, ..hook }), None);
         assert_eq!(not_typed(&PromptFacts { counted_folder: true, ..hook }), None, "a folder the person counts");
+        assert_eq!(
+            not_typed(&PromptFacts { log_says_typed: true, ..hook }),
+            None,
+            "Copilot's log says the person wrote it"
+        );
+        assert_eq!(
+            not_typed(&PromptFacts { log_says_typed: true, ..p("[Scheduled prompt #3] go on") }),
+            Some(NotTyped::Tool),
+            "the log's word lifts rule FAST only"
+        );
         assert_eq!(
             not_typed(&PromptFacts { text: None, ..hook }),
             Some(NotTyped::TurnEndHook),

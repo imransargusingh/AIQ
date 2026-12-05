@@ -47,10 +47,28 @@ impl Seed {
         text: &str,
         mode: Option<&str>,
     ) -> String {
-        let id = self.id();
         let meta =
-            serde_json::json!({ "hook_event": "UserPromptSubmit", "has_text": true, "folder": folder, "mode": mode })
-                .to_string();
+            serde_json::json!({ "hook_event": "UserPromptSubmit", "has_text": true, "folder": folder, "mode": mode });
+        self.prompt_with_meta(surface, session, at, text, meta)
+    }
+
+    /// A Copilot prompt whose log named the person as the writer, as ingest stores it since DC-187.
+    pub fn prompt_log_says_typed(&mut self, surface: &str, session: &str, at: i64, folder: Option<&str>, text: &str) {
+        let meta = serde_json::json!({ "hook_event": "UserPromptSubmit", "has_text": true, "folder": folder,
+                                       "log_says_typed": true });
+        self.prompt_with_meta(surface, session, at, text, meta);
+    }
+
+    fn prompt_with_meta(
+        &mut self,
+        surface: &str,
+        session: &str,
+        at: i64,
+        text: &str,
+        meta: serde_json::Value,
+    ) -> String {
+        let id = self.id();
+        let meta = meta.to_string();
         self.store
             .insert_event(
                 &NewEvent {
