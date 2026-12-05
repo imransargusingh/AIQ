@@ -48,11 +48,14 @@ async function open(fixture, { theme, hash = "", width = 1280, height = 800, for
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
   const snapshot = JSON.parse(readFileSync(join(fixtures, `${fixture}.json`), "utf8"));
   const task = JSON.parse(readFileSync(join(fixtures, "task.json"), "utf8"));
+  // A fixture with its own task pages (hard-tasks.json): the stand-in serves each of them.
+  const pagesFile = join(fixtures, `${fixture}-tasks.json`);
+  const tasks = existsSync(pagesFile) ? JSON.parse(readFileSync(pagesFile, "utf8")) : null;
   if (edit) edit(snapshot);
   if (editTask) editTask(task);
-  await page.addInitScript(([s, t, f, p, c]) => {
-    window.__AIQ_FIXTURE__ = { snapshot: s, task: t, calls: [], fail: f, peek: p, check: c };
-  }, [snapshot, task, fail, peek ?? null, check ?? null]);
+  await page.addInitScript(([s, t, ts, f, p, c]) => {
+    window.__AIQ_FIXTURE__ = { snapshot: s, task: t, tasks: ts ?? undefined, calls: [], fail: f, peek: p, check: c };
+  }, [snapshot, task, tasks, fail, peek ?? null, check ?? null]);
   if (clock) await page.clock.install();
   await page.goto(base + hash);
   if (theme) await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
@@ -85,7 +88,7 @@ const pages = [
 ];
 
 await test("contract: fixtures are aiq.home.v1 snapshots from the Rust read model", async () => {
-  for (const f of ["full", "down", "paused", "empty", "first-run", "coaching", "progress", "live", "live-many", "tour", "no-rung"]) {
+  for (const f of ["full", "down", "paused", "empty", "first-run", "coaching", "progress", "live", "live-many", "tour", "no-rung", "hard"]) {
     const s = JSON.parse(readFileSync(join(fixtures, `${f}.json`), "utf8"));
     assert.equal(s.schema, "aiq.home.v1");
     for (const k of ["status", "home", "tasks", "tips", "data", "settings", "setup", "coaching"]) assert.ok(k in s, `${f}: ${k}`);
@@ -121,6 +124,88 @@ for (const theme of ["light", "dark", "contrast"]) {
     }
   });
 }
+
+// ---- Every screen, every hard state (review gap R9, DC-183) ----
+// One store the Rust read model wrote with every hard state at once (crates/aiq-home/tests/support/seed.rs `hard`):
+// six open tasks, a Copilot app task, a prompt typed in a mode, 289 tasks, more stored prompts than Your data lists,
+// two long project names, a deleted first prompt, tasks with no rung, analysis blocked by a signed-out Copilot, a
+// task from another computer, an update waiting. Each state used to be drawn on the one screen its author opened.
+const HARD_TASKS = Object.keys(JSON.parse(readFileSync(join(fixtures, "hard-tasks.json"), "utf8")));
+const hardKind = (() => {
+  const k = JSON.parse(readFileSync(join(fixtures, "hard.json"), "utf8")).coaching.kinds[0];
+  return `kind/${k.job}/${k.task_type}`;
+})();
+/** The eleven screens, then each marked task's page: [name, hash, view button on Tasks]. */
+const HARD_SCREENS = [
+  ["Home", "#home"],
+  ["Tasks: Kinds", "#tasks", "Kinds"],
+  ["Tasks: All tasks", "#tasks", "All tasks"],
+  ["Tasks: Day", "#tasks", "Day"],
+  ["a Kind's page", `#${hardKind}`],
+  ["a Task's page", `#task/${encodeURIComponent(HARD_TASKS[0])}`],
+  ["Milestones", "#milestones"],
+  ["Rung guide", "#guide"],
+  ["Habits and tips", "#tips"],
+  ["Your data", "#data"],
+  ["Settings", "#settings"],
+  ...HARD_TASKS.slice(1).map((id) => [`task ${id}`, `#task/${encodeURIComponent(id)}`]),
+];
+/** The banners this store must show on every screen, and no other: analysis is blocked (Copilot signed out); the core
+ * runs, the store opens and AIQ is not paused. */
+const HARD_BANNERS = [/^Copilot CLI is signed out, so AIQ can't analyze your tasks\./];
+
+async function hardScreen(name, hash, view, { width, height, theme, project }) {
+  const page = await open("hard", { hash, width, height, theme });
+  const where = `${name} at ${width} px${theme ? ` ${theme}` : ""}${project ? ", one project" : ""}`;
+  if (project) {
+    const picker = page.getByLabel("Project");
+    if (await picker.count()) await picker.first().selectOption({ index: 1 });
+  }
+  if (view) await page.getByRole("button", { name: view, exact: true }).click();
+  if (hash.startsWith("#task/")) {
+    // The page itself, never "isn't listed any more" or a skeleton: each marked task has its page in the fixture.
+    await page.waitForSelector("main header.group", { timeout: 5000 }).catch(() => {});
+    assert.equal(await page.locator("main header.group").count(), 1, `${where}: the task's page did not draw: ${(await page.locator("main").innerText()).slice(0, 120)}`);
+  }
+  await settle(page);
+  // The banners every page draws (ui.tsx Banners): the alerts, and the paused one.
+  const banners = (await page.locator("main .banner[role=alert], main .banner:has-text('AIQ is paused.')").allInnerTexts()).map((t) => t.trim());
+  for (const b of banners) assert.ok(HARD_BANNERS.some((re) => re.test(b)), `${where}: a banner the store does not call for: ${b.split("\n")[0]}`);
+  for (const re of HARD_BANNERS) assert.equal(banners.filter((b) => re.test(b)).length, 1, `${where}: want the banner ${re} once, got ${JSON.stringify(banners)}`);
+  const over = await page.evaluate(() => {
+    const m = document.querySelector("main");
+    return [document.documentElement.scrollWidth - document.documentElement.clientWidth, m.scrollWidth - m.clientWidth];
+  });
+  assert.ok(over[0] <= 0 && over[1] <= 0, `${where}: overflows sideways by ${over.join(" / ")} px`);
+  const v = await axe(page);
+  assert.deepEqual(v, [], `${where}: ${v.join("; ")}`);
+  assert.deepEqual(page.errors, [], where);
+  if (shots) await page.screenshot({ path: join(shots, `hard-${name.replace(/\W+/g, "-")}-${width}${theme ? `-${theme}` : ""}${project ? "-project" : ""}.png`), fullPage: true });
+  await page.context().close();
+}
+
+await test("hard: the store holds the states this loop stands on", async () => {
+  const s = JSON.parse(readFileSync(join(fixtures, "hard.json"), "utf8"));
+  assert.equal(s.live.length, 6, "six open tasks");
+  assert.ok(s.data.items_capped, "more stored prompts than Your data lists");
+  assert.equal(s.home.analysis.state, "blocked");
+  assert.ok(s.tasks.length >= 250, `${s.tasks.length} tasks`);
+  assert.ok(s.tasks.some((t) => t.computer), "a task from another computer");
+  assert.ok(s.update.available, "an update waits");
+  assert.ok(s.projects.some((p) => p.name.length > 50), "a long project name");
+  assert.ok(s.data.items.some((i) => i.deleted), "a deleted prompt");
+  assert.equal(HARD_TASKS.length, 7, "seven marked tasks, each with its own page");
+});
+
+for (const [width, height, theme] of [[1280, 800, undefined], [720, 520, "dark"]]) {
+  await test(`hard: every screen and every marked task's page, one store with every hard state (${width} px${theme ? `, ${theme}` : ""})`, async () => {
+    for (const [name, hash, view] of HARD_SCREENS) await hardScreen(name, hash, view, { width, height, theme });
+  });
+}
+
+await test("hard: the same screens with one project picked", async () => {
+  for (const [name, hash, view] of HARD_SCREENS.slice(0, 5)) await hardScreen(name, hash, view, { width: 1280, height: 800, project: true });
+});
 
 await test("forced colours (Windows high contrast) has no axe violations", async () => {
   const page = await open("full", { forced: true });

@@ -85,6 +85,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-43 | DC-180 | The recorded scores have no floor (review R5-1, part 2): a bless (`AIQ_EVAL_BLESS`) takes any drop in rung, job or Kind agreement on the recorded answers. | A rule change lowers the agreement on the recorded answers and is blessed: the gate is green on the lower numbers. |
 | P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. Copilot has no recording on today's prompt: its last numbers on the golden set are from 2026-11-05, and both recordings are Claude's. | A model name starts to mean a newer model, or Copilot reads today's prompt differently: rungs and Kinds move for people and no check says so. A Copilot recording needs a signed-in computer and about 100 premium requests. |
 | P-45 | DC-180 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
+| P-46 | DC-183 | The hard store (`seed::hard`) does not hold: a Kind whose tips AIQ paused after an accuracy check, a team tool, a tool that keeps failing (it holds a signed-out one), a store that cannot be read, a refresh that fails. The loop draws light at 1280 px and dark at 720 px, not high contrast. The UI still runs on the TypeScript stand-in for the shell (review R9-3). | One of these states meets a screen nobody drew it on: the person is the first to see it, as with DC-083 to DC-086. |
 
 ---
 
@@ -3082,3 +3083,33 @@ an area, read its rows here: they are what earlier work knew and left.
   ("not on main") and on main 59f2290 (its rust run failed).
 - **Rule:** a release test runs the path the person runs, with nothing switched off that the person has on;
   a draft is made only from what main's own tests passed.
+
+### DC-183 — A hard state drawn on the one screen its author opened, from a hand edit of a small fixture
+- **Signature:** 2026-12-04, test-gap review (finding R9-2). AIQ home's UI tests drew each hard state on the screen
+  its author had open: a second computer, a signed-out analysis tool, an update waiting and an accuracy pause came
+  from JavaScript edits of a 7-task fixture (80 `edit:` options in `e2e.mjs`), and the "every page" loops held 7
+  of the 11 screens. No test drew six open tasks, a prompt typed in a mode, more stored prompts than Your data
+  lists, or an analysis blocked, at all. A fixture defect showed what that costs: `tour.json` said the core ran
+  (`core`) and had failed (`core_state`), so every test that opened it drew "AIQ couldn't start." and passed.
+  DC-083 to DC-086 were each found by the person on a screen no test had drawn the state on.
+- **Why it survives:** a test is written for the screen being changed, and a hand edit is the quickest way to the
+  state it needs. Nothing asked for the other screens, and nothing compared the banners drawn with the ones the
+  data calls for.
+- **Sweep:** every fixture the fixture writer makes. `tour.json`: `core_state` now says running, and the README
+  picture no longer patches around it. The tour itself shows the person's own status (`exampleSnapshot`), so no
+  person saw that banner. The other fixtures set both fields together.
+- **Not covered:** the states and themes the hard store does not hold, listed in row P-46. `open(P-46)`
+- **Control (tests):** `crates/aiq-home/tests/support/seed.rs` `hard`, written by `crates/aiq-home/examples/fixture.rs`
+  as `apps/home/tests/fixtures/hard.json` and `hard-tasks.json` (the page of each of seven marked tasks), all
+  through the store and the read model, no hand edit. The fixture writer fails when the store loses one of its
+  states (six open tasks, the 500 cap passed, analysis blocked, a task from another computer), and the contract
+  step of `home.yml` fails when the committed files differ from what it writes. `apps/home/tests/e2e.mjs`:
+  "hard: every screen and every marked task's page" draws the eleven screens (Home, the three Tasks views, a
+  Kind's page, Milestones, Rung guide, Habits and tips, Your data, Settings, a Task's page) and the seven task
+  pages, at 1280 px light and 720 px dark, and fails on a page error, a banner the store does not call for or a
+  missing one, a page or `main` wider than the window, an axe finding, or a task page that does not draw. "hard:
+  the same screens with one project picked" repeats the first five with a project picked. Red first: four plants,
+  each red: the tour's "failed" core state put in the hard store, a Task page that draws no banners, Right now
+  throwing at six open tasks, and long names that never wrap (a task page 2 px too wide at 720 px).
+- **Rule:** a hard state is written through the store, once, and drawn on every screen; the test says which
+  banners the data calls for and fails on any other.

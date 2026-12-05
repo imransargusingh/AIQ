@@ -4,7 +4,7 @@
   "offset_min": 0,
   "status": {
     "core": true,
-    "core_state": "failed",
+    "core_state": "running",
     "core_error": null,
     "paused": false,
     "store_found": true,
