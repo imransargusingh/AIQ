@@ -16,17 +16,17 @@
 //!    computer has applied every file the others cut.
 //! 5. Files: every copy of one computer's numbered file has the same bytes in every folder.
 //!
-//! Not generated, and why (register row open(P-46)): a store copied with its identity, a computer wiped without
+//! Not generated, and why (register row open(P-36)): a store copied with its identity, a computer wiped without
 //! "Delete everything", one imported session read on two computers, and "Forget imported history" — each needs the
 //! owner to say what the right end state is before a test can hold it.
 use aiq_core::paths::Paths;
-use aiq_core::sync::{APPLY_BUDGET, SETTING_SYNC, pass_within};
+use aiq_core::sync::{APPLY_BUDGET, SETTING_SYNC, cut_files, pass_within};
 use aiq_domain::clock::Now;
 use aiq_store::sync::SYNCED;
 use aiq_store::{ImportedEvent, ImportedSession, NewEvent, Store};
 use proptest::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 use tempfile::TempDir;
 
@@ -204,13 +204,6 @@ fn files(c: &Computer) -> BTreeMap<(String, String), Vec<u8>> {
     out
 }
 
-fn write_whole(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    std::fs::create_dir_all(path.parent().unwrap())?;
-    let tmp = path.with_extension("part");
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(tmp, path)
-}
-
 fn run(h: &History) -> Result<Walked, String> {
     let mut w = Walked::default();
     let mut cs: Vec<Computer> = (0..h.n)
@@ -385,16 +378,11 @@ fn run(h: &History) -> Result<Walked, String> {
                 if c.on() {
                     // As the pass does before it cuts: the first time on, everything recorded here is queued.
                     c.store.sync_queue_all_if_never_sent().unwrap();
-                    let dir = c.paths.data.join("sync").join(&c.id);
-                    let path = |seq: i64| dir.join(format!("{seq:08}.jsonl"));
-                    let cut = c.store.sync_export(
-                        2000,
-                        |seg| {
-                            write_whole(&path(seg.seq), seg.to_jsonl(env!("CARGO_PKG_VERSION")).as_bytes())?;
-                            Err(std::io::Error::other("stopped before the mark"))
-                        },
-                        t,
-                    );
+                    let mine = c.paths.data.join("sync").join(&c.id);
+                    // The pass's own cut, which settles a file left unmarked first (DC-188); the core stops after the
+                    // first file is whole.
+                    let cut =
+                        cut_files(&mut c.store, &mine, t, |_| Err(std::io::Error::other("stopped before the mark")));
                     if cut.is_err() {
                         w.hit("file left unmarked");
                     }
@@ -405,27 +393,24 @@ fn run(h: &History) -> Result<Walked, String> {
                     // As the pass does before it cuts: the first time on, everything recorded here is queued.
                     c.store.sync_queue_all_if_never_sent().unwrap();
                     let db = c.paths.db();
-                    let dir = c.paths.data.join("sync").join(&c.id);
-                    let path = |seq: i64| dir.join(format!("{seq:08}.jsonl"));
+                    let mine = c.paths.data.join("sync").join(&c.id);
                     let id = format!("c{who}-p{n}");
                     let text = format!("prompt {n} typed on computer {who} during a cut");
-                    let cut = c.store.sync_export(
-                        2000,
-                        |seg| {
-                            write_whole(&path(seg.seq), seg.to_jsonl(env!("CARGO_PKG_VERSION")).as_bytes())?;
+                    let mut committed = false;
+                    let cut = cut_files(&mut c.store, &mine, t, |_| {
+                        if !committed {
                             let mut other = Store::open(&db).map_err(|e| std::io::Error::other(e.code))?;
                             new_event(&mut other, &id, &text, t);
-                            Ok(())
-                        },
-                        t,
-                    );
-                    match cut {
-                        Ok(Some(_)) => {
-                            texts.insert(id, (text, who));
-                            w.hit("prompt committed while a file was cut");
+                            committed = true;
                         }
-                        Ok(None) => {}
-                        Err(e) => return Err(format!("a cut with a prompt committed meanwhile failed: {}", e.code)),
+                        Ok(())
+                    });
+                    if let Err(code) = cut {
+                        return Err(format!("a cut with a prompt committed meanwhile failed: {code}"));
+                    }
+                    if committed {
+                        texts.insert(id, (text, who));
+                        w.hit("prompt committed while a file was cut");
                     }
                 }
             }
