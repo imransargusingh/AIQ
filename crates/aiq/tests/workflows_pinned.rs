@@ -322,3 +322,46 @@ fn the_pull_request_block_is_read_to_its_end() {
     assert_eq!(pr_block("on:\n  push:\n  pull_request:\n  workflow_dispatch:\n").unwrap(), Vec::<&str>::new());
     assert!(pr_block("on:\n  push:\n    branches: [main]\n").is_none());
 }
+
+/// The text of one job of a workflow: from its `  name:` line to the next job's (two-space indent) or the end.
+fn job<'a>(text: &'a str, name: &str) -> &'a str {
+    let head = format!("\n  {name}:\n");
+    let start = text.find(&head).unwrap_or_else(|| panic!("no job {name}")) + 1;
+    let rest = &text[start + head.len() - 1..];
+    let end = rest
+        .match_indices('\n')
+        .map(|(i, _)| i + 1)
+        .find(|&i| rest[i..].starts_with("  ") && !rest[i..].starts_with("   ") && !rest[i..].starts_with("  #"))
+        .unwrap_or(rest.len());
+    &text[start..start + head.len() - 1 + end]
+}
+
+/// DC-182 (review R8-1, R8-5): a release is drafted only after the default first install was tested (no -NoLaunch, on
+/// its own runner), and only from a commit on main whose rust and home runs passed.
+#[test]
+fn a_draft_waits_for_the_default_first_install_and_for_main_green() {
+    let text = workflow("release.yml");
+    let draft = job(&text, "draft-release");
+    let needs = draft.lines().find(|l| l.trim_start().starts_with("needs:")).expect("draft-release needs");
+    for j in ["windows", "upgrade-from-published", "first-install"] {
+        assert!(needs.contains(j), "draft-release must wait for {j}: {needs}");
+    }
+    assert!(draft.contains("compare/main...$GITHUB_SHA"), "draft-release must check the commit is on main");
+    assert!(draft.contains("for wf in rust home"), "draft-release must wait for the rust and home runs");
+    let first = job(&text, "first-install");
+    assert!(
+        first.contains("first-install.ps1"),
+        "the first-install job runs packaging/windows/tests/first-install.ps1"
+    );
+    let script = std::fs::read_to_string(repo().join("packaging/windows/tests/first-install.ps1")).unwrap();
+    let runs: Vec<&str> =
+        script.lines().filter(|l| l.contains("install.cmd") && !l.trim_start().starts_with('#')).collect();
+    assert!(!runs.is_empty(), "first-install.ps1 runs install.cmd");
+    assert!(
+        runs.iter().all(|l| !l.contains("-NoLaunch")),
+        "the default first install never passes -NoLaunch: {runs:?}"
+    );
+    for step in ["first_connect", "first_import", "first_open"] {
+        assert!(script.contains(step), "first-install.ps1 waits for home.log's {step} step");
+    }
+}
