@@ -14,11 +14,11 @@ readers on each log and compares them with one answer written beside it (DC-186)
 | File | What it is |
 | --- | --- |
 | `fields.json` | Every field of a tool's log that AIQ reads, the words a recording may keep for it, the tools' fixed wording, and the files of AIQ's code that read a log. The cleaning and the test both read it. |
-| `recordings/<tool>/<name>/` | One session: the cleaned log (`events.jsonl` for Copilot, `transcript.jsonl` for Claude Code), `recording.json`, and for Copilot `workspace.yaml` with the client's name. |
+| `recordings/<tool>/<name>/` | One session: the cleaned log (`events.jsonl` for Copilot, `transcript.jsonl` for Claude Code), `recording.json`, and for Copilot `workspace.yaml` with the client's name. `real-*` are cuts of one computer's Copilot logs (2026-12-05); `hand-*` are written by hand. |
 | `known.json` | Every difference between a reader and a recording that is known today, with the reason and the open row of the register that carries it. |
 | `tools/capture.py` | Cleans a real log into a recording (`clean`), and checks a tree of recordings (`check`). Standard library only. |
 | `tools/by_hand.py` | Sessions written by hand in the tools' shapes, for turns no real recording holds yet. |
-| `tools/survey.py` | Counts what the Copilot logs of a computer hold (`copilot`, `report`) and cleans small sessions that together hold every shape it saw (`record`). |
+| `tools/survey.py` | Counts what the Copilot logs of a computer hold (`copilot`, `report`) and cleans cuts of sessions that together hold every shape it saw (`record`). |
 | `tools/test_capture.py`, `tools/test_survey.py` | The tools' own tests. |
 | `crates/aiq/src/capture_replay.rs` | The replay and the checks on `fields.json`. |
 
@@ -62,6 +62,17 @@ The cleaning works out two things from the raw log, before any value is replaced
 
 `source` is `recorded` for a real log and `written by hand` for a session from `by_hand.py`.
 
+A real recording can be a cut: a few turns of a long session, from the turn before the one that shows a shape to
+the turn after it (`capture.window`). It shows only the records a reader of "who wrote this turn" reads. Each run
+of other records is one line with their count and size, so the cut sits as deep in the file as the turns did.
+`part` says which records of how many the cut shows. The answers in `turns` are worked out on the whole log, and
+a cut that would change one is not written.
+
+`before_aiq: true` says that every turn of the recording was written before AIQ stored its first prompt on that
+computer (`survey.py record --store` asks a copy of the store). No hook of AIQ's ran for those turns, so
+`hooks` is empty, and only the history import and AIQ home over it read them. On the computer counted, all 15
+turns that a person wrote and no prompt hook saw were of this kind: only another tool's hooks ran before them.
+
 The test never reads the raw log, and the cleaning never runs AIQ's readers. The answer and the readers meet only
 in the test.
 
@@ -76,6 +87,9 @@ in the test.
 | `check` | The prompt check over the tool's log and that store. | It calls a prompt missed only when a person wrote it and the core has nothing of its session. |
 | `import` | The history import of the whole log. | The same turns as `core`. |
 | `home-import` | AIQ home's pages over what the import stored. | The same turns and words. |
+
+A recording with `before_aiq` goes through `import` and `home-import` only: no hook of AIQ's ran for it, and the
+prompt check looks only at the time since AIQ was connected to the tool.
 
 The live readers run three times, because the answer depends on when things happen: the hook's event sent at the
 start of the time the hooks took (`hook first`), at the end (`hook last`), and with every record written 2 s after
@@ -135,13 +149,15 @@ Which shapes do real logs hold, and how often? On the computer that holds them:
 
     python3 evals/capture/tools/survey.py copilot <session-state folder> <state file> --store <copy of aiq.db>
     python3 evals/capture/tools/survey.py report <state file>
-    python3 evals/capture/tools/survey.py record <state file> <session-state folder> <out folder>
+    python3 evals/capture/tools/survey.py record <state file> <session-state folder> <out folder> --store <copy of aiq.db>
 
 `copilot` reads the sessions changed in the last 30 days and stops after 100 seconds: run it again until it says
 `done`. `report` prints one line per label, a label made of the tool's own words and a number. It prints no text,
 id, path or time of a log, and a word of a log only when `fields.json` lists it. The state file names sessions:
 it stays on that computer. With `--store`, a copy of AIQ's store says which of the messages AIQ stored.
-`record` takes, for each shape, the smallest session that holds it, cleans it and checks what it wrote.
+`record` takes, for each shape, the shortest cut of the smallest session that shows it, cleans it and checks what
+it wrote. With `--store`, a cut lies wholly before AIQ's first stored prompt or wholly after it. A cut from after
+is taken first, because only those turns reached AIQ's hooks; a cut from before is written with `before_aiq`.
 
 The first count (one computer, 2026-12-05, 76 sessions): 292 messages a person wrote and 45 a tool wrote. Copilot
 writes a message to its log after the prompt hooks ran: within 5 s of their start for 254 of 257, later for 3.
@@ -149,7 +165,8 @@ A message sent while the agent works reached its hook after the turn's end, both
 
 ## What this does not prove
 
-- Every recording here is written by hand until real logs are cleaned (row P-51 of the register).
+- The real recordings are ten cuts of one computer's Copilot logs. No Claude Code log is recorded, and a shape
+  no real log holds is shown only by a session written by hand (row P-51 of the register).
 - Where a log does not record its hooks, the hook's time is taken from a measured window, and a message sent
   while the agent works is taken to reach the hook when the turn ends (seen twice in real logs, see above).
 - A name is checked alone, not its place: `origin.kind` and `message.kind` are both `kind` to the check on

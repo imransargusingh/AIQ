@@ -1,0 +1,17 @@
+{
+ "tool": "copilot",
+ "surface": "copilot-cli",
+ "client": "github/cli",
+ "tool_version": "1.0.104-4",
+ "source": "recorded",
+ "before_aiq": true,
+ "part": {
+  "from": 12,
+  "to": 101,
+  "of": 636
+ },
+ "turns": [
+  {"line": 3, "who": "person", "why": "idle"}
+ ],
+ "hooks": []
+}

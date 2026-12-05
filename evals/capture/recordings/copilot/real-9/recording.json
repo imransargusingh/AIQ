@@ -1,0 +1,20 @@
+{
+ "tool": "copilot",
+ "surface": "copilot-cli",
+ "client": "github/cli",
+ "tool_version": "1.0.113-1",
+ "source": "recorded",
+ "part": {
+  "from": 7,
+  "to": 455,
+  "of": 1939
+ },
+ "turns": [
+  {"line": 5, "who": "tool", "why": "source"},
+  {"line": 7, "who": "person", "why": "idle", "mode": "plan"}
+ ],
+ "hooks": [
+  {"event": "prompt", "line": 7, "from": "2026-01-01T00:14:43.223Z", "to": "2026-01-01T00:14:43.270Z", "basis": "recorded"},
+  {"event": "stop", "from": "2026-01-01T00:46:14.169Z", "to": "2026-01-01T00:46:14.236Z", "basis": "recorded"}
+ ]
+}

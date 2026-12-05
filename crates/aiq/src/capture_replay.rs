@@ -91,11 +91,22 @@ struct Recording {
     people: BTreeMap<usize, Option<String>>,
     /// Every line `recording.json` names as a turn.
     turns: BTreeSet<usize>,
+    /// Every turn was written before AIQ stored its first prompt on that computer (`before_aiq`): no hook of AIQ's ran
+    /// for it, and the prompt check looks only at the time since AIQ was connected. Only the history import reads it.
+    before_aiq: bool,
 }
 
 fn stamp(r: &Value) -> Option<i64> {
     r["timestamp"].as_str().and_then(parse_rfc3339_ms)
 }
+
+/// A line of the replay's log is written no longer than this. A cut of a long session counts the records it leaves out
+/// in one line with their real size, 100 MB and more. No reader takes more of a log in one read than
+/// `agent_actions::MAX_READ_BYTES` (the typed-turn decision's own read is `projects::TAIL_BYTES`), so a line one byte
+/// longer hides what lies before it from every such read exactly as the real one did. The history import reads the
+/// whole log whatever its size.
+const LONGEST_LINE: usize = aiq_core::agent_actions::MAX_READ_BYTES as usize + 1;
+const _: () = assert!(aiq_core::projects::TAIL_BYTES <= aiq_core::agent_actions::MAX_READ_BYTES);
 
 impl Recording {
     fn load(home: &Path, tool: Tool, name: &str) -> Self {
@@ -115,7 +126,7 @@ impl Recording {
         }
         let time = |v: &Value| v.as_str().and_then(parse_rfc3339_ms).expect("a hook's time in recording.json");
         let line = |v: &Value| v.as_u64().map(|n| n as usize);
-        let hooks = about["hooks"]
+        let hooks: Vec<Hook> = about["hooks"]
             .as_array()
             .expect("hooks in recording.json")
             .iter()
@@ -133,6 +144,8 @@ impl Recording {
             .map(|t| (line(&t["line"]).expect("a turn's line"), t["mode"].as_str().map(str::to_owned)))
             .collect();
         let turns = rows.iter().filter_map(|t| line(&t["line"])).collect();
+        let before_aiq = about["before_aiq"].as_bool() == Some(true);
+        assert!(!before_aiq || hooks.is_empty(), "{name}: a hook of AIQ's ran before AIQ stored its first prompt");
         Self {
             key: format!("{}/{name}", tool.folder()),
             name: name.to_owned(),
@@ -145,6 +158,7 @@ impl Recording {
             hooks,
             people,
             turns,
+            before_aiq,
         }
     }
 
@@ -172,10 +186,13 @@ impl Recording {
         }
     }
 
-    /// The line written to the replay's log: the recording's line, as long as the real one was.
+    /// The line written to the replay's log: the recording's line, as long as the real one was, up to `LONGEST_LINE`.
     fn written(&self, i: usize) -> String {
-        let want = self.records[i]["bytes"].as_u64().unwrap_or(0) as usize;
-        format!("{:<want$}\n", self.lines[i])
+        let want = (self.records[i]["bytes"].as_u64().unwrap_or(0) as usize).min(LONGEST_LINE);
+        let mut line = self.lines[i].clone();
+        line.push_str(&" ".repeat(want.saturating_sub(line.len())));
+        line.push('\n');
+        line
     }
 
     fn folder(&self) -> Option<&str> {
@@ -783,12 +800,13 @@ fn wanted(rec: &Recording, reader: &str, readers: &Readers) -> BTreeSet<usize> {
     rec.people.keys().copied().collect()
 }
 
-/// Every recording through every reader: the differences found, and the roads walked.
+/// Every recording through every reader: the differences found, and the roads walked. A recording of turns written
+/// before AIQ stored anything goes through the history readers only.
 fn replay(recordings: &[Recording]) -> (BTreeSet<Difference>, Roads) {
     let mut found = BTreeSet::new();
     let mut roads = Roads::new();
     for rec in recordings {
-        for timing in TIMINGS {
+        for timing in TIMINGS.into_iter().filter(|_| !rec.before_aiq) {
             let (readers, walked) = Live::new(rec, timing).run();
             for (name, n) in walked {
                 *roads.entry(name).or_default() += n;
