@@ -27,6 +27,9 @@ on:
       - "**.toml"
       # crates/aiq/tests/workflows_pinned.rs reads the docs generator, to see which files it reads.
       - "docs/tools/gen_rungs_and_habits.py"
+      # crates/aiq/src/capture_replay.rs reads the register: each known difference between two readers of a
+      # recording names an open row of it (DC-186).
+      - "docs/lessons/defect-classes.md"
   workflow_dispatch:
 
 permissions:
@@ -47,6 +50,11 @@ jobs:
           toolchain: stable
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - name: Recordings (the cleaning tools' own tests; every file holds only what the declared list allows)
+        run: |
+          python3 -m unittest discover -s evals/capture/tools -p "test_*.py"
+          python3 evals/capture/tools/capture.py check evals/capture/recordings
+          python3 evals/capture/tools/by_hand.py --check evals/capture/recordings
       - name: Format
         run: cargo fmt --all --check
       - name: Clippy

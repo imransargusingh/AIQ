@@ -1,0 +1,2 @@
+{"type":"user","timestamp":"2026-01-01T00:00:00.000Z","promptId":"id-1","isSidechain":false,"turnOrigin":"sdk","entrypoint":"sdk-cli","cwd":"C:\\work\\folder-1","version":"2.1.316","message":{"content":"<text 1>..................................."},"bytes":440}
+{"type":"assistant","timestamp":"2026-01-01T00:00:00.990Z","isSidechain":false,"entrypoint":"sdk-cli","cwd":"C:\\work\\folder-1","version":"2.1.316","message":{"content":[{"type":"text","text":"<text 2>........."}]},"bytes":363}

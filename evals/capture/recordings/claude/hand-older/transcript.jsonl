@@ -1,0 +1,6 @@
+{"type":"user","timestamp":"2026-01-01T00:00:00.000Z","isSidechain":false,"entrypoint":"cli","cwd":"C:\\work\\folder-1","version":"2.0.14","message":{"content":"<text 1>........."},"bytes":340}
+{"type":"assistant","timestamp":"2026-01-01T00:00:01.990Z","isSidechain":false,"entrypoint":"cli","cwd":"C:\\work\\folder-1","version":"2.0.14","message":{"content":[{"type":"text","text":"<text 2>........."}]},"bytes":358}
+{"type":"user","timestamp":"2026-01-01T00:00:09.990Z","isSidechain":true,"entrypoint":"cli","cwd":"C:\\work\\folder-1","version":"2.0.14","message":{"content":"<text 3>......................."},"bytes":353}
+{"type":"assistant","timestamp":"2026-01-01T00:00:11.990Z","isSidechain":true,"entrypoint":"cli","cwd":"C:\\work\\folder-1","version":"2.0.14","message":{"content":[{"type":"text","text":"<text 2>........."}]},"bytes":357}
+{"type":"user","timestamp":"2026-01-01T00:00:29.990Z","isSidechain":false,"entrypoint":"cli","cwd":"C:\\work\\folder-1","version":"2.0.14","message":{"content":"<text 4>....."},"bytes":336}
+{"type":"assistant","timestamp":"2026-01-01T00:00:31.990Z","isSidechain":false,"entrypoint":"cli","cwd":"C:\\work\\folder-1","version":"2.0.14","message":{"content":[{"type":"text","text":"<text 2>........."}]},"bytes":358}

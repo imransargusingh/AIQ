@@ -1,0 +1,20 @@
+{
+ "tool": "claude",
+ "surface": "claude-code",
+ "client": "claude-desktop",
+ "tool_version": "2.1.316",
+ "source": "written by hand",
+ "turns": [
+  {"line": 1, "who": "tool", "why": "origin"},
+  {"line": 4, "who": "tool", "why": "origin"},
+  {"line": 7, "who": "person", "why": "text"}
+ ],
+ "hooks": [
+  {"event": "prompt", "line": 1, "from": "2026-01-01T00:00:00.028Z", "to": "2026-01-01T00:00:02.100Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:00:02.990Z", "to": "2026-01-01T00:00:03.990Z", "basis": "recorded"},
+  {"event": "prompt", "line": 4, "from": "2026-01-01T00:01:00.018Z", "to": "2026-01-01T00:01:02.090Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:01:02.990Z", "to": "2026-01-01T00:01:03.990Z", "basis": "recorded"},
+  {"event": "prompt", "line": 7, "from": "2026-01-01T00:02:00.018Z", "to": "2026-01-01T00:02:02.090Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:02:02.990Z", "to": "2026-01-01T00:02:03.990Z", "basis": "recorded"}
+ ]
+}

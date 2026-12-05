@@ -1,0 +1,61 @@
+{"type":"session.start","timestamp":"2026-01-01T00:00:00.000Z","data":{"context":{"cwd":"C:\\work\\folder-1"},"startTime":"2026-01-01T00:00:00.000Z","copilotVersion":"1.0.121"},"bytes":386}
+{"type":"hook.start","timestamp":"2026-01-01T00:00:03.000Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-1"},"bytes":148}
+{"type":"hook.end","timestamp":"2026-01-01T00:00:03.045Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-1"},"bytes":163}
+{"type":"user.message","timestamp":"2026-01-01T00:00:03.046Z","data":{"source":"memory","content":"","transformedContent":"<text 1>....................................................................."},"bytes":307}
+{"type":"user.message","timestamp":"2026-01-01T00:00:03.048Z","data":{"delivery":"idle","content":"<text 2>..............................","transformedContent":"[[PLAN]] I want to create an implementation plan. <text>.................................................................\nMy request: <text 2>..............................","agentMode":"plan"},"bytes":460}
+{"type":"<other>","bytes":1877,"records":3,"timestamp":"2026-01-01T00:00:19.548Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:00:20.048Z","data":{"content":""},"bytes":145}
+{"type":"hook.start","timestamp":"2026-01-01T00:00:20.058Z","data":{"hookType":"agentStop","hookInvocationId":"id-2"},"bytes":138}
+{"type":"hook.end","timestamp":"2026-01-01T00:00:20.108Z","data":{"hookType":"agentStop","hookInvocationId":"id-2","output":{}},"bytes":167}
+{"type":"hook.start","timestamp":"2026-01-01T00:00:20.120Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-3"},"bytes":148}
+{"type":"hook.end","timestamp":"2026-01-01T00:00:20.165Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-3"},"bytes":163}
+{"type":"user.message","timestamp":"2026-01-01T00:00:20.167Z","data":{"delivery":"idle","source":"autopilot","content":"","transformedContent":"you have not yet marked the task as complete using the task_complete tool <text 4>..............................................","agentMode":"autopilot","isAutopilotContinuation":true},"bytes":438}
+{"type":"<other>","bytes":1877,"records":3,"timestamp":"2026-01-01T00:00:39.667Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:00:40.167Z","data":{"content":""},"bytes":145}
+{"type":"hook.start","timestamp":"2026-01-01T00:00:40.177Z","data":{"hookType":"agentStop","hookInvocationId":"id-4"},"bytes":138}
+{"type":"hook.end","timestamp":"2026-01-01T00:00:46.577Z","data":{"hookType":"agentStop","hookInvocationId":"id-4","output":{"decision":"block","reason":"<turn-end hook text 1>................................................................"}},"bytes":286}
+{"type":"hook.start","timestamp":"2026-01-01T00:00:46.600Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-5"},"bytes":148}
+{"type":"hook.end","timestamp":"2026-01-01T00:00:46.645Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-5"},"bytes":163}
+{"type":"user.message","timestamp":"2026-01-01T00:00:46.647Z","data":{"delivery":"queued","content":"<turn-end hook text 1>................................................................","transformedContent":"<turn-end hook text 1>................................................................","agentMode":"autopilot"},"bytes":428}
+{"type":"<other>","bytes":1877,"records":3,"timestamp":"2026-01-01T00:01:00.147Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:01:00.647Z","data":{"content":""},"bytes":145}
+{"type":"hook.start","timestamp":"2026-01-01T00:01:00.660Z","data":{"hookType":"agentStop","hookInvocationId":"id-6"},"bytes":138}
+{"type":"hook.end","timestamp":"2026-01-01T00:01:21.660Z","data":{"hookType":"agentStop","hookInvocationId":"id-6","output":{"decision":"block","reason":"<turn-end hook text 2>..................................................................................................................................................................................."}},"bytes":401}
+{"type":"hook.start","timestamp":"2026-01-01T00:01:21.700Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-7"},"bytes":148}
+{"type":"hook.end","timestamp":"2026-01-01T00:01:21.745Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-7"},"bytes":163}
+{"type":"user.message","timestamp":"2026-01-01T00:01:21.747Z","data":{"delivery":"queued","content":"<turn-end hook text 2>...................................................................................................................................................................................","transformedContent":"<turn-end hook text 2>...................................................................................................................................................................................","agentMode":"autopilot"},"bytes":658}
+{"type":"<other>","bytes":1877,"records":3,"timestamp":"2026-01-01T00:01:39.247Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:01:39.747Z","data":{"content":""},"bytes":145}
+{"type":"hook.start","timestamp":"2026-01-01T00:01:39.760Z","data":{"hookType":"agentStop","hookInvocationId":"id-8"},"bytes":138}
+{"type":"hook.end","timestamp":"2026-01-01T00:01:39.810Z","data":{"hookType":"agentStop","hookInvocationId":"id-8","output":{}},"bytes":167}
+{"type":"user.message","timestamp":"2026-01-01T00:03:20.000Z","data":{"content":"<text 5>..............................","transformedContent":"<text 5>.............................."},"bytes":284}
+{"type":"hook.start","timestamp":"2026-01-01T00:05:00.000Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-9"},"bytes":148}
+{"type":"hook.end","timestamp":"2026-01-01T00:05:00.045Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-9"},"bytes":163}
+{"type":"user.message","timestamp":"2026-01-01T00:05:00.047Z","data":{"delivery":"idle","content":"[scheduled prompt # <text 6>......................","transformedContent":"[scheduled prompt # <text 6>......................","agentMode":"autopilot"},"bytes":356}
+{"type":"<other>","bytes":1877,"records":3,"timestamp":"2026-01-01T00:05:19.547Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:05:20.047Z","data":{"content":""},"bytes":145}
+{"type":"hook.start","timestamp":"2026-01-01T00:05:20.060Z","data":{"hookType":"agentStop","hookInvocationId":"id-10"},"bytes":139}
+{"type":"hook.end","timestamp":"2026-01-01T00:05:20.110Z","data":{"hookType":"agentStop","hookInvocationId":"id-10","output":{}},"bytes":168}
+{"type":"hook.start","timestamp":"2026-01-01T00:08:20.000Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-11"},"bytes":149}
+{"type":"hook.end","timestamp":"2026-01-01T00:08:20.045Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-11"},"bytes":164}
+{"type":"user.message","timestamp":"2026-01-01T00:08:20.047Z","data":{"delivery":"idle","content":"","transformedContent":"<system_notification> <text 7>...................................","agentMode":"autopilot"},"bytes":321}
+{"type":"<other>","bytes":1877,"records":3,"timestamp":"2026-01-01T00:08:39.547Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:08:40.047Z","data":{"content":""},"bytes":145}
+{"type":"hook.start","timestamp":"2026-01-01T00:08:40.060Z","data":{"hookType":"agentStop","hookInvocationId":"id-12"},"bytes":139}
+{"type":"hook.end","timestamp":"2026-01-01T00:08:40.110Z","data":{"hookType":"agentStop","hookInvocationId":"id-12","output":{}},"bytes":168}
+{"type":"hook.start","timestamp":"2026-01-01T00:13:20.000Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-13"},"bytes":149}
+{"type":"hook.end","timestamp":"2026-01-01T00:13:20.045Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-13"},"bytes":164}
+{"type":"user.message","timestamp":"2026-01-01T00:13:20.047Z","data":{"delivery":"idle","source":"user","content":"<text 8>............","transformedContent":"<text 8>............","agentMode":"interactive"},"bytes":314}
+{"type":"<other>","bytes":1877,"records":3,"timestamp":"2026-01-01T00:13:39.547Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:13:40.047Z","data":{"content":""},"bytes":145}
+{"type":"hook.start","timestamp":"2026-01-01T00:13:40.060Z","data":{"hookType":"agentStop","hookInvocationId":"id-14"},"bytes":139}
+{"type":"hook.end","timestamp":"2026-01-01T00:13:40.110Z","data":{"hookType":"agentStop","hookInvocationId":"id-14","output":{}},"bytes":168}
+{"type":"hook.start","timestamp":"2026-01-01T00:15:00.000Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-15"},"bytes":149}
+{"type":"hook.end","timestamp":"2026-01-01T00:15:00.045Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-15"},"bytes":164}
+{"type":"hook.start","timestamp":"2026-01-01T00:15:00.050Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-16"},"bytes":149}
+{"type":"hook.end","timestamp":"2026-01-01T00:15:12.050Z","data":{"hookType":"userPromptSubmitted","hookInvocationId":"id-16"},"bytes":164}
+{"type":"user.message","timestamp":"2026-01-01T00:15:12.100Z","data":{"delivery":"idle","content":"<text 9>...................","transformedContent":"<text 9>...................","agentMode":"autopilot"},"bytes":308}
+{"type":"<other>","bytes":1877,"records":3,"timestamp":"2026-01-01T00:15:31.600Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:15:32.100Z","data":{"content":""},"bytes":145}
+{"type":"hook.start","timestamp":"2026-01-01T00:15:32.110Z","data":{"hookType":"agentStop","hookInvocationId":"id-17"},"bytes":139}
+{"type":"hook.end","timestamp":"2026-01-01T00:15:32.160Z","data":{"hookType":"agentStop","hookInvocationId":"id-17","output":{}},"bytes":168}

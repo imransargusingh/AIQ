@@ -1,0 +1,31 @@
+{"type":"session.start","timestamp":"2026-01-01T00:00:00.000Z","data":{"context":{"cwd":"C:\\work\\folder-1"},"startTime":"2026-01-01T00:00:00.000Z","copilotVersion":"1.0.121"},"bytes":386}
+{"type":"user.message","timestamp":"2026-01-01T00:00:05.000Z","data":{"delivery":"idle","content":"<text 1>......................","transformedContent":"<text 1>......................","agentMode":"autopilot"},"bytes":314}
+{"type":"<other>","bytes":1012,"records":2,"timestamp":"2026-01-01T00:00:06.000Z"}
+{"type":"tool.execution_start","timestamp":"2026-01-01T00:00:07.100Z","data":{"toolName":"powershell","toolCallId":"id-1","arguments":"{\"command\":\"<command>\"}"},"bytes":202}
+{"type":"tool.execution_complete","timestamp":"2026-01-01T00:00:09.000Z","data":{"toolCallId":"id-1","result":{"content":"<text> exit code 101"}},"bytes":229}
+{"type":"user.message","timestamp":"2026-01-01T00:00:09.500Z","data":{"delivery":"steering","content":"<text 3>.................","transformedContent":"<text 3>................."},"bytes":282}
+{"type":"tool.execution_start","timestamp":"2026-01-01T00:00:12.000Z","data":{"toolName":"edit","toolCallId":"id-1","arguments":{"path":"<path 1>"}},"bytes":229}
+{"type":"tool.execution_complete","timestamp":"2026-01-01T00:00:12.200Z","data":{"toolCallId":"id-1","result":{"content":"<text>"}},"bytes":171}
+{"type":"<other>","bytes":864,"records":1,"timestamp":"2026-01-01T00:00:14.500Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:00:15.000Z","data":{"content":""},"bytes":145}
+{"type":"user.message","timestamp":"2026-01-01T00:00:15.050Z","data":{"delivery":"queued","content":"<text 4>...........","transformedContent":"<text 4>...........","agentMode":"autopilot"},"bytes":294}
+{"type":"<other>","bytes":1012,"records":2,"timestamp":"2026-01-01T00:00:16.050Z"}
+{"type":"tool.execution_start","timestamp":"2026-01-01T00:00:20.000Z","data":{"toolName":"powershell","toolCallId":"id-2","arguments":"{\"command\":\"<command>\"}"},"bytes":194}
+{"type":"tool.execution_complete","timestamp":"2026-01-01T00:00:22.000Z","data":{"toolCallId":"id-2","result":{"content":"<text> exit code 0"}},"bytes":206}
+{"type":"<other>","bytes":864,"records":1,"timestamp":"2026-01-01T00:00:29.550Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:00:30.050Z","data":{"content":""},"bytes":145}
+{"type":"user.message","timestamp":"2026-01-01T00:01:40.000Z","data":{"delivery":"idle","content":"<text 5>\n\n\n..............................................................................................","transformedContent":"<text 5>\n\n\n..............................................................................................","agentMode":"autopilot"},"bytes":476}
+{"type":"<other>","bytes":1877,"records":3,"timestamp":"2026-01-01T00:02:09.500Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:02:10.000Z","data":{"content":""},"bytes":145}
+{"type":"user.message","timestamp":"2026-01-01T00:02:10.060Z","data":{"delivery":"queued","content":"<text 6>....................................................................................................................................................................................................","transformedContent":"<text 6>....................................................................................................................................................................................................","agentMode":"autopilot"},"bytes":664}
+{"type":"<other>","bytes":1877,"records":3,"timestamp":"2026-01-01T00:02:39.560Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:02:40.060Z","data":{"content":""},"bytes":145}
+{"type":"user.message","timestamp":"2026-01-01T00:06:40.000Z","data":{"delivery":"idle","content":"/fleet <text 7>................................","transformedContent":"You are now in fleet mode. <text>........................................................................................\nUser request: <text 7>................................","agentMode":"autopilot"},"bytes":478}
+{"type":"<other>","bytes":1012,"records":2,"timestamp":"2026-01-01T00:06:41.000Z"}
+{"type":"subagent.started","timestamp":"2026-01-01T00:06:45.000Z","agentId":"id-3","data":{},"bytes":116}
+{"type":"user.message","timestamp":"2026-01-01T00:06:45.010Z","agentId":"id-3","data":{"delivery":"idle","content":"<text 8>.......................","transformedContent":"<text 8>......................."},"bytes":312}
+{"type":"<other>","bytes":864,"records":1,"timestamp":"2026-01-01T00:07:09.500Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:07:10.000Z","data":{"content":""},"bytes":145}
+{"type":"user.message","timestamp":"2026-01-01T00:08:20.000Z","data":{"delivery":"<other>","content":"<text 9>............","transformedContent":"<text 9>............","agentMode":"autopilot"},"bytes":299}
+{"type":"<other>","bytes":1877,"records":3,"timestamp":"2026-01-01T00:08:39.500Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:08:40.000Z","data":{"content":""},"bytes":145}

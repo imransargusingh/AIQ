@@ -1,0 +1,24 @@
+{
+ "tool": "claude",
+ "surface": "claude-code",
+ "client": "cli",
+ "tool_version": "2.1.316",
+ "source": "written by hand",
+ "turns": [
+  {"line": 2, "who": "person", "why": "text"},
+  {"line": 8, "who": "person", "why": "parts"},
+  {"line": 13, "who": "person", "why": "text", "mode": "goal"},
+  {"line": 16, "who": "tool", "why": "summary"},
+  {"line": 17, "who": "person", "why": "text"}
+ ],
+ "hooks": [
+  {"event": "prompt", "line": 2, "from": "2026-01-01T00:00:00.028Z", "to": "2026-01-01T00:00:02.100Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:00:05.990Z", "to": "2026-01-01T00:00:06.790Z", "basis": "recorded"},
+  {"event": "prompt", "line": 8, "from": "2026-01-01T00:01:00.018Z", "to": "2026-01-01T00:01:01.990Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:01:03.990Z", "to": "2026-01-01T00:01:04.890Z", "basis": "recorded"},
+  {"event": "prompt", "line": 13, "from": "2026-01-01T00:02:00.018Z", "to": "2026-01-01T00:02:01.990Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:02:01.990Z", "to": "2026-01-01T00:02:04.990Z", "basis": "recorded"},
+  {"event": "prompt", "line": 17, "from": "2026-01-01T00:03:20.518Z", "to": "2026-01-01T00:03:21.990Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:03:21.990Z", "to": "2026-01-01T00:03:23.990Z", "basis": "recorded"}
+ ]
+}

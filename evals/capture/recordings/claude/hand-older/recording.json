@@ -1,0 +1,17 @@
+{
+ "tool": "claude",
+ "surface": "claude-code",
+ "client": "cli",
+ "tool_version": "2.0.14",
+ "source": "written by hand",
+ "turns": [
+  {"line": 1, "who": "person", "why": "unmarked"},
+  {"line": 5, "who": "person", "why": "unmarked"}
+ ],
+ "hooks": [
+  {"event": "prompt", "line": 1, "from": "2026-01-01T00:00:00.028Z", "to": "2026-01-01T00:00:01.990Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:00:01.990Z", "to": "2026-01-01T00:00:01.990Z", "basis": "assumed"},
+  {"event": "prompt", "line": 5, "from": "2026-01-01T00:00:30.018Z", "to": "2026-01-01T00:00:31.990Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:00:31.990Z", "to": "2026-01-01T00:00:31.990Z", "basis": "assumed"}
+ ]
+}

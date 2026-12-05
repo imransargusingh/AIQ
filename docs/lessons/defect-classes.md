@@ -85,6 +85,10 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-43 | DC-180 | The recorded scores have no floor (review R5-1, part 2): a bless (`AIQ_EVAL_BLESS`) takes any drop in rung, job or Kind agreement on the recorded answers. | A rule change lowers the agreement on the recorded answers and is blessed: the gate is green on the lower numbers. |
 | P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. Copilot has no recording on today's prompt: its last numbers on the golden set are from 2026-11-05, and both recordings are Claude's. | A model name starts to mean a newer model, or Copilot reads today's prompt differently: rungs and Kinds move for people and no check says so. A Copilot recording needs a signed-in computer and about 100 premium requests. |
 | P-45 | DC-180 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
+| P-48 | DC-186 | Rule FAST (`automated::sent_by_turn_end_hook`) leaves out a message of 150 characters or more that was not pasted and reaches the hook within 15 s of the session's turn end. The live core applies it also when Copilot's own log says a person wrote the message (`service.rs`, `not_typed_gate`). A message the person sends while the agent works (`queued`) is delivered when the turn ends, and its prompt hook runs then, not when it was typed as the rule's `assume:` says: on one computer (2026-12-05, the Copilot sessions of 30 days, counts only) both queued messages whose hooks the log records had the prompt hook start under 5 s after the turn-end hook. None of that computer's 273 turn-opening messages had the rule's shape (its three queued messages were short), and Copilot's log alone told all 45 tool-written messages apart. The replay shows the loss on a session written by hand. The log's answer is also missing when the tool writes the message more than 5 s after the prompt hook started (`MATCH_AFTER_MS`; 3 of 257 on that computer, where other hooks on the event ran long). | A person sends a long follow-up while the agent works: the prompt is not stored, no screen shows it and no tip follows it. |
+| P-49 | DC-186 | The history import decides who wrote a turn by rules of its own (`import::claude_prompt`, `import::copilot_prompt`). It reads no `turnOrigin` and no `isCompactSummary`, so a turn the desktop app or a schedule started and a compaction summary count as typed. It skips a prompt sent with a picture, every `queued` message and every delivery word other than `idle` and `steering`. It counts a scheduled Copilot prompt in the session's typed turns. | A person imports history: turns nobody typed count as theirs, and prompts they sent with a picture or while the agent worked are missing from it. |
+| P-50 | DC-186 | The prompt check (`check::missed`) reads a tool's history through the import's reader and calls a session missed when the core has nothing of it. The core keeps nothing of a session in which it decided that every turn was a tool's. | Every turn of a session is a tool's by the live rules and typed by the import's rules (a desktop-app session with no project): the check reports prompts that never arrived, and none was lost. |
+| P-51 | DC-186 | Every recording under `evals/capture/recordings` is written by hand: no real log has been cleaned and replayed yet. A count over one computer's Copilot sessions of 30 days (`evals/capture/tools/survey.py`, 2026-12-05) found shapes no hand-written session holds: a prompt hook with no message after it (5), a person's turn with no prompt hook record (7 of 264 in logs that record hooks), a message written more than 5 s after its prompt hook started (3 of 257), a turn-end hook's message more than 5 s after the hook ended (3 of 24). Where a log does not record its hooks, the replay takes the hook's time from a measured window (`hook_windows_ms` in `evals/capture/fields.json`). Sessions of sub-agents, rule AGENT and the text the analysis is sent are outside the replay. No Claude Code log has been counted. | A tool writes a turn another way than the hand-written session says: the replay passes on a shape no tool writes, and the real shape is proven by nothing. |
 
 ---
 
@@ -3082,3 +3086,51 @@ an area, read its rows here: they are what earlier work knew and left.
   ("not on main") and on main 59f2290 (its rust run failed).
 - **Rule:** a release test runs the path the person runs, with nothing switched off that the person has on;
   a draft is made only from what main's own tests passed.
+
+### DC-186 — A reader of a tool's log proven on lines written for it: the recorded files blank what the rule reads, and no test runs the readers on a recording
+- **Signature:** 2026-12-04, test-gap review (finding 4, R3-1). Who wrote a turn, a person or a tool, is read
+  from the tools' own logs by four readers: the live core (`copilot_log.rs`, `projects.rs`), the history import
+  (`import.rs`), AIQ home's read rule and the prompt check. Each was proven on JSON lines typed into its own unit
+  tests. The recorded files (`crates/aiq-core/tests/fixtures/copilot-shapes` and `claude-shapes`, 2026-11-09)
+  had been cleaned by blanking values, and the values blanked were the ones these rules decide on (`source`,
+  `agentMode`, `hookType`, `turnOrigin`). They hold no blank `content`, no `queued` message and no
+  `workspace.yaml`, and no test ran the live decision or the history import on them. Five escapes had this
+  shape (DC-043, DC-162, DC-163, DC-165, DC-168): a tool wrote a turn in a way no test line had, and AIQ counted
+  a tool's turn as typed or stored a wrapper as the person's words.
+- **Why it survives:** a file kept to show a log's shape was cleaned by eye, and the eye blanked what looked
+  private, which was what the rules read. Each rule's test was written from the rule, so the two agree by
+  construction. No test asked two readers of one log for the same answer. No list said which log fields AIQ
+  reads, so nothing failed when a reader began to read a new one.
+- **Sweep:** the replay's first run over ten sessions written by hand (four Copilot, six Claude Code), five
+  readers each. It found 18 places where a reader's answer differs from the session's own, in four groups, and
+  nobody had listed one of them. Rule FAST leaves out a long message that Copilot's log calls the person's
+  (2 places) `open(P-48)`. The history import decides by rules of its own (13 places) `open(P-49)`. The prompt
+  check calls a session missed when every turn of it was a tool's (1 place) `open(P-50)`. The import sets a
+  Projects session aside whole (2 places; row P-6 of DC-043). Each place is a line of
+  `evals/capture/known.json` with its row, and this entry changes none of them. 32 past bugs of this kind were
+  planted one at a time (the five escapes above and their neighbours): 28 turn the tests red. Two of the other
+  four need a prompt hook that wrote no message, a core restart or events out of order, and no hand-written
+  session shows those `open(P-51)`. The last two switch off a check that the import makes in two places, and
+  are red when both places are off. A count over one computer's Copilot sessions of 30 days (2026-12-05, counts
+  only) is the first measure of what rule FAST takes for granted about a queued message, and it says the
+  opposite (row P-48). It also found four real shapes that no hand-written session holds (row P-51).
+- **Control (tests):** `crates/aiq/src/capture_replay.rs`, on every recording under `evals/capture/recordings`
+  (a cleaned log, who wrote each turn and when each hook ran, and Copilot's client name).
+  `every_reader_counts_the_turns_a_person_wrote_in_every_recording` sends each log through the real hook code,
+  the live core at three timings (hook first, hook last, the log written 2 s late), AIQ home's task pages, the
+  prompt check and the history import, and compares each with the answer beside the recording. A difference
+  that `evals/capture/known.json` does not list fails, and so does a listed one that is gone or whose register
+  row is closed. `the_replay_walks_every_road_through_the_live_decision` (13 roads, each required).
+  `some_recording_holds_every_way_a_turn_is_a_persons_or_a_tools`.
+  `the_wording_the_cleaning_keeps_is_the_wording_the_readers_know` (the openings, wrappers and limits in
+  `evals/capture/fields.json` equal the Rust constants).
+  `every_field_a_log_reader_names_is_declared_for_the_recordings` (every word a log reader's source names is
+  declared for its tool or listed as AIQ's own, and no other source file names a log-only field). The answer
+  beside a recording is worked out apart from the readers, from the raw log, by
+  `evals/capture/tools/capture.py`, whose check fails on any key or value the declared list does not allow.
+  `evals/capture/tools/by_hand.py` rebuilds the hand-written sessions and fails when they differ.
+  `evals/capture/tools/survey.py` counts a computer's logs with fixed labels only. Their tests
+  (`evals/capture/tools/test_capture.py`, `evals/capture/tools/test_survey.py`) and both checks run in rust.yml.
+- **Rule:** a rule that reads a tool's log is proven on a recording of that log that keeps every value the
+  rule reads, by every reader of the same fact, against an answer worked out apart from them. A difference
+  between two readers is listed with its open row, or it fails.
