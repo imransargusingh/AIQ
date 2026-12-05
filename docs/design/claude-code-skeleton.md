@@ -651,12 +651,12 @@ Where the build differs from the text above:
   the e2e test and on the laptop.
 - **A prompt the core holds for a moment is kept beside the spool (DC-174).** A prompt waits in the core's memory
   for its record in the tool's own log (Claude Code's transcript, Copilot's session log; rule RC and the typed-turn
-  rule): about a second for most turns, up to 10 s, and until the turn's end in a Projects session. The hook has
-  handed it over, so it is in no spool, and an update stops the core with no warning (no graceful drain, below).
-  Each waiting prompt is written as `spool.d/<event id>.held`, user-only like the spool, and removed when it is
-  decided. The next core renames what it finds to spool frames before its first drain, and `aiq status` then says
-  "Prompts kept through the core's last restart: n". Not kept: the first prompt of a session set aside as automated
-  (`held`, never written to disk by design), and frames still queued for the writer.
+  rule): for at most 10 s outside a Projects session, and until the turn's end inside one. The hook has handed it
+  over, so it is in no spool, and an update stops the core with no warning (no graceful drain, below). Each waiting
+  prompt is written as `spool.d/<event id>.held`, user-only like the spool, and removed when it is decided. The next
+  core renames what it finds to spool frames before its first drain, and `aiq status` then says "Prompts kept
+  through the core's last restart: n". Not kept: the first prompt of a session set aside as automated (`held`,
+  never written to disk by design), and frames still queued for the writer.
 - **Not built (recorded):** JSON Schema for local-API frames (serde types are shared by both ends in one
   binary); peer-uid check on the Unix socket (0700 directory + token instead); graceful SIGTERM drain
   (the store is transactional; unflushed frames are lost as already accepted); install self-test uses
