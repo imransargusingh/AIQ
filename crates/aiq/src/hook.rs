@@ -345,7 +345,7 @@ fn stop_timed_out(paths: &Paths, trace_id: &str, ev: &EventV1, written: bool) ->
 }
 
 /// A Copilot CLI turn end, which shows its tip in the conversation (VS Code's turn ends never print).
-fn copilot_cli_stop(ev: &EventV1) -> bool {
+pub(crate) fn copilot_cli_stop(ev: &EventV1) -> bool {
     matches!(ev.body, EventBody::Stop(_)) && ev.surface == COPILOT_CLI_SURFACE
 }
 

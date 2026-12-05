@@ -1,0 +1,30 @@
+{
+ "tool": "copilot",
+ "surface": "copilot-cli",
+ "client": "github/cli",
+ "tool_version": "1.0.121",
+ "source": "written by hand",
+ "turns": [
+  {"line": 2, "who": "person", "why": "idle"},
+  {"line": 6, "who": "person", "why": "steering"},
+  {"line": 11, "who": "person", "why": "queued"},
+  {"line": 17, "who": "person", "why": "idle"},
+  {"line": 20, "who": "person", "why": "queued"},
+  {"line": 23, "who": "person", "why": "idle", "mode": "fleet"},
+  {"line": 29, "who": "person", "why": "other delivery"}
+ ],
+ "hooks": [
+  {"event": "prompt", "line": 2, "from": "2026-01-01T00:00:04.934Z", "to": "2026-01-01T00:00:05.000Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:00:15.000Z", "to": "2026-01-01T00:00:15.000Z", "basis": "assumed"},
+  {"event": "prompt", "line": 11, "from": "2026-01-01T00:00:15.000Z", "to": "2026-01-01T00:00:15.050Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:00:30.050Z", "to": "2026-01-01T00:00:30.050Z", "basis": "assumed"},
+  {"event": "prompt", "line": 17, "from": "2026-01-01T00:01:39.934Z", "to": "2026-01-01T00:01:40.000Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:02:10.000Z", "to": "2026-01-01T00:02:10.000Z", "basis": "assumed"},
+  {"event": "prompt", "line": 20, "from": "2026-01-01T00:02:10.000Z", "to": "2026-01-01T00:02:10.060Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:02:40.060Z", "to": "2026-01-01T00:02:40.060Z", "basis": "assumed"},
+  {"event": "prompt", "line": 23, "from": "2026-01-01T00:06:39.934Z", "to": "2026-01-01T00:06:40.000Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:07:10.000Z", "to": "2026-01-01T00:07:10.000Z", "basis": "assumed"},
+  {"event": "prompt", "line": 29, "from": "2026-01-01T00:08:19.934Z", "to": "2026-01-01T00:08:20.000Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:08:40.000Z", "to": "2026-01-01T00:08:40.000Z", "basis": "assumed"}
+ ]
+}

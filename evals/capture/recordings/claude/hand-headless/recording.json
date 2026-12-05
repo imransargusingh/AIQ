@@ -1,0 +1,14 @@
+{
+ "tool": "claude",
+ "surface": "claude-code",
+ "client": "sdk-cli",
+ "tool_version": "2.1.316",
+ "source": "written by hand",
+ "turns": [
+  {"line": 1, "who": "tool", "why": "origin"}
+ ],
+ "hooks": [
+  {"event": "prompt", "line": 1, "from": "2026-01-01T00:00:00.028Z", "to": "2026-01-01T00:00:00.990Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:00:00.990Z", "to": "2026-01-01T00:00:00.990Z", "basis": "assumed"}
+ ]
+}

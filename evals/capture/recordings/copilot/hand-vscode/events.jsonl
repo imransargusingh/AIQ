@@ -1,0 +1,13 @@
+{"type":"session.start","timestamp":"2026-01-01T00:00:00.000Z","data":{"context":{"cwd":"C:\\work\\folder-1"},"startTime":"2026-01-01T00:00:00.000Z","copilotVersion":"1.0.119"},"bytes":386}
+{"type":"user.message","timestamp":"2026-01-01T00:00:04.000Z","data":{"delivery":"idle","content":"<text 1>\n\n\n..............................................................................................","transformedContent":"<text 1>\n\n\n.............................................................................................."},"bytes":450}
+{"type":"<other>","bytes":1012,"records":2,"timestamp":"2026-01-01T00:00:05.000Z"}
+{"type":"tool.execution_start","timestamp":"2026-01-01T00:00:08.000Z","data":{"toolName":"read","toolCallId":"id-1","arguments":{"path":"<path 1>"}},"bytes":197}
+{"type":"tool.execution_complete","timestamp":"2026-01-01T00:00:09.000Z","data":{"toolCallId":"id-1","result":{"content":"<text>"}},"bytes":171}
+{"type":"<other>","bytes":864,"records":1,"timestamp":"2026-01-01T00:00:19.500Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:00:20.000Z","data":{"content":""},"bytes":145}
+{"type":"user.message","timestamp":"2026-01-01T00:01:00.000Z","data":{"delivery":"idle","content":"<text 3>......","transformedContent":"<text 3>......"},"bytes":256}
+{"type":"<other>","bytes":1012,"records":2,"timestamp":"2026-01-01T00:01:01.000Z"}
+{"type":"tool.execution_start","timestamp":"2026-01-01T00:01:04.000Z","data":{"toolName":"apply_patch","toolCallId":"id-1","arguments":{}},"bytes":207}
+{"type":"tool.execution_complete","timestamp":"2026-01-01T00:01:05.000Z","data":{"toolCallId":"id-1","result":{"content":"<text>"}},"bytes":171}
+{"type":"<other>","bytes":864,"records":1,"timestamp":"2026-01-01T00:01:19.500Z"}
+{"type":"assistant.turn_end","timestamp":"2026-01-01T00:01:20.000Z","data":{"content":""},"bytes":145}

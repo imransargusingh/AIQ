@@ -1,0 +1,37 @@
+{
+ "tool": "copilot",
+ "surface": "copilot-cli",
+ "client": "github/cli",
+ "tool_version": "1.0.121",
+ "source": "written by hand",
+ "turns": [
+  {"line": 4, "who": "tool", "why": "source"},
+  {"line": 5, "who": "person", "why": "idle", "mode": "plan"},
+  {"line": 12, "who": "tool", "why": "autopilot"},
+  {"line": 19, "who": "tool", "why": "turn-end hook"},
+  {"line": 26, "who": "tool", "why": "turn-end hook"},
+  {"line": 31, "who": "tool", "why": "no delivery"},
+  {"line": 34, "who": "tool", "why": "opening"},
+  {"line": 41, "who": "tool", "why": "blank"},
+  {"line": 48, "who": "person", "why": "idle"},
+  {"line": 57, "who": "person", "why": "idle"}
+ ],
+ "hooks": [
+  {"event": "prompt", "line": 5, "from": "2026-01-01T00:00:03.000Z", "to": "2026-01-01T00:00:03.045Z", "basis": "recorded"},
+  {"event": "stop", "from": "2026-01-01T00:00:20.058Z", "to": "2026-01-01T00:00:20.108Z", "basis": "recorded"},
+  {"event": "prompt", "line": 12, "from": "2026-01-01T00:00:20.120Z", "to": "2026-01-01T00:00:20.165Z", "basis": "recorded"},
+  {"event": "stop", "from": "2026-01-01T00:00:40.177Z", "to": "2026-01-01T00:00:46.577Z", "basis": "recorded"},
+  {"event": "prompt", "line": 19, "from": "2026-01-01T00:00:46.600Z", "to": "2026-01-01T00:00:46.645Z", "basis": "recorded"},
+  {"event": "stop", "from": "2026-01-01T00:01:00.660Z", "to": "2026-01-01T00:01:21.660Z", "basis": "recorded"},
+  {"event": "prompt", "line": 26, "from": "2026-01-01T00:01:21.700Z", "to": "2026-01-01T00:01:21.745Z", "basis": "recorded"},
+  {"event": "stop", "from": "2026-01-01T00:01:39.760Z", "to": "2026-01-01T00:01:39.810Z", "basis": "recorded"},
+  {"event": "prompt", "line": 34, "from": "2026-01-01T00:05:00.000Z", "to": "2026-01-01T00:05:00.045Z", "basis": "recorded"},
+  {"event": "stop", "from": "2026-01-01T00:05:20.060Z", "to": "2026-01-01T00:05:20.110Z", "basis": "recorded"},
+  {"event": "prompt", "line": 41, "from": "2026-01-01T00:08:20.000Z", "to": "2026-01-01T00:08:20.045Z", "basis": "recorded"},
+  {"event": "stop", "from": "2026-01-01T00:08:40.060Z", "to": "2026-01-01T00:08:40.110Z", "basis": "recorded"},
+  {"event": "prompt", "line": 48, "from": "2026-01-01T00:13:20.000Z", "to": "2026-01-01T00:13:20.045Z", "basis": "recorded"},
+  {"event": "stop", "from": "2026-01-01T00:13:40.060Z", "to": "2026-01-01T00:13:40.110Z", "basis": "recorded"},
+  {"event": "prompt", "line": 57, "from": "2026-01-01T00:15:00.000Z", "to": "2026-01-01T00:15:12.050Z", "basis": "recorded"},
+  {"event": "stop", "from": "2026-01-01T00:15:32.110Z", "to": "2026-01-01T00:15:32.160Z", "basis": "recorded"}
+ ]
+}

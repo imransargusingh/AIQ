@@ -6,6 +6,8 @@
 //!   aiq install|uninstall claude-code, status, show <id>, pause, resume, config set daily-cap <n>, forget --all
 //!   aiq import, forget --imported                   history import (docs/specs/history-import.md)
 mod aside;
+#[cfg(test)]
+mod capture_replay;
 mod check;
 mod cli;
 mod export;

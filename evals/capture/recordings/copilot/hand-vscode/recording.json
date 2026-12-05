@@ -1,0 +1,17 @@
+{
+ "tool": "copilot",
+ "surface": "vscode",
+ "client": "vscode-agent-host",
+ "tool_version": "1.0.119",
+ "source": "written by hand",
+ "turns": [
+  {"line": 2, "who": "person", "why": "idle"},
+  {"line": 8, "who": "person", "why": "idle"}
+ ],
+ "hooks": [
+  {"event": "prompt", "line": 2, "from": "2026-01-01T00:00:03.934Z", "to": "2026-01-01T00:00:04.000Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:00:20.000Z", "to": "2026-01-01T00:00:20.000Z", "basis": "assumed"},
+  {"event": "prompt", "line": 8, "from": "2026-01-01T00:00:59.934Z", "to": "2026-01-01T00:01:00.000Z", "basis": "assumed"},
+  {"event": "stop", "from": "2026-01-01T00:01:20.000Z", "to": "2026-01-01T00:01:20.000Z", "basis": "assumed"}
+ ]
+}
