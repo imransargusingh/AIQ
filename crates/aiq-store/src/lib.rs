@@ -1713,7 +1713,9 @@ impl Store {
             .map_err(err(codes::STORE_WRITE))
     }
 
-    /// Prompts (with text) of sessions that had a prompt at or after `since_ms`, in event order.
+    /// Prompts (with text) and turn ends of sessions that had a prompt or a turn end at or after `since_ms`, in the
+    /// order read views split them in: by time, a prompt before a turn end at the same instant, then by id. The id
+    /// alone does not order them: a message read from Copilot's log has a hash for an id (DC-073, second instance).
     pub fn prompts_for_rebuild(&self, since_ms: i64) -> Result<Vec<PromptRow>> {
         let mut st = self
             .conn
@@ -1723,7 +1725,7 @@ impl Store {
                  WHERE (e.kind = 'stop' OR c.event_id IS NOT NULL) AND e.kind IN ('prompt', 'stop')
                    AND e.computer IS NULL AND (e.surface, e.surface_session_id) IN
                    (SELECT surface, surface_session_id FROM event WHERE kind IN ('prompt', 'stop') AND ts_utc_ms >= ?1)
-                 ORDER BY e.event_id",
+                 ORDER BY e.ts_utc_ms, e.kind = 'stop', e.event_id",
             )
             .map_err(err(codes::STORE_OPEN))?;
         let rows = st

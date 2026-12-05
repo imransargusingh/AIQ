@@ -18,7 +18,7 @@ use aiq_domain::clock::{Clock, deliveries_counted_today, local_day};
 use aiq_domain::coach::{self, HabitState, TipPref};
 use aiq_domain::funnel::Step;
 use aiq_domain::job::{AlwaysUnclassified, Job, JobClassifier};
-use aiq_domain::reprompt::{Engine, PromptObs, SignalDraft};
+use aiq_domain::reprompt::{Engine, PromptObs, SignalDraft, TASK_MEMORY_MS};
 use aiq_domain::text::features;
 use aiq_domain::tipline::{TipLine, TipStays, tip_line_state};
 use aiq_domain::trigger::{DecideInput, Outcome, Reason, decide, in_quiet_period, may_deliver};
@@ -508,12 +508,16 @@ impl<C: Clock> Service<C> {
         Ok(s)
     }
 
-    /// Replay prompts of recently active sessions through a fresh engine, without emitting signals.
-    /// Signals are a deterministic function of the same prompts, so the result equals the live state.
+    /// Replay the prompts and turn ends of every session the live engine would still know (`TASK_MEMORY_MS`) through
+    /// a fresh engine, without emitting signals. Signals are a deterministic function of the same prompts, so the
+    /// result equals the live state. Before (DC-073, second instance): only sessions active in the last idle gap, so
+    /// a core that started while an agent had worked longer than that did not know the run's task.
     pub fn rebuild(&mut self) -> Result<(), StoreError> {
+        let started = std::time::Instant::now();
         let now = self.clock.now().utc_ms;
         let mut engine = Engine::new(&self.pack);
-        for r in self.store.prompts_for_rebuild(now - engine.idle_gap_ms())? {
+        let rows = self.store.prompts_for_rebuild(now - TASK_MEMORY_MS)?;
+        for r in &rows {
             if r.agent_stop {
                 engine.agent_stop(&r.surface, &r.session, r.ts_utc_ms);
                 continue;
@@ -525,6 +529,12 @@ impl<C: Clock> Service<C> {
             );
         }
         engine.prune(now);
+        info!(
+            events = rows.len(),
+            tasks = engine.open_tasks(),
+            ms = started.elapsed().as_millis() as u64,
+            "live tasks replayed from the store"
+        );
         self.engine = engine;
         Ok(())
     }

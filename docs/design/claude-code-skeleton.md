@@ -336,7 +336,9 @@ writes both the flag file and a `setting_change` row.
 - If the channel is full, the listener drops `ingest` frames and counts `AIQ-INGEST-BACKPRESSURE`;
   `take_card` frames are never queued behind a full channel (they get `{"card":null}` immediately).
 - On start: open the store (key from the keychain), migrate, rebuild the detector working set for
-  Tasks active in the last idle-gap window, drain the spool in file order, then truncate it.
+  every session active in the last week (`TASK_MEMORY_MS`: the agent's turn end keeps a Task open
+  however long the agent worked, so a Task is known that long after its last activity, DC-073), drain
+  the spool in file order, then truncate it.
 
 ### Task grouping (Phase 1 rule)
 A Task is the prompts of one Claude Code session, split when more than 30 minutes pass between

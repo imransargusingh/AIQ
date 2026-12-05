@@ -1341,6 +1341,58 @@ summary: >-
 - **Control (tests):** `a_long_agent_run_keeps_its_task_open`, `engine_agent_stop_keeps_the_live_task_open`, the
   `split_tasks_matches_engine_task_ids` property with turn ends mixed in.
 - **Rule:** a boundary in activity is measured from the last activity of anyone in it, not only the person.
+- **Second instance (2026-12-05, test-gap review; tip loss):** the live side still lost a task that the read views
+  keep. Measured on one computer, 2026-11-15 to 12-04: 30 follow-up prompts came within 30 minutes after the end of
+  an agent run that had gone on more than 30 minutes past its last typed prompt. The Tasks list keeps all 30 in the
+  run's task; the tip side started 13 of them as a new task. Three roads.
+  (1) `Engine::prune` kept a task only while its agent worked on a typed prompt. A long run has several turn ends
+  (the tool starts turns of its own, with no typed prompt), so 30 minutes after one of them the task was dropped, at
+  the core's next idle tick. 12 of the 13 had this shape.
+  (2) The core's replay at start (`Service::rebuild`) read only sessions with a prompt or a turn end in the last 30
+  minutes. A core restarted (an update) while an agent had worked longer did not know the run, and a VS Code task
+  that had moved to a new session came back under that session's first prompt.
+  (3) The replay read its rows by event id. A message typed while the agent works is read from Copilot's log and has
+  a hash for an id (`copilot_log::event_id`; 50 of 1,163 stored prompts), so it was replayed before or after every
+  other prompt, and the task could come back under another id.
+  On each road the run's next turn end found no task, or another one: a tip held for the task was never decided
+  again (`redecide_held`), and the follow-up got a tip path and a label request of its own. Every one of these turn
+  ends had reached the core within 5 seconds of its own time, so no frame was late.
+  **Why it survived:** the 2026-11-13 fix made `prune` wait for a working agent and went no further. The property
+  `split_tasks_matches_engine_task_ids` compared the two sides and never called `prune` or restarted the core, the
+  two operations that make the live side forget. `prune` runs only at an idle tick (30 seconds with no command), so
+  other traffic decided the outcome: 11 more follow-ups of the same shape did not split. Every restart test
+  restarted within minutes of the last prompt, and with ids that carry their time.
+  **Fix:** the live side knows a task for `TASK_MEMORY_MS` (a week) after its last activity. `prune`, `agent_stop`
+  and the replay at start read that one constant, and the replay sorts as the read views do (time, a prompt before a
+  turn end, id). Read views are not changed, so no task and no analysis changes. The replay now reads a week, not 30
+  minutes: 165 ms for four times the busiest week measured (2,012 prompts of 1,907 characters, release build). The
+  core logs its rows, tasks and time at each start ("live tasks replayed from the store").
+  **Sweep:** every reader of the live task goes through `Engine::task_id`: `redecide_held`, `later_prompt`,
+  `expire_other_tasks`, `on_kind_label`. The last one changes with the fix: a label that comes back more than 30
+  minutes after its task's last activity now decides the tip, where it was recorded as late. Two differences are
+  left in place, each pinned by a test that fails when either side changes. Past `TASK_MEMORY_MS` the live side lets
+  a task go and the read views do not (`past_a_week_the_live_side_lets_a_task_go`; the longest wait measured before
+  a turn end that kept its task open is 23.4 hours, four computers, 2026-12-04). An event that reaches the core
+  after a later one is split by arrival on the live side and by time in the read views, until the next core start
+  (`a_turn_end_that_arrives_after_the_follow_up_splits_the_live_task_until_the_next_start`; 8 of 2,226 stored events
+  on one computer).
+  **Not changed here:** `open_task` (the Right now card) and the analysis queue treat a task as finished 30 minutes
+  after its last activity, also while its agent still works on it. All read views agree on that, so it is no
+  difference between readers; whether such a task should show as open is the owner's decision.
+  **Class control:** crates/aiq-core/tests/service.rs
+  `the_live_task_is_the_read_views_task_through_idle_ticks_and_core_restarts`. After every step of a random history
+  of prompts (a third with hash ids), turn ends, waits, idle ticks and core restarts, on two Copilot CLI sessions and
+  two VS Code sessions, the live task of each session is the task `split_tasks` gives it. Seen red on each road
+  (the old code, the old replay window alone, the old sort order alone); 3,000 histories pass. Named tests, each red
+  before:
+  `engine_keeps_the_task_through_a_quiet_stretch_after_a_turn_end`, the `split_tasks_matches_engine_task_ids`
+  property with an idle tick before every event, crates/aiq-core/tests/next_rung.rs
+  `a_held_tip_shows_at_a_turn_end_that_comes_hours_after_the_one_before`,
+  `a_core_restart_during_a_long_run_keeps_the_task_and_its_held_tip`,
+  `a_core_restart_keeps_a_vs_code_task_that_continued_in_a_new_session`, and service.rs
+  `a_core_restart_replays_prompts_by_their_time_not_by_their_id`.
+  **Rule, added:** a check that two sides agree drives every operation that makes one side forget (a tick, a
+  restart), at any moment, and uses ids as real clients mint them.
 
 ### DC-074 — A log fact that says "no" when the log can only ever see "yes"
 - **Signature:** 2026-11-13. The envelope said "spec, brief or design doc read or named: no" and told the model to

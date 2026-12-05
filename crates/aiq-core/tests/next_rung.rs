@@ -125,6 +125,26 @@ impl H {
     fn decisions(&mut self) -> Vec<(String, String, u64)> {
         self.svc.status().decisions
     }
+    /// The core stops and starts again on the same store (an update, a sign-out): what it knew in memory is gone.
+    fn restart(&mut self) {
+        self.svc = Service::new(
+            Store::open(&self.path).unwrap(),
+            BundledPack.load().unwrap(),
+            self.clock.clone(),
+            Arc::new(Counters::default()),
+        )
+        .unwrap();
+    }
+    /// Tasks the tip side started, in order: each has a row on the tip path under its first prompt's id.
+    fn live_tasks(&self) -> Vec<String> {
+        let mut ids: Vec<String> = vec![];
+        for s in Store::open(&self.path).unwrap().tip_steps_since(0).unwrap() {
+            if !ids.contains(&s.task_id) {
+                ids.push(s.task_id);
+            }
+        }
+        ids
+    }
 }
 
 fn judgment(task_id: &str, task_type: &str) -> JudgmentRow {
@@ -292,6 +312,71 @@ fn a_tip_held_for_the_quiet_time_shows_at_a_later_turn_end_of_its_task() {
     h.advance(31 * MIN + 30 * MIN);
     h.prompt("copilot-cli", "b", NEW);
     assert!(full(h.cp_turn_end("b")).is_none(), "one tip a session");
+}
+
+/// A run's opening: a first tip elsewhere starts the quiet time, then the run's first prompt, whose tip is held for
+/// it. Returns the run's task id and how many live tasks there are so far.
+fn a_run_with_a_held_tip(h: &mut H) -> (String, usize) {
+    h.seed();
+    h.prompt("copilot-cli", "a", NEW);
+    full(h.cp_turn_end("a")).expect("first tip starts the quiet time");
+    h.advance(20 * MIN);
+    let task = h.prompt("copilot-cli", "run", NEW);
+    assert!(h.decisions().iter().any(|(o, r, _)| o == "hold" && r == "quiet_period"), "{:?}", h.decisions());
+    (task, h.live_tasks().len())
+}
+
+/// The run's last turn end and the follow-up after it: the held tip shows, and the follow-up is the run's task still.
+fn the_run_ends_and_the_person_follows_up(h: &mut H, task: &str, live_tasks: usize) {
+    let c = full(h.cp_turn_end("run")).unwrap_or_else(|| panic!("held tip lost: {:?}", h.decisions()));
+    assert_eq!(c.opportunity_id, "next_rung");
+    h.advance(5 * MIN);
+    h.prompt("copilot-cli", "run", "now also cover unicode input");
+    assert_eq!(h.svc.engine().task_id("copilot-cli", "run"), Some(task), "the follow-up joins the run's task");
+    assert_eq!(h.live_tasks().len(), live_tasks, "no second tip path for a task the Tasks list does not have");
+}
+
+/// DC-073, second instance (2026-12-05, tip loss). On one computer 13 of 30 follow-ups after a long agent run were
+/// started as a new task by the tip side, which the Tasks list kept in the run's task (2026-11-15 to 12-04). The
+/// run had several turn ends; the core forgot its task 30 minutes after the first, so the last one decided nothing:
+/// a tip held for the task was never decided again, and the follow-up got a tip path of its own.
+#[test]
+fn a_held_tip_shows_at_a_turn_end_that_comes_hours_after_the_one_before() {
+    let mut h = H::new();
+    let (task, live) = a_run_with_a_held_tip(&mut h);
+    assert!(full(h.cp_turn_end("run")).is_none(), "a first turn end, inside the quiet time");
+    h.advance(45 * MIN);
+    h.svc.prune(); // the core's idle tick
+    h.advance(5 * HOUR);
+    the_run_ends_and_the_person_follows_up(&mut h, &task, live);
+}
+
+/// The same loss by a second road: the core restarts (an update) while the agent has worked over 30 minutes on the
+/// run's prompt. The core at start replayed only sessions active in the last 30 minutes, so it did not know the run.
+#[test]
+fn a_core_restart_during_a_long_run_keeps_the_task_and_its_held_tip() {
+    let mut h = H::new();
+    let (task, live) = a_run_with_a_held_tip(&mut h);
+    h.advance(35 * MIN);
+    h.restart();
+    assert_eq!(h.svc.engine().task_id("copilot-cli", "run"), Some(task.as_str()), "the core knows the run again");
+    h.advance(3 * HOUR);
+    the_run_ends_and_the_person_follows_up(&mut h, &task, live);
+}
+
+/// VS Code can start a new session in the middle of a task, and the task is one across its sessions. After a
+/// restart the core replayed only the newer session, so the task had another id and its held tip was not found.
+#[test]
+fn a_core_restart_keeps_a_vs_code_task_that_continued_in_a_new_session() {
+    let mut h = H::new();
+    h.seed();
+    let task = h.prompt("vscode", "v1", NEW);
+    h.advance(20 * MIN);
+    h.prompt("vscode", "v2", "also cover unicode input");
+    assert_eq!(h.svc.engine().task_id("vscode", "v2"), Some(task.as_str()));
+    h.advance(25 * MIN);
+    h.restart();
+    assert_eq!(h.svc.engine().task_id("vscode", "v2"), Some(task.as_str()), "one task across its sessions, as before");
 }
 
 /// Review T (2026-12-02): in Claude Code a label that came back after a short first turn left the tip waiting; it

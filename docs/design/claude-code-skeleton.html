@@ -137,7 +137,7 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <ul><li>If the channel is full, the listener drops <code>ingest</code> frames and counts <code>AIQ-INGEST-BACKPRESSURE</code>;</li></ul>
 <p><code>take_card</code> frames are never queued behind a full channel (they get <code>{&quot;card&quot;:null}</code> immediately).</p>
 <ul><li>On start: open the store (key from the keychain), migrate, rebuild the detector working set for</li></ul>
-<p>Tasks active in the last idle-gap window, drain the spool in file order, then truncate it.</p>
+<p>every session active in the last week (<code>TASK_MEMORY_MS</code>: the agent&#x27;s turn end keeps a Task open however long the agent worked, so a Task is known that long after its last activity, DC-073), drain the spool in file order, then truncate it.</p>
 <h3>Task grouping (Phase 1 rule)</h3>
 <p>A Task is the prompts of one Claude Code session, split when more than 30 minutes pass between prompts. <code>simplify:</code> ceiling — a person who switches topics inside one session within 30 minutes gets one Task; upgrade trigger — the Phase 0 real-data week shows grouping F1 below 0.9 on Claude Code sessions, or Phase 2 needs cross-surface Tasks.</p>
 <h3>Re-prompt detector (<code>reprompt.v1</code>, Opportunity 1)</h3>
