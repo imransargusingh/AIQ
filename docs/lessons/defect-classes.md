@@ -86,6 +86,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. Copilot has no recording on today's prompt: its last numbers on the golden set are from 2026-11-05, and both recordings are Claude's. | A model name starts to mean a newer model, or Copilot reads today's prompt differently: rungs and Kinds move for people and no check says so. A Copilot recording needs a signed-in computer and about 100 premium requests. |
 | P-45 | DC-180, DC-171 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
 | P-46 | DC-183 | The hard store (`seed::hard`) does not hold: a Kind whose tips AIQ paused after an accuracy check, a team tool, a tool that keeps failing (it holds a signed-out one), a store that cannot be read, a refresh that fails. The loop draws light at 1280 px and dark at 720 px, not high contrast. The UI still runs on the TypeScript stand-in for the shell (review R9-3). | One of these states meets a screen nobody drew it on: the person is the first to see it, as with DC-083 to DC-086. |
+| P-47 | DC-184 | The old-store fixtures hold no analyses, labels, tips, deleted prompts or rows from a second computer, so an update step that loses only those passes. AIQ home reading a store before the core has updated it fails on formats before 13 (it shows an error until the core is up; how long was not measured). | A release changes a step that touches those rows, or a person opens AIQ home on an old store while the core cannot start. |
 
 ---
 
@@ -3182,3 +3183,28 @@ an area, read its rows here: they are what earlier work knew and left.
   and Home to agree in both cases, and its two `KNOWN` lines are gone. Red first: with the core reading its stored
   setting again (the file ignored), both tests fail.
 - **Rule:** a switch has one home. A copy is read at every use from that home, never joined at start only.
+
+### DC-184 — An update tested on a store today's code wrote: the step a released AIQ took is never replayed
+- **Signature:** 2026-12-04, test-gap review (finding R6-2). Every update test built its old store with today's
+  code: `Store::open_with(&p, &MIGRATIONS[..n])` and then today's writers (`crates/aiq-store/tests/store.rs`). So an
+  edited shipped step, or a column a release wrote that today's steps no longer expect, passed: the old store and
+  the update came from the same text. No store written by a released AIQ was opened by today's AIQ in any test.
+- **Why it survives:** a round trip through today's code is the quickest way to an old store, and it is green by
+  construction. A released binary is slow to build, and nothing asked for one.
+- **Sweep:** store formats 8 to 14, one fixture each, written by the last release of that format (0.1.0, 0.1.4,
+  0.1.20, 0.1.45, 0.1.66, 0.1.80, 0.1.83). Writing them found one fault: AIQ home reads a store the core has not
+  updated yet and fails on formats before 13 ("no such column: computer" in the judge_call reads, then
+  judge_check_run's `scope`). Home starts the core, which updates the store, so the error lasts until the core is
+  up; that time was not measured. `open(P-47)`
+- **Not covered:** the rows the fixtures do not hold and AIQ home before the core updates the store, listed in row
+  P-47. `open(P-47)`
+- **Control (tests):** `crates/aiq-store/tests/fixtures/stores/` holds the dumps, made by `make.py` there with the
+  released binary (its own `aiq import`, `aiq hook` to a running `aiq core`, `aiq config set`, made-up data).
+  `crates/aiq-home/tests/old_stores.rs`: `every_released_store_format_has_a_fixture_written_by_a_release` fails when
+  a store format has no fixture; `old_stores_read_the_same_after_the_update` checks, for each, that today's steps up
+  to that format build the schema the release built, that `Store::open` updates it, that no table but the sync queue
+  loses a row, that every prompt's words stay, that AIQ home counts the prompts, turn ends and imported history the
+  old store holds, and that a second start changes nothing. Red first: five plants, each red: an edited shipped step
+  (format 8's default), a sync trigger dropped from format 12, a new step deleting a prompt's words, a new step
+  dropping an imported session, a fixture removed.
+- **Rule:** an update is tested on a store a released AIQ wrote; a release that adds a store format adds its fixture.
