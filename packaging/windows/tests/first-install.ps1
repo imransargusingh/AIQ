@@ -5,8 +5,8 @@
 #
 # Checks, each within a bound: install.cmd says installed and exits 0; home.log records the first run's three steps
 # as done (connect exit 0, import started, AIQ home opened); a core from .aiq\bin runs and `aiq status` answers; AIQ
-# home stays open 10 s; Copilot is connected and setup is marked done; a prompt sent through a hook is stored; no
-# core-error file. Run on a fresh runner (release.yml job first-install): it needs a profile AIQ never touched.
+# home stays open 10 s; Copilot is connected (setup itself waits for the person in AIQ home); a prompt sent through a
+# hook is stored; no core-error file. Run on a fresh runner (release.yml job first-install): it needs a profile AIQ never touched.
 param(
     [Parameter(Mandatory)][string]$Zip
 )
@@ -79,7 +79,6 @@ if (-not (Wait-Until { @(Procs 'aiq-home.exe').Count -ge 1 } 30)) { Fail 'AIQ ho
 Start-Sleep -Seconds 10
 if (@(Procs 'aiq-home.exe').Count -lt 1) { Fail 'AIQ home opened and closed within 10 s' }
 if (-not (Test-Path (Join-Path $env:USERPROFILE '.copilot\hooks\aiq.json'))) { Fail 'Copilot is not connected after the first run' }
-if (-not (Test-Path (Join-Path $aiq 'setup-done'))) { Fail 'setup is not marked done after the first run' }
 if (Test-Path (Join-Path $aiq 'core-error')) { Fail "the core wrote core-error: $(Get-Content (Join-Path $aiq 'core-error'))" }
 
 # ---------------------------------------------------------------- 4. a prompt reaches the store
