@@ -28,7 +28,6 @@ fn main() {
     let mut s = aiq_home::snapshot(&full, &pack, now);
     s.status.core = true;
     s.status.core_state = aiq_home::CoreState::Running;
-    s.status.read_ms = 12; // fixed, so screenshots and tests do not churn
     write(&out, "full", &s);
 
     // A task open right now: the Right now card on Home (design live-rung-trend C).
@@ -39,7 +38,6 @@ fn main() {
     let mut l = aiq_home::snapshot(&live, &pack, now);
     l.status.core = true;
     l.status.core_state = aiq_home::CoreState::Running;
-    l.status.read_ms = 12;
     write(&out, "live", &l);
 
     // Three tasks open at once: chips on the Right now card (option A, 2026-11-07).
@@ -51,7 +49,6 @@ fn main() {
     let mut m = aiq_home::snapshot(&many, &pack, now);
     m.status.core = true;
     m.status.core_state = aiq_home::CoreState::Running;
-    m.status.read_ms = 12;
     assert_eq!(m.live.len(), 3, "three tasks open");
     write(&out, "live-many", &m);
 
@@ -70,7 +67,6 @@ fn main() {
     let mut p = aiq_home::snapshot(&full, &pack, now);
     p.status.core = true;
     p.status.core_state = aiq_home::CoreState::Running;
-    p.status.read_ms = 12;
     write(&out, "paused", &p);
 
     // Coaching from rung results: kinds of task with next steps, habits, the split (design coaching-from-rungs).
@@ -80,7 +76,6 @@ fn main() {
     let mut c = aiq_home::snapshot(&coached, &pack, now);
     c.status.core = true;
     c.status.core_state = aiq_home::CoreState::Running;
-    c.status.read_ms = 12;
     write(&out, "coaching", &c);
 
     // Tasks with no rung of their own among the coached ones: every view must show no rung for them.
@@ -90,7 +85,6 @@ fn main() {
     let mut n = aiq_home::snapshot(&off, &pack, now);
     n.status.core = true;
     n.status.core_state = aiq_home::CoreState::Running;
-    n.status.read_ms = 12;
     write(&out, "no-rung", &n);
 
     // Rung progress per kind of task: one up, one down, one the same, one too few (the success measure).
@@ -100,7 +94,6 @@ fn main() {
     let mut m = aiq_home::snapshot(&moving, &pack, now);
     m.status.core = true;
     m.status.core_state = aiq_home::CoreState::Running;
-    m.status.read_ms = 12;
     write(&out, "progress", &m);
 
     // The tour's example data (design home-tour T2), shipped inside AIQ home: every view filled at once, with
@@ -113,7 +106,6 @@ fn main() {
     // The state too, not only `core`: a "failed" left here drew "AIQ couldn't start." on every test that opened the
     // tour's data, and no test asserted it (review R9-2).
     t.status.core_state = aiq_home::CoreState::Running;
-    t.status.read_ms = 12;
     // Fixed: four seeds open the store in turn, so its file size depends on when SQLite checkpoints.
     t.data.store_bytes = 336_000;
     write(&out, "tour", &t);
@@ -137,7 +129,6 @@ fn main() {
     let mut h = aiq_home::snapshot(&hard, &pack, now);
     h.status.core = true;
     h.status.core_state = aiq_home::CoreState::Running;
-    h.status.read_ms = 12;
     // Fixed: several seeds open the store in turn, so its file size depends on when SQLite checkpoints.
     h.data.store_bytes = 2_400_000;
     assert_eq!(h.live.len(), 6, "six tasks open, the most the card holds");
@@ -175,6 +166,10 @@ fn main() {
 fn write(dir: &std::path::Path, name: &str, s: &aiq_home::Snapshot) {
     use aiq_core::tools::ToolFound;
     let mut s = s.clone();
+    // Fixed for every snapshot, here and not at each call: a measured read time leaked into empty.json and
+    // first-run.json when they were the two that forgot it (DC-193). open_ms is measured too but never written.
+    s.status.read_ms = 12;
+    s.status.open_ms = 0;
     s.data.location = r"C:\Users\you\.aiq".into();
     // Fixed, not this machine's: Claude Code hooked, Copilot present but not hooked.
     s.setup.tools = vec![

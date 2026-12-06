@@ -3481,3 +3481,20 @@ an area, read its rows here: they are what earlier work knew and left.
   code (2026-12-05, main at de7b8ab).
 - **Rule:** one log, one reader. When a second consumer needs to know who wrote a turn, it calls the reader the live
   decision calls, never a copy of its rule.
+
+### DC-193 — A measured value in a committed fixture: each call pinned it, and the two that forgot it matched by luck
+- **Signature:** 2026-12-06, main at a2845ec (Version 0.1.88). The home workflow's `ui` job failed on its first attempt
+  (run 47594514717): `empty.json` and `first-run.json` held `"read_ms": 2` against the committed `0`. The fixture writer
+  (crates/aiq-home/examples/fixture.rs) set `status.read_ms = 12` after each snapshot it made, one line per snapshot, and
+  the empty-store snapshot had none. An empty store reads in under a millisecond, so the measured time was `0` on every
+  run until a slow runner took 2 ms. A re-run passed, and the 0.1.88 draft stopped on the failed first attempt.
+- **Why it survives:** the contract step compares one run with the committed files, so a measured value passes whenever
+  it happens to equal the committed one. Pinning at each call site leaves every new snapshot one forgotten line away.
+- **Sweep:** every measured value the Home read model returns: `status.read_ms` and `status.open_ms` (lib.rs, both from
+  `Instant`), a task page's `read_ms` (detail.rs; pinned to 9 in the fixture), and `data.store_bytes` (the file size,
+  pinned for the hard store whose size depends on checkpoint timing; the other seeds write the same size every run).
+- **Control:** the fixture's `write` pins `status.read_ms` and `status.open_ms` for every snapshot it writes, so no call
+  can forget them, and .github/workflows/home.yml runs the fixture twice and fails when the two runs differ by a byte
+  (step "two fixture runs write byte-identical files").
+- **Rule:** a value the code measures is pinned where the fixture is written, once, never at each call; and a fixture is
+  proven stable by comparing two runs, never one run with the committed copy.
