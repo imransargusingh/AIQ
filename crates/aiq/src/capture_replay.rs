@@ -74,6 +74,7 @@ struct Hook {
     to: i64,
 }
 
+#[derive(Clone)]
 struct Recording {
     /// `copilot/<name>` or `claude/<name>`.
     key: String,
@@ -600,7 +601,7 @@ impl<'a> Live<'a> {
         let rec = self.rec;
         let sources = import::discover(&self.dir.path().join("claude"), &self.dir.path().join("copilot"));
         assert_eq!(sources.len(), 1, "{}: the prompt check finds the one session", rec.key);
-        let parsed = import::read(&sources[0]).unwrap();
+        let parsed = import::read(&sources[0], &HashSet::new()).unwrap();
         let live = self.svc.store().live_session_ids().unwrap();
         let (nothing, pack) = (HashSet::new(), pack());
         let window = HashMap::from([(parsed.tool, (i64::MIN, i64::MAX))]);
@@ -715,7 +716,7 @@ fn history(rec: &Recording, roads: &mut Roads) -> Readers {
     }
     let sources = import::discover(&claude_home, &copilot_home);
     assert_eq!(sources.len(), 1, "{}: the import finds the one session", rec.key);
-    let parsed = import::read(&sources[0]).unwrap();
+    let parsed = import::read(&sources[0], &HashSet::new()).unwrap();
     let mut store = Store::open(&dir.path().join("aiq.db")).unwrap();
     let pack = pack();
     import::run(&mut store, &sources, &HashSet::new(), &pack.automated, false, 0).unwrap();
@@ -891,8 +892,10 @@ fn every_reader_counts_the_turns_a_person_wrote_in_every_recording() {
 }
 
 /// The roads through the live decision this test stands on. A replay that never walks one checks nothing about it
-/// (the lesson of `tip_conservation`: count each state, and fail when one is never reached).
-const ROADS: [&str; 13] = [
+/// (the lesson of `tip_conservation`: count each state, and fail when one is never reached). The prompt check's own road,
+/// a session it calls missed, is walked by `the_prompt_check_calls_missed_exactly_the_persons_turns_when_no_hook_ran`:
+/// with every hook run, no recording loses a session.
+const ROADS: [&str; 12] = [
     "a prompt decided when it came",
     "a prompt held for its record",
     "a prompt decided at a re-read",
@@ -903,10 +906,46 @@ const ROADS: [&str; 13] = [
     "a message sent into a running turn, read from the log",
     "the person's words stored from the log, not the hook's text",
     "a headless session: the hook sends nothing",
-    "a session the prompt check calls missed",
     "a session the import kept",
     "a session the import set aside whole, or found nothing typed in",
 ];
+
+/// Every recording replayed as if no hook of AIQ's had run (AIQ stopped, or blocked): the core keeps nothing of the
+/// session, and the prompt check calls missed exactly the turns a person wrote in it, never a turn the live core would
+/// leave out (DC-192: it read the history by the import's own rules, and called a desktop-app session missed whose
+/// every turn the core had left out). A session the automated-session rule sets aside whole is never called missed.
+#[test]
+fn the_prompt_check_calls_missed_exactly_the_persons_turns_when_no_hook_ran() {
+    let pack = pack();
+    let (mut walked, mut problems) = (0, vec![]);
+    for rec in recordings().into_iter().filter(|r| !r.before_aiq) {
+        let mut off = rec.clone();
+        off.hooks.clear();
+        let (readers, _) = Live::new(&off, TIMINGS[0]).run();
+        assert!(readers["core"].lines.is_empty(), "{}: with no hook run the core stores nothing", rec.key);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(rec.tool.log());
+        std::fs::write(&path, (0..rec.lines.len()).map(|i| rec.written(i)).collect::<String>()).unwrap();
+        let parsed = match rec.tool {
+            Tool::Claude => import::read_claude(&path, &rec.name, 0, "C--work-folder-1", &HashSet::new()),
+            Tool::Copilot => import::read_copilot(&path, &rec.name, 0),
+        }
+        .unwrap();
+        let aside =
+            !import::automated(&[parsed.rule_input(&pack.automated)], &HashSet::new(), &pack.automated)[0].is_empty();
+        let want: BTreeSet<usize> = if aside { BTreeSet::new() } else { rec.people.keys().copied().collect() };
+        walked += usize::from(!want.is_empty());
+        let check = &readers["check"];
+        if check.lines != want || !check.faults.is_empty() {
+            problems.push(format!(
+                "  {}: called missed {:?}, a person wrote {want:?}; {:?}",
+                rec.key, check.lines, check.faults
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "the prompt check and the turns a person wrote differ:\n{}", problems.join("\n"));
+    assert!(walked > 0, "no recording has a session the prompt check calls missed");
+}
 
 #[test]
 fn the_replay_walks_every_road_through_the_live_decision() {

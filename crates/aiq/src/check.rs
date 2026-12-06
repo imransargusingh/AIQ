@@ -518,7 +518,7 @@ fn gather_with(paths: &Paths, why: bool) -> Facts {
             .collect();
         sources.sort_by_key(|s| std::cmp::Reverse(s.mtime_ms));
         sources.truncate(MAX_SESSIONS);
-        let history: Vec<Parsed> = sources.iter().filter_map(|s| import::read(s).ok()).collect();
+        let history: Vec<Parsed> = sources.iter().filter_map(|s| import::read(s, &include).ok()).collect();
         let c = Compare {
             live: &live,
             set_aside: &set_aside,

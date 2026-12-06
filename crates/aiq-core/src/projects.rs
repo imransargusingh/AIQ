@@ -94,12 +94,30 @@ pub const TAIL_BYTES: u64 = 256 * 1024;
 /// How far a typed record's time may sit before the prompt's hook time and still be that prompt's record.
 pub const TURN_MATCH_MS: i64 = 60_000;
 
-/// A record that is a typed turn (by the person or relayed), not a tool result, a meta line or a sub-agent's.
-fn typed(r: &Value) -> bool {
+/// A record that is a typed turn (by the person or relayed), not a tool result, a meta line, a sub-agent's or the summary
+/// Claude Code writes in place of a session's past when it compacts it (`isCompactSummary`: a `user` record with text and
+/// no origin, written just before the next prompt, so a prompt could be matched to it). A record whose content is in
+/// parts (a prompt sent with a picture) is a turn when it names its origin; parts with no origin are tool results and
+/// Claude Code's own notes ("[Request interrupted by user]").
+pub fn typed(r: &Value) -> bool {
+    let flag = |k: &str| r.get(k).and_then(Value::as_bool) == Some(true);
     r.get("type").and_then(Value::as_str) == Some("user")
-        && r.get("isMeta").and_then(Value::as_bool) != Some(true)
-        && r.get("isSidechain").and_then(Value::as_bool) != Some(true)
+        && !flag("isMeta")
+        && !flag("isSidechain")
+        && !flag("isCompactSummary")
         && (r["message"]["content"].is_string() || r.get("turnOrigin").is_some() || r.get("origin").is_some())
+}
+
+/// Who wrote a typed record, by its own fields: the person (`is_own`), anyone else (another origin), or no origin at all
+/// (`Turn::Unmarked`, for the caller to decide from the session).
+pub fn origin(r: &Value) -> Turn {
+    if is_own(r) {
+        Turn::Own
+    } else if r.get("turnOrigin").is_none() && r.get("origin").is_none() {
+        Turn::Unmarked
+    } else {
+        Turn::Other
+    }
 }
 
 /// True when the person typed this record. Measured 2026-11-09 (829 transcripts): every person-typed record carries
@@ -125,13 +143,7 @@ pub fn turn_at(path: &Path, prompt_ms: i64, taken: &[i64], max_bytes: u64) -> Ma
         if taken.contains(&ts) || ts > prompt_ms + 2_000 {
             continue;
         }
-        let turn = if is_own(r) {
-            Turn::Own
-        } else if r.get("turnOrigin").is_none() && r.get("origin").is_none() {
-            Turn::Unmarked
-        } else {
-            Turn::Other
-        };
+        let turn = origin(r);
         if ts <= prompt_ms {
             if before.as_ref().is_none_or(|(b, ..)| ts >= *b) {
                 before = Some((ts, turn, delivered_id(r)));
@@ -271,6 +283,57 @@ pub fn queued_in(path: &Path, max_bytes: u64) -> Vec<Queued> {
         q.take(&r);
     }
     q.found
+}
+
+/// A Claude Code transcript read whole, record by record in file order, by the live core's per-turn rules (`history`): a
+/// typed record (`typed`) is the person's when its origin is (`origin`), and one with no origin is the person's outside a
+/// Projects session only (`rc_prompt_turn`); a message handed to a running turn is the person's by its own record, when it
+/// is a prompt to the agent (`store_queued`). In a folder the person counts ("Count this folder") every turn's origin is
+/// theirs, as live, where rule RC does not run there. Rules TOOL and WRAP then apply to the words.
+#[derive(Debug, Default)]
+pub struct TranscriptTurns {
+    /// A Projects / Remote Control session: the live core's head check (`scan` over `HEAD_BYTES`).
+    pub marker: bool,
+    /// The session's folder is one the person counts.
+    pub included: bool,
+    queue: QueueReader,
+}
+
+impl TranscriptTurns {
+    pub fn new(marker: bool, included: bool) -> Self {
+        Self { marker, included, queue: QueueReader::default() }
+    }
+
+    /// The transcript's head, read as the live core reads it, says whether the session is a Projects one.
+    pub fn for_file(path: &Path, included: bool) -> Self {
+        Self::new(scan(path, HEAD_BYTES) == Head::Projects, included)
+    }
+
+    fn theirs(&self, turn: Turn) -> bool {
+        self.included
+            || match turn {
+                Turn::Own => true,
+                Turn::Unmarked => !self.marker,
+                Turn::Other | Turn::Unknown => false,
+            }
+    }
+
+    /// The turn one record holds, or None for a record that is no turn.
+    pub fn take(&mut self, r: &Value) -> Option<crate::history::Said> {
+        let before = self.queue.found.len();
+        if self.queue.take(r) {
+            let q = (self.queue.found.len() > before).then(|| self.queue.found.pop()).flatten()?;
+            let by_record = q.prompt && self.theirs(q.turn);
+            return Some(crate::history::said(q.sent_ms.or(q.ts_ms), q.text, None, by_record));
+        }
+        if !typed(r) {
+            return None;
+        }
+        let text = text_of(&r["message"]["content"]).filter(|t| !t.trim().is_empty())?;
+        let ts = r["timestamp"].as_str().and_then(crate::sysclock::parse_rfc3339_ms);
+        let mode = aiq_domain::text::mode_of(&text);
+        Some(crate::history::said(ts, text, mode, self.theirs(origin(r))))
+    }
 }
 
 /// `delivered_id` of a message's words.

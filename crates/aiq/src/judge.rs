@@ -807,8 +807,14 @@ fn mtime(p: &Path) -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-/// The tool's own transcript of a live session, read with `aiq import`'s readers. None when it is gone.
-fn transcript(homes: &Homes, tool: &str, session: &str) -> Option<import::Parsed> {
+/// The tool's own transcript of a live session, read with `aiq import`'s readers. None when it is gone. `include`: the
+/// folders the person counts, where every turn's origin is theirs (as live).
+fn transcript(
+    homes: &Homes,
+    tool: &str,
+    session: &str,
+    include: &std::collections::HashSet<String>,
+) -> Option<import::Parsed> {
     if session.is_empty() || session.contains(['/', '\\']) || session.contains("..") {
         return None;
     }
@@ -819,7 +825,7 @@ fn transcript(homes: &Homes, tool: &str, session: &str) -> Option<import::Parsed
                 let p = d.path().join(format!("{session}.jsonl"));
                 if p.is_file() {
                     let slug = d.file_name().to_string_lossy().into_owned();
-                    return import::read_claude(&p, session, mtime(&p), &slug).ok();
+                    return import::read_claude(&p, session, mtime(&p), &slug, include).ok();
                 }
             }
             None
@@ -844,6 +850,8 @@ fn import_key(id: &str) -> Option<(&str, &str, i64)> {
 /// there is nothing left to judge.
 pub fn task_turns(store: &Store, homes: &Homes, t: &TaskRow) -> aiq_store::Result<Vec<Turn>> {
     let c = store.raw();
+    let include: std::collections::HashSet<String> =
+        store.folder_rules_now()?.into_iter().filter(|(_, a)| a == "include").map(|(f, _)| f).collect();
     if t.origin == "imported" {
         let mut turns = Vec::new();
         for (key, at) in &t.members {
@@ -873,7 +881,7 @@ pub fn task_turns(store: &Store, homes: &Homes, t: &TaskRow) -> aiq_store::Resul
             }
         }
         // The import keeps no mode: read it from the tool's file again (DC-165).
-        if let Some(p) = transcript(homes, &t.tool, &t.session) {
+        if let Some(p) = transcript(homes, &t.tool, &t.session, &include) {
             let modes: Vec<(i64, Option<Mode>)> = p
                 .events
                 .iter()
@@ -918,7 +926,7 @@ pub fn task_turns(store: &Store, homes: &Homes, t: &TaskRow) -> aiq_store::Resul
     }
     // Live events carry no actions: read them from the tool's own transcript, matching each prompt to the
     // transcript prompt nearest in time (within 2 minutes).
-    let Some(p) = transcript(homes, &t.tool, &t.session) else { return Ok(turns) };
+    let Some(p) = transcript(homes, &t.tool, &t.session, &include) else { return Ok(turns) };
     let mut tx = Vec::new();
     for (i, ev) in p.events.iter().enumerate() {
         if ev.kind == "prompt"
