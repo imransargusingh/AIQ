@@ -34,6 +34,12 @@ jobs:
         run: |
           cargo run -q -p aiq-home --example fixture --locked -- "$RUNNER_TEMP/fixtures"
           diff -r "$RUNNER_TEMP/fixtures" apps/home/tests/fixtures
+      # DC-193: a value the fixture measures (a read time) passes the step above only while it happens to match.
+      # A second run must write the same bytes as the first.
+      - name: Contract - two fixture runs write byte-identical files
+        run: |
+          cargo run -q -p aiq-home --example fixture --locked -- "$RUNNER_TEMP/fixtures-again"
+          diff -r "$RUNNER_TEMP/fixtures" "$RUNNER_TEMP/fixtures-again"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
