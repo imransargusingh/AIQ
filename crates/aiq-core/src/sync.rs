@@ -358,28 +358,58 @@ pub fn cut_files(
     Ok(n)
 }
 
+/// What copying change files asks of a folder. Over Remote Desktop's drive link every call is a trip to the other
+/// computer, so a pass makes one listing per folder and reads only the files it copies (DC-195).
+trait Drive {
+    /// The change files in `dir`, each with its size in bytes, from one listing.
+    fn list(&self, dir: &Path) -> std::io::Result<Vec<(String, u64)>>;
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>>;
+}
+
+/// The real folders.
+struct Disk;
+
+impl Drive for Disk {
+    fn list(&self, dir: &Path) -> std::io::Result<Vec<(String, u64)>> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(dir)?.filter_map(Result::ok) {
+            let Ok(name) = e.file_name().into_string() else { continue };
+            if name.ends_with(".jsonl") {
+                // On Windows the size comes with the listing itself: no trip per file.
+                out.push((name, e.metadata()?.len()));
+            }
+        }
+        Ok(out)
+    }
+
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        std::fs::read(path)
+    }
+}
+
 /// Copy the whole change files in `from` (one computer's folder) that `to` lacks, or holds cut short, oldest first.
 /// A file still being written is left for the next pass, so a half file is never passed on and then kept.
 fn mirror(from: &Path, to: &Path) -> std::io::Result<u32> {
+    mirror_on(&Disk, from, to)
+}
+
+/// `mirror` on any `Drive`. Before DC-195 it asked both folders for each file's size, one file at a time: a pass cost
+/// two trips per file ever synced. The laptop's folder held about 2,850 change files on 2026-12-07, and the Devbox
+/// copied a new file only every 13 minutes (1 minute on 2026-11-12, when the folders were young).
+fn mirror_on(drive: &impl Drive, from: &Path, to: &Path) -> std::io::Result<u32> {
     std::fs::create_dir_all(to)?;
-    let mut names: Vec<String> = std::fs::read_dir(from)?
-        .filter_map(Result::ok)
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| n.ends_with(".jsonl"))
-        .collect();
-    names.sort();
+    let have: std::collections::HashMap<String, u64> = drive.list(to)?.into_iter().collect();
+    let mut files = drive.list(from)?;
+    files.sort_unstable();
     let mut n = 0;
-    for name in names {
-        let (src, dst) = (from.join(&name), to.join(&name));
+    for (name, len) in files {
         // Same size = the same file (change files never change once whole); a different size is a copy cut short.
-        if let Ok(d) = std::fs::metadata(&dst)
-            && d.len() == std::fs::metadata(&src)?.len()
-        {
+        if have.get(&name) == Some(&len) {
             continue;
         }
-        let bytes = std::fs::read(&src)?;
+        let bytes = drive.read(&from.join(&name))?;
         if whole(&bytes) {
-            write_whole(&dst, &bytes)?;
+            write_whole(&to.join(&name), &bytes)?;
             n += 1;
         }
     }
@@ -1037,5 +1067,55 @@ mod tests {
         };
         write_whole_with(&p, b"{}", flaky).unwrap();
         assert_eq!((tries.get(), std::fs::read(&p).unwrap()), (3, b"{}".to_vec()));
+    }
+
+    #[test]
+    fn copying_new_files_costs_one_listing_per_folder_however_many_files_it_already_holds() {
+        // 2026-12-07 (DC-195): a Devbox prompt reached the laptop 8 minutes after it was sent. The laptop's sync folder
+        // showed the Devbox's files arriving 772 to 802 s apart, against 58 s on 2026-11-12: the copy asked both folders
+        // for every file's size, two trips over Remote Desktop's drive link per file ever synced (about 2,850).
+        struct Counted {
+            lists: std::cell::Cell<u32>,
+            reads: std::cell::Cell<u32>,
+        }
+        impl Counted {
+            /// Trips since the last call: (listings, reads).
+            fn take(&self) -> (u32, u32) {
+                (self.lists.take(), self.reads.take())
+            }
+        }
+        impl Drive for Counted {
+            fn list(&self, dir: &Path) -> std::io::Result<Vec<(String, u64)>> {
+                self.lists.set(self.lists.get() + 1);
+                Disk.list(dir)
+            }
+            fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+                self.reads.set(self.reads.get() + 1);
+                Disk.read(path)
+            }
+        }
+        let d = tempfile::tempdir().unwrap();
+        let (from, to) = (d.path().join("from"), d.path().join("to"));
+        std::fs::create_dir_all(&from).unwrap();
+        let file = |seq: i64| {
+            std::fs::write(from.join(seg_name(seq)), format!("{{\"rows\":1,\"seq\":{seq}}}\n{{}}\n")).unwrap()
+        };
+        (1..=1000).for_each(file);
+        let drive = Counted { lists: 0.into(), reads: 0.into() };
+        assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 1000, "the first copy takes everything");
+        // The next pass, with two new files: two listings and two reads, not two trips for each of the 1,000.
+        file(1001);
+        file(1002);
+        drive.take();
+        assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 2);
+        assert_eq!(drive.take(), (2, 2));
+        // A copy cut short is still copied again, and a file still being written still waits.
+        std::fs::write(to.join(seg_name(7)), "{\"rows\":1").unwrap();
+        std::fs::write(from.join(seg_name(1003)), "{\"rows\":2}\n{}\n").unwrap();
+        drive.take();
+        assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 1, "only the copy cut short");
+        assert_eq!(drive.take(), (2, 2));
+        assert_eq!(std::fs::read(to.join(seg_name(7))).unwrap(), std::fs::read(from.join(seg_name(7))).unwrap());
+        assert!(!to.join(seg_name(1003)).exists());
     }
 }
