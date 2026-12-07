@@ -3483,6 +3483,22 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Rule:** one log, one reader. When a second consumer needs to know who wrote a turn, it calls the reader the live
   decision calls, never a copy of its rule.
 
+### DC-193 — One card, two lists: Right now hid a starting task whenever another task was open
+- **Signature:** 2026-12-07, Devbox (Copilot CLI, AIQ 0.1.88). The person sent a `/fleet` prompt at 21:01 local while
+  a status-check task was open. AIQ recorded it at once, but Home's Right now showed only the open task for 11 minutes,
+  until the `/fleet` task's first turn ended. Then the task appeared with its estimate and tip. The prompt looked lost.
+  Home's snapshot carries two lists: `live` (tasks whose first turn ended) and `starting` (first turn still running).
+  `RightNow` read `starting` only in its quiet view (`quiet`), which shows only when `live` is empty.
+- **Why it survives:** the starting state was built for an empty card, and every test of it set `live` to
+  empty. A `/fleet` first turn runs for many minutes, where an ordinary first turn ends in seconds, so the gap was short
+  enough to pass unseen until fleet work.
+- **Sweep:** every reader of `Snapshot.starting`: Home's `RightNow` (both views; the quiet view already named it) and
+  nothing else (`aiq show`, the status line and the VS Code extension read no starting list). The core and the store
+  were not involved: the prompt was stored on arrival.
+- **Control (tests):** apps/home/src/rightnowStarting.test.ts renders `RightNow` with one and with several open tasks
+  plus starting ones and finds the "Also starting" line; it fails on the old code (run red 2026-12-07 at a2845ec).
+- **Rule:** when a card has more than one source list, each state's view renders every list, and a test renders the
+  card with all lists non-empty at once.
 ### DC-195 — A step that is cheap on a local disk, repeated for every file ever synced, over a link where each step is a trip
 - **Signature:** 2026-12-07, Devbox CPC-imran-SJZWD on 0.1.88: prompts sent at 04:55Z reached the laptop's AIQ at
   05:04Z. Measured on the laptop's sync folder (file times, read-only): the Devbox's change files arrived 772 to 802 s
