@@ -7,7 +7,7 @@ import { useState } from "react";
 import { clock, jobName, NOT_CLASSIFIED, plural, rungLabel, sentence, toolName, when } from "../format";
 import { projectName } from "../project";
 import { Rung, type Ctx } from "../ui";
-import type { Live, Snapshot } from "../types";
+import type { Live, Snapshot, Starting } from "../types";
 
 const RN = ["Assisted", "Directed", "Delegated", "Orchestrated"];
 /** Why a turn's actions were not recorded (`turn_action.why`), in plain words. */
@@ -119,6 +119,32 @@ export const onComputer = (snap: Snapshot, id: string | null | undefined): strin
  *  that reads as a button (Imran 2026-12-05: "Open task" looked like a link that went nowhere). */
 export const what = (l: Live) => l.kind ?? (l.job ? jobName(l.job) : NOT_CLASSIFIED);
 
+/** Tasks whose first turn hasn't ended, shown under the open ones (DC-193, Devbox 2026-12-07: a /fleet task's first
+ *  turn ran 11 minutes and Right now showed only the other open task, so the new one looked lost). */
+function AlsoStarting({ snap }: { snap: Snapshot }) {
+  const all = snap.starting;
+  if (all.length === 0) return null;
+  const on = (s: Starting) => (onComputer(snap, s.computer) ? ` on ${onComputer(snap, s.computer)}` : "");
+  const since = (s: Starting) => clock(s.first_ms, snap.offset_min);
+  const one = all.length === 1 ? all[0] : null;
+  return (
+    <p className="meta num rn-also" data-testid="right-now-starting">
+      {one ? (
+        <>
+          Also starting: {toolName(one.surface)}
+          {on(one)} · since {since(one)} · {plural(one.prompts, "prompt")} · {one.working ? "agent working" : "waiting for you"}.
+          Where it is heading shows after the agent's first reply.
+        </>
+      ) : (
+        <>
+          Also starting: {all.length} tasks ({all.map((s) => `${toolName(s.surface)}${on(s)} since ${since(s)}`).join(", ")}). Where
+          each is heading shows after the agent's first reply.
+        </>
+      )}
+    </p>
+  );
+}
+
 /** The chosen task: the one picked while it stays open, else the newest activity. */
 export function chosen(all: Live[], picked: string | null): Live | undefined {
   return all.find((l) => l.task_id === picked) ?? all[0];
@@ -220,6 +246,7 @@ export function RightNow(ctx: Ctx) {
           ))}
         </div>
       )}
+      <AlsoStarting snap={ctx.snap} />
       <div id="rn-panel" role={many ? "tabpanel" : undefined} aria-labelledby={many ? `rn-tab-${l.task_id}` : undefined}>
         {many && <p className="meta num rn-meta">{meta}</p>}
         <p className="rn-head">
