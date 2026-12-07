@@ -92,6 +92,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-52 | DC-190 | A person's message handed to a running Claude Code turn is read by the fields Claude Code 2.1.337's code writes for it (`origin.kind = "human"`). No real transcript holds one: on the laptop (2026-12-05, 123 transcripts) all 180 such messages were Claude's relays, task notices or its own notes. That the prompt hook runs for such a message is read from the same code and from one laptop turn (2026-11-09). How many of the person's turn ends a relay or a task notice set aside before DC-190 has no count. After a core restart in the middle of a turn, the hook's copy of a message handed to that turn can still take the running turn's record, since the records already matched are kept in memory only (`rc_matched`). | Claude Code writes the person's mid-turn message with other fields: it is read as unmarked, so it counts outside a Projects session and is left out inside one. The core restarts during a turn and a relay is handed to that turn within a minute of the turn's record: the relay counts as the person's. |
 | P-53 | DC-191 | A Copilot sub-agent session already open when AIQ is updated was stored as the person's before rule NOLOG; Home leaves it out once its first turn end reads `no_log`, but until then it can show on the Right now card. | AIQ updates while a `/fleet` run is going: its sub-agents may show as open tasks for one turn. |
 | P-54 | DC-192 | The history readers (`projects::TranscriptTurns`, `copilot_log::LogTurns`) apply what the live core decides from a turn's own record and its words. What only the live core knows is not applied to history: rule AGENT (a session that another session the store holds started), a project message a later session was handed again (counted once live), and rule FAST (a log read whole names each turn's writer, so it never runs there). A session imported before a folder was counted ("Count this folder") is read again only when it was set aside. | A history holds a sub-agent session whose brief names its parent's session, or a project message handed to two sessions: the import counts it as the person's. |
+| P-55 | DC-195 | That a Windows folder listing over Remote Desktop's drive link brings each file's size with it in a few trips is read from Rust's documentation of `DirEntry::metadata` (no extra system call on Windows), not measured on a Devbox. The laptop's file times will show it after the release: the Devbox's files should arrive about a minute apart again. | The drive link answers a listing one file at a time: a pass still grows with the history, though by one trip per file instead of two. |
 
 ---
 
@@ -3498,3 +3499,29 @@ an area, read its rows here: they are what earlier work knew and left.
   plus starting ones and finds the "Also starting" line; it fails on the old code (run red 2026-12-07 at a2845ec).
 - **Rule:** when a card has more than one source list, each state's view renders every list, and a test renders the
   card with all lists non-empty at once.
+### DC-195 — A step that is cheap on a local disk, repeated for every file ever synced, over a link where each step is a trip
+- **Signature:** 2026-12-07, Devbox CPC-imran-SJZWD on 0.1.88: prompts sent at 04:55Z reached the laptop's AIQ at
+  05:04Z. Measured on the laptop's sync folder (file times, read-only): the Devbox's change files arrived 772 to 802 s
+  apart, or a multiple of that, through 12-06 and 12-07; the shortest gap per day grew from 58 s (11-12) through 236 s
+  (11-15), 574 s (12-01) and 709 s (12-04) to 787 s (12-07), as the folders grew to about 2,850 files (SJZWD 1,703, the
+  laptop 1,120, two more Devboxes 37). The J4TX3 Devbox, reaching the same folders, copied every 1,311 to 1,337 s.
+  Sync is meant to run every minute (`EVERY`). The copy step (`mirror`, also behind `relay`) asked both folders for
+  the size of every change file, one file at a time, to find the new ones: two trips over Remote Desktop's drive link
+  per file ever synced (counted with strace on Linux, 1,002 files with 1,000 already copied: 2,005 path lookups), so a
+  pass grew by a trip per file and the newest file, copied last, waited for all of them.
+- **Why it survives:** on a local disk each lookup costs microseconds, so every test and the laptop's own passes were
+  fast; the trip cost is only on the Devbox, whose log nobody reads from the laptop, and it grew by about a second a
+  day. The status said "ok" throughout: a slow pass is not an error, and nothing compared the time between passes with
+  `EVERY`.
+- **Sweep:** every step a pass takes on another computer's folder: `mirror` (this computer's files out, and through
+  `relay` every other computer's files both ways) made the per-file lookups; `newest_seq` and `peer_dirs` list a folder
+  once; `apply_from` reads only the next file it needs; `read_status_at` and `read_computer` read one file each;
+  `settle_unmarked`, `cut_files` and `scrub` touch this computer's own folder only. Now `mirror_on` lists each folder
+  once through `Drive::list` (on Windows each size comes with the listing, `DirEntry::metadata`) and reads only the
+  files it copies. Whether the drive link brings a listing in a few trips is not measured on a Devbox `open(P-55)`.
+- **Control (test):** `copying_new_files_costs_one_listing_per_folder_however_many_files_it_already_holds`
+  (crates/aiq-core/src/sync.rs): 1,000 files already copied and two new ones cost two listings and two reads; a copy
+  cut short is copied again and a file still being written still waits. On the old code the copy step had no `Drive`,
+  so the test does not build there; the old step's cost was counted instead (2,005 lookups against 2 listings).
+- **Rule:** a step that runs on another computer's drive is counted in trips, and a pass's trips do not grow with the
+  history: list a folder once, never ask it about each file.
