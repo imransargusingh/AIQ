@@ -43,6 +43,12 @@ pub struct CheckDef {
 pub const DEFAULT_CHECK: (&str, &str) = ("show proof it worked", "run a test or check script after each step");
 
 impl PackV1 {
+    /// The moves coaching may use: every move whose step is not on hold (`coach.held_steps`). Coaching reads
+    /// these, never `moves`, so a held step can't reach a tip, a kind's next step, a habit or Settings.
+    pub fn coached_moves(&self) -> Vec<MoveDef> {
+        self.moves.iter().filter(|m| !self.coach.held_steps.contains(&m.step)).cloned().collect()
+    }
+
     /// The check for a kind: its own, else its job's, else the default.
     pub fn check_for(&self, job: &str, task_type: &str) -> CheckDef {
         self.checks
@@ -91,6 +97,10 @@ pub struct CoachParams {
     /// Habit window and minimum eligible tasks for Adopted (coaching-loop D5, spec values).
     pub habit_days: u32,
     pub habit_min: u32,
+    /// Steps on hold (Imran 2026-12-08): the rung they lead to is not yet defined or measured, so their moves are
+    /// never coached and the Rung guide shows the step as a placeholder. Moves stay in the pack so a team tool
+    /// keyed to one keeps its id. Each in 1..=4.
+    pub held_steps: Vec<u8>,
 }
 
 impl Default for CoachParams {
@@ -111,6 +121,7 @@ impl Default for CoachParams {
             not_helpful_days: 30,
             habit_days: 14,
             habit_min: 3,
+            held_steps: vec![],
         }
     }
 }
@@ -245,6 +256,9 @@ impl PackV1 {
         }
         if !["delegated_no_correction", "f2_share"].contains(&c.kept_rule.as_str()) {
             return Err(format!("coach.kept_rule {}", c.kept_rule));
+        }
+        if c.held_steps.iter().any(|s| !(1..=4).contains(s)) {
+            return Err("coach.held_steps: each in 1..=4".into());
         }
         let mut seen = std::collections::BTreeSet::new();
         for m in &self.moves {

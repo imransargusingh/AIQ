@@ -78,7 +78,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-36 | DC-181 | A store put back from an older copy does not get back the rows only it held. The convergence test (`sync_converge.rs`) does not generate a store copied with its identity, a computer wiped without "Delete everything", one imported session read on two computers, or "Forget imported history" racing rows still on their way. | Any of these happens on a person's computers: rows can differ between computers and no test would show it. Each needs the owner to say which end state is right first. |
 | P-37 | DC-173 | The random-history test (`tip_conservation.rs`) does not walk events that arrive late or out of order, a clock or time zone that moves back, or tips shown on another computer. | A tip or a prompt is lost only under one of those: the test stays green. |
 | P-38 | DC-173 | Four tip behaviours the random-history test showed and nobody chose: a tip decided after its turn's end can show up to four hours later; an older held tip of a task that has a newer one is not decided again; the VS Code poll gets nothing when its first candidate is dropped; after a core restart the Copilot CLI status line can take a VS Code tip until the extension asks. | A person sees a tip hours after the task it is about, or a held tip never comes back. Each is the owner's call. |
-| P-39 | DC-030 | F9 (a saved workflow that others run) is never read from the log (`rung.rs`), so AIQ cannot be sure of Factory for any task, and the `saved_workflow` step is guide text only. | A person reaches Orchestrated: AIQ cannot see the step after it. |
+| P-39 | DC-030 | F9 (a saved workflow that others run) is never read from the log (`rung.rs`), so AIQ cannot be sure of Factory for any task, and the Factory step is on hold: no habit toward it shows or is coached (DC-196). | A person reaches Orchestrated: AIQ cannot see the step after it. |
 | P-40 | DC-178 | No test derives the path lists of `home.yml` and `site.yml`: they were read by hand on 2026-12-05. The search behind the Rust list does not see a path built from one-word pieces, or a walk of the whole repository: the test names those by hand. | A Home or site check starts to read a file outside its list, or a Rust test reads a file in a way the search does not see: the check skips the pull request that breaks it. |
 | P-41 | DC-182 | The build tools (Rust `stable`, `windows-latest`, Node 22) can move between a pull request's run and the release run. The draft now waits for the same commit's rust and home runs on main, but the release run builds the zip again with the tools of its own day. Pinning them needs the owner to choose how often they move. | A tool update between the push to main and the release run changes the built exe: the zip's own smoke jobs are then the only test of it. |
 | P-42 | DC-179 | The code's own `assume:` lines (57 on 2026-12-05) and `simplify:` lines (35) are promises of the same kind, and the register check does not read them. | An assumption written beside the code stops being true: nothing fails. |
@@ -579,7 +579,7 @@ an area, read its rows here: they are what earlier work knew and left.
   rung's guardrail reads, for each job and step 1 to 4, on a task that can sit at that step, and asserts a move
   of that step and job names it. Red on bundled-8 with the 11 gaps; green on bundled-9.
 - **Sweep:** the guardrails are the only source of moves (`coach::moves_for`), so the test covers every way a
-  move is chosen. F9 is unknown until it is read from the log, so `saved_workflow` is guide text only for now.
+  move is chosen. F9 is unknown until it is read from the log, so the Factory step is on hold (DC-196).
   `open(P-39)`
 - **Rule:** test coverage against the rule's own inputs (each fact it reads), never against a count per group.
 
@@ -3525,3 +3525,29 @@ an area, read its rows here: they are what earlier work knew and left.
   so the test does not build there; the old step's cost was counted instead (2,005 lookups against 2 listings).
 - **Rule:** a step that runs on another computer's drive is counted in trips, and a pass's trips do not grow with the
   history: list a folder once, never ask it about each file.
+
+### DC-196 — One habit drawn into every column, and a rung coached before anything can measure it
+- **Signature:** 2026-12-08, Imran on Home's Rung guide, step 4 → 5 (To Factory): "Save a task you repeat as a prompt
+  file and run it by name" showed four times, once per kind of work, and three columns had nothing else. The guide put
+  a habit for every kind of work (pack `job = "any"`) into each column (`Guide.tsx` `inCell`), so steps 1 and 3
+  repeated too (three habits, four times each). Step 4 held only two habits: that one, which can never fire because
+  F9 is unread, and "Ask the agent to prove each claim with a query or test" (F3), which the other three kinds of
+  work coach one step earlier.
+- **Why it survives:** the e2e test counted pills as "one per cell a habit fits", so it asserted the repeats; and a
+  step's habits were read only by count per cell, never as "does each place add something new". Factory's habits were
+  written before the rung was defined or measurable, so nothing could show they coached toward it.
+- **Sweep:** every reader of the pack's moves. Coaching (the core's cache in `coaching.rs`, Home's coaching in
+  `aiq-home` `lib.rs`, its Settings tip list, `aiq coach reach` in `cli.rs`) now reads `PackV1::coached_moves`, which
+  leaves out `coach.held_steps` (`[4]` in bundled-16). The Rung guide sends every move with `held`, shows a held step as
+  one line built from the rung's own meaning (`RUNGS` in `format.ts`), and keeps a team tool keyed to a held habit on
+  that line. Lookups by id (a past tip's habit, a flag on a move, the team tips file check) still read every move, so
+  history and team tools keep their ids. `docs/rungs-and-habits.md` lists shared habits once and the held step as one
+  line. A kind already at Orchestrated now gets no next-rung tip: Imran accepted this on the card for Ask or research,
+  the one kind that had one `accepted(Factory on hold until defined)`.
+- **Control (tests):** `every_job_coaches_the_agent_checking_on_its_own_at_the_step_toward_orchestrated` and
+  `a_step_on_hold_is_never_coached` (crates/aiq-core/src/pack.rs); apps/home/src/guide.test.ts (each habit in exactly
+  one place, every kind of work has its own habit at every step not on hold, Factory held); the two Rung guide tests in
+  apps/home/tests/e2e.mjs (no habit text twice, the held line, a held habit's team tool). The first and the e2e tests
+  were run red on the old pack and page (2026-12-08, main at 260891b).
+- **Rule:** a grid shows each item once: an item that belongs to every column gets its own band. A rung's coaching
+  waits until the rung is defined and something can measure it; until then its step is held, not filled.

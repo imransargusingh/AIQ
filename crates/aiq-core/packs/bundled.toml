@@ -2,7 +2,7 @@
 # Every number here is uncalibrated pack data; the real-data week tunes it (design: assume: lines).
 schema = "aiq.pack.v1"
 pack_id = "aiq.core"
-version = "bundled-15"
+version = "bundled-16"
 idle_gap_min = 30
 
 [reprompt]
@@ -71,6 +71,10 @@ week_min = 3              # guess
 kept_rule = "delegated_no_correction"   # Imran 2026-11-02 (Q-A), until F2 exists
 snooze_days = 7           # coaching-loop US-4 (spec)
 not_helpful_days = 30     # coaching-loop US-4 (spec)
+# Factory (step 4 to 5) is on hold (Imran 2026-12-08): it isn't defined or measured yet (F9 is unread), so its
+# habits are never coached and the Rung guide shows the step as a placeholder. Its moves stay below so a team
+# tool keyed to one keeps its id.
+held_steps = [4]
 habit_days = 14           # coaching-loop D5 (spec)
 habit_min = 3             # coaching-loop D5 (spec)
 
@@ -428,11 +432,10 @@ try_this = "split the question into parts that don't depend on each other, one s
 starter = "Split <question> by source: <source>, <source>, <source>. Send a sub-agent to each, then combine what they found into one answer with sources."
 counts = "Counts when sub-agents looked into the parts of the question."
 
-# Toward a saved workflow (step 4). F9 is not readable yet (rung.rs: unknown in slice 1), so `saved_workflow`
-# shows in the rung guide but no tip fires from it until F9 is read; `agent_checks_answer` can fire today.
+# Ask or research coaches the agent checking (F3) at step 3, like the other three jobs (Imran 2026-12-08).
 [[moves]]
 move_id = "agent_checks_answer"
-step = 4
+step = 3
 facts = ["F3"]
 job = "ask_research"
 habit = "Ask the agent to prove each claim with a query or test"
@@ -443,6 +446,8 @@ try_this = "ask the agent to prove each claim with a check it runs, such as: {ru
 starter = "Answer <question>. Then {run}, and show the output."
 counts = "Counts when the agent runs a test or check command itself."
 
+# Toward a saved workflow (step 4, on hold: `held_steps`). F9 is not readable yet (rung.rs: unknown in slice 1),
+# so `saved_workflow` is neither shown as a habit nor coached until Factory is defined and measured.
 [[moves]]
 move_id = "saved_workflow"
 step = 4

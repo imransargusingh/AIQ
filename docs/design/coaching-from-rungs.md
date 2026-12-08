@@ -170,8 +170,8 @@ days (53%) had no named kind. So the list was re-cut from his tasks and publishe
 | `run_one_go` | 2 → 3 | not F12 | run | Give the whole run up front, not one command at a time | "this looks like {type}. Last times, you steered it one command at a time." |
 | `agent_checks_doc` | 3 → 4 | F3 agent ran the checks | doc | Ask the agent to check the doc itself | "this looks like {type}. Last times, you checked the doc yourself." |
 | `agent_checks_run` | 3 → 4 | F3 agent ran the checks | run | Ask the agent to run the health check itself | "this looks like {type}. Last times, you ran the checks yourself." |
-| `agent_checks_answer` | 4 → 5 | F3 agent ran the checks | research | Ask the agent to prove its answer with a run | "this looks like {type}. Last times, the agent didn't test its answer." |
-| `saved_workflow` | 4 → 5 | F9 saved workflow others run (not readable yet, so no tip fires) | any | Save it as a workflow others can run | "this looks like {type}. You do this often; a saved workflow could run it." |
+| `agent_checks_answer` | 3 → 4 (4 → 5 until 2026-12-08) | F3 agent ran the checks | research | Ask the agent to prove its answer with a run | "this looks like {type}. Last times, the agent didn't test its answer." |
+| `saved_workflow` | 4 → 5 | F9 saved workflow others run (step on hold since 2026-12-08: `coach.held_steps`, never shown or coached) | any | Save it as a workflow others can run | "this looks like {type}. You do this often; a saved workflow could run it." |
 
 Added 2026-11-05 (Imran: tips apply to every kind of work). The control is
 `every_guardrail_fact_a_job_can_fail_has_a_move` in `crates/aiq-core/src/pack.rs`: for each job and step it

@@ -24,6 +24,70 @@ pub fn parse(toml_text: &str) -> Result<PackV1, String> {
 mod tests {
     use super::*;
 
+    /// Imran 2026-12-08: Ask or research coached the agent checking (F3) only toward Factory, a step later than
+    /// the other three jobs. Every job now coaches it on its own at the step toward Orchestrated, and no job
+    /// coaches it toward Factory. Fails on the old pack (`agent_checks_answer` at step 4).
+    #[test]
+    fn every_job_coaches_the_agent_checking_on_its_own_at_the_step_toward_orchestrated() {
+        let p = BundledPack.load().unwrap();
+        for job in aiq_domain::rung::PACK_JOBS {
+            let f3: Vec<u8> =
+                p.moves.iter().filter(|m| m.job == job && m.facts.contains(&"F3".into())).map(|m| m.step).collect();
+            assert_eq!(f3, [3], "{job}");
+        }
+    }
+
+    /// Factory is on hold (Imran 2026-12-08): no habit toward it is coached, so a kind already at Orchestrated
+    /// gets no Factory tip even when the analysis reads a confident "no" for the saved-workflow fact. The held
+    /// habit stays in the pack, so a team tool keyed to it keeps its id.
+    #[test]
+    fn a_step_on_hold_is_never_coached() {
+        use aiq_contracts::judge::ReadRecord;
+        use aiq_domain::coach::{self, JudgedTask};
+        let p = BundledPack.load().unwrap();
+        assert_eq!(p.coach.held_steps, [4]);
+        assert!(p.moves.iter().any(|m| m.move_id == "saved_workflow" && m.step == 4), "kept for team tools");
+        assert!(p.coached_moves().iter().all(|m| m.step != 4));
+        const NOW: i64 = 1_800_000_000_000;
+        let fact =
+            |id: &str, v: bool| format!(r#""{id}":{{"value":{v},"confidence":0.9,"source":"model","disputed":false}}"#);
+        let facts = format!(
+            r#"{{{},{},{},{},{},{},{},{},"F3":{{"value":"agent","source":"log"}}}}"#,
+            fact("F1", true),
+            fact("F6", true),
+            fact("F7", true),
+            fact("F8", true),
+            fact("F12", false),
+            fact("F13", true),
+            fact("F15", true),
+            fact("F9", false)
+        );
+        let tasks: Vec<JudgedTask> = (0..4)
+            .map(|i| {
+                JudgedTask::new(
+                    &format!("t{i}"),
+                    true,
+                    "copilot-cli",
+                    NOW - (i + 1) * 86_400_000,
+                    "code_change",
+                    Some("tests"),
+                    "judged",
+                    4,
+                    5,
+                    true,
+                    &facts,
+                    ReadRecord { prompts: 1, reprompts: Some(0), corrections: Some(0) },
+                )
+            })
+            .collect();
+        let skip = Default::default();
+        // The whole pack would coach the saved workflow here; what coaching reads never does.
+        let all = coach::type_rows(&tasks, &p.moves, &[], &skip, NOW, &p.coach);
+        assert!(all.iter().any(|r| r.candidates.iter().any(|c| c == "saved_workflow")), "{all:?}");
+        let rows = coach::type_rows(&tasks, &p.coached_moves(), &[], &skip, NOW, &p.coach);
+        assert!(rows.iter().all(|r| r.candidates.is_empty() && r.move_id.is_none()), "{rows:?}");
+    }
+
     #[test]
     fn bundled_pack_validates_against_schema() {
         let p = BundledPack.load().unwrap();
@@ -138,8 +202,11 @@ mod tests {
         let p = BundledPack.load().unwrap();
         let ids = ["F1", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F12", "F13", "F14", "F15"];
         let mut gaps = Vec::new();
+        // A step on hold coaches nothing by decision (Imran 2026-12-08, Factory placeholder card): an Ask or
+        // research task at Orchestrated whose agent ran no check loses the tip it had toward Factory.
+        let coached = p.coached_moves();
         for job in rung::PACK_JOBS {
-            for step in 1..=4u8 {
+            for step in (1..=4u8).filter(|s| !p.coach.held_steps.contains(s)) {
                 for bad in ids {
                     let fact = |id: &str| {
                         let good = id != "F12";
@@ -158,7 +225,7 @@ mod tests {
                         continue;
                     }
                     let fails = rung::missing(&f, step + 1).contains(&Gate::Fails(bad));
-                    let covered = p.moves.iter().any(|m| {
+                    let covered = coached.iter().any(|m| {
                         m.step == step && (m.job == job || m.job == "any") && m.facts.iter().any(|x| x == bad)
                     });
                     if fails && !covered {

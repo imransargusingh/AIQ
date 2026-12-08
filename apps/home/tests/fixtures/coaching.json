@@ -1188,11 +1188,6 @@
         "tip_id": "next_rung.agent_checks_answer",
         "habit": "Ask the agent to prove each claim with a query or test",
         "job": "ask_research"
-      },
-      {
-        "tip_id": "next_rung.saved_workflow",
-        "habit": "Save a task you repeat as a prompt file and run it by name",
-        "job": "any"
       }
     ],
     "accuracy_paused": []
@@ -2294,7 +2289,8 @@
       "why": "the real error text and the files involved tell the agent where to look; a limit stops it changing too much.",
       "try_this": "paste the exact error or failing test, name the files it touches, and say what must not change.",
       "starter": "Goal: <what done looks like>. Error or test: <paste it>. Files: <where to look>. Don't change: <what to leave alone>.",
-      "counts": "Counts when your request gives the goal, the context (such as a pasted error or file names) and a limit."
+      "counts": "Counts when your request gives the goal, the context (such as a pasted error or file names) and a limit.",
+      "held": false
     },
     {
       "move_id": "brief_doc",
@@ -2304,7 +2300,8 @@
       "why": "a named reader and an example of the shape you want need far less rewriting than a description.",
       "try_this": "say who will read it and what they should do after, and point at a past doc whose shape you like.",
       "starter": "Write <doc> for <reader> so they can <decide or do what>. Follow the shape of <example doc>. Use <sources>. Keep it under <length>.",
-      "counts": "Counts when your request names the reader, the purpose and the limits, such as length or an example to follow."
+      "counts": "Counts when your request names the reader, the purpose and the limits, such as length or an example to follow.",
+      "held": false
     },
     {
       "move_id": "brief_question",
@@ -2314,7 +2311,8 @@
       "why": "the reason behind a question and what you already know let the agent answer the right question.",
       "try_this": "say what you'll do with the answer, what you already know, and where not to look.",
       "starter": "I'm asking because <decision or task>. I already know <what you know>. Look at <where>, not <where not>. Answer: <question>.",
-      "counts": "Counts when your question says why you ask, what you already know, and where to look or not look."
+      "counts": "Counts when your question says why you ask, what you already know, and where to look or not look.",
+      "held": false
     },
     {
       "move_id": "new_info",
@@ -2324,7 +2322,8 @@
       "why": "rewording alone rarely changes the result; the agent needs something new to go on.",
       "try_this": "quote the line that was wrong, say why, and add one example, file or limit.",
       "starter": "This part is wrong: \"<quote>\". Because <why>. Use <example, file or limit> and try again.",
-      "counts": "Counts when each follow-up adds something new, not only a rewording."
+      "counts": "Counts when each follow-up adds something new, not only a rewording.",
+      "held": false
     },
     {
       "move_id": "check_code",
@@ -2334,7 +2333,8 @@
       "why": "seeing which tests passed is the quickest check that the change works.",
       "try_this": "end your request with: show the test output and the diff. Read it before you use the change.",
       "starter": "<The change>. Then show the test output and the diff, and show me the diff.",
-      "counts": "Counts when the result was checked before you used it, such as test output or a diff you read."
+      "counts": "Counts when the result was checked before you used it, such as test output or a diff you read.",
+      "held": false
     },
     {
       "move_id": "check_sources",
@@ -2344,7 +2344,8 @@
       "why": "drafted claims can sound right and be wrong; the gaps the agent names are where to look first.",
       "try_this": "ask the agent to list what you were unsure of, and to list what it was unsure of. Then answer or fix each one.",
       "starter": "<The doc task>. Then list what you were unsure of, and list what you were unsure of and why.",
-      "counts": "Counts when you checked the draft before using it, such as answering its open questions or checking sources."
+      "counts": "Counts when you checked the draft before using it, such as answering its open questions or checking sources.",
+      "held": false
     },
     {
       "move_id": "hand_over",
@@ -2354,7 +2355,8 @@
       "why": "with the whole task and a short done list, the agent can plan the steps and finish without asking you.",
       "try_this": "describe the whole change, then add Done when with two or three things you can check, such as a test that passes.",
       "starter": "<The whole change>. Done when: <test that passes>, <what you can see>, <what stays untouched>. Make all the edits, then show me the diff.",
-      "counts": "Counts when your request hands over the whole outcome and says what finished looks like."
+      "counts": "Counts when your request hands over the whole outcome and says what finished looks like.",
+      "held": false
     },
     {
       "move_id": "hand_over_doc",
@@ -2364,7 +2366,8 @@
       "why": "asking for the whole draft with what done means lets the agent keep it consistent.",
       "try_this": "ask for the complete draft, and list the sections or questions a finished one must cover.",
       "starter": "Write the whole <doc>. Done when it covers <sections> for <reader>. Then list what you were unsure of.",
-      "counts": "Counts when you ask for the whole draft and say what a finished one must cover."
+      "counts": "Counts when you ask for the whole draft and say what a finished one must cover.",
+      "held": false
     },
     {
       "move_id": "let_agent_write",
@@ -2374,7 +2377,8 @@
       "why": "when the agent reads your notes and writes the file, you review one draft instead of moving text back and forth.",
       "try_this": "give the file path to write in and the notes or folder to read, then review the changes.",
       "starter": "Write <doc> in <file path>. Read <notes or folder> first. When you're done, tell me what you changed and what you were unsure of.",
-      "counts": "Counts when the agent edits the file itself."
+      "counts": "Counts when the agent edits the file itself.",
+      "held": false
     },
     {
       "move_id": "doc_one_go",
@@ -2384,7 +2388,8 @@
       "why": "all your notes in one go let the agent shape the whole draft, and you review it once.",
       "try_this": "collect your changes into one message, then review the next draft as a whole.",
       "starter": "Revise <doc> with all of these: <change>, <change>, <change>. Then show me the full draft and list what you changed.",
-      "counts": "Counts when you don't steer the draft one small change per message."
+      "counts": "Counts when you don't steer the draft one small change per message.",
+      "held": false
     },
     {
       "move_id": "let_agent_edit",
@@ -2394,7 +2399,8 @@
       "why": "in agent mode the agent edits the files and runs commands itself, so you review one result instead of steering each step.",
       "try_this": "in Copilot Chat pick Agent in the mode list; agree a short plan, say go, then review the diff once.",
       "starter": "Plan <the change> in a few steps and wait for my go. Then make all the edits yourself and show me the diff.",
-      "counts": "Counts when the agent edits the files itself and you don't steer each small step."
+      "counts": "Counts when the agent edits the files itself and you don't steer each small step.",
+      "held": false
     },
     {
       "move_id": "check_answer",
@@ -2404,7 +2410,8 @@
       "why": "an answer can sound sure and still be wrong; open the source and check it says what the answer claims.",
       "try_this": "ask the agent to give a source for each claim, and open one source before you act on it.",
       "starter": "Answer <question>. Then give a source for each claim, and say how sure you are.",
-      "counts": "Counts when you checked the answer before acting on it, such as opening a source or trying it."
+      "counts": "Counts when you checked the answer before acting on it, such as opening a source or trying it.",
+      "held": false
     },
     {
       "move_id": "whole_question",
@@ -2414,7 +2421,8 @@
       "why": "the whole question and what a good answer covers lets the agent dig in and report back once.",
       "try_this": "say what you need to decide and what a good answer must cover, then let the agent find it.",
       "starter": "I need to decide <decision>. Find out <question>. A good answer covers <points>, with sources.",
-      "counts": "Counts when you ask the whole question and say what a good answer must cover."
+      "counts": "Counts when you ask the whole question and say what a good answer must cover.",
+      "held": false
     },
     {
       "move_id": "let_agent_look",
@@ -2424,7 +2432,8 @@
       "why": "an agent that reads the files, logs or docs itself often finds what a pasted excerpt leaves out.",
       "try_this": "name where to look and ask the agent to read it itself instead of pasting the material in.",
       "starter": "Read <files, logs or docs> to answer <question>. Don't guess. Tell me what you read and what you found.",
-      "counts": "Counts when the agent reads, searches or runs something itself."
+      "counts": "Counts when the agent reads, searches or runs something itself.",
+      "held": false
     },
     {
       "move_id": "ask_one_go",
@@ -2434,7 +2443,8 @@
       "why": "one full ask lets the agent plan its search instead of waiting for your next nudge.",
       "try_this": "put the follow-ups you expect into the first ask, then read the whole answer.",
       "starter": "Find out <question>. Also cover <follow-up> and <follow-up>. Report back once, with sources.",
-      "counts": "Counts when you don't steer the agent one follow-up per message."
+      "counts": "Counts when you don't steer the agent one follow-up per message.",
+      "held": false
     },
     {
       "move_id": "brief_run",
@@ -2444,7 +2454,8 @@
       "why": "an agent that knows what should run, where, and what must not break avoids most failed runs.",
       "try_this": "say what should be running or released, in which place, and what must stay untouched.",
       "starter": "Goal: <what should be running or released>. Where: <app, environment, account>. Must not: <what must not break or change>. Then: <the task>.",
-      "counts": "Counts when your request says what should run, where, and what must not change."
+      "counts": "Counts when your request says what should run, where, and what must not change.",
+      "held": false
     },
     {
       "move_id": "check_running",
@@ -2454,7 +2465,8 @@
       "why": "a command can succeed while the app, release or tool still does not work.",
       "try_this": "say what proves it worked, such as: show proof it worked. Look at it before you move on.",
       "starter": "After <the step>, show proof it worked. Not only the version number.",
-      "counts": "Counts when you checked it worked before moving on."
+      "counts": "Counts when you checked it worked before moving on.",
+      "held": false
     },
     {
       "move_id": "hand_over_run",
@@ -2464,7 +2476,8 @@
       "why": "an agent with the whole run, a done check and a stop point can do the steps and still leave you the risky one.",
       "try_this": "give the whole outcome, how you'll know it's done, and the risky step (deploy, delete, push) where it must stop and ask.",
       "starter": "Do <the whole release or run>. Done means <the check that passes>. Stop and ask before <the risky step>.",
-      "counts": "Counts when you hand over the whole run and say what done looks like."
+      "counts": "Counts when you hand over the whole run and say what done looks like.",
+      "held": false
     },
     {
       "move_id": "let_agent_run",
@@ -2474,7 +2487,8 @@
       "why": "an agent that runs the commands sees the errors itself and can fix them before it hands back.",
       "try_this": "let the agent run each command and fix what blocks the goal, stop and ask before anything risky, and report what each printed.",
       "starter": "Run the commands yourself to <goal>. Fix errors that block it. Stop and ask before <risky step> or if a fix needs more than that. Tell me each command and what it printed.",
-      "counts": "Counts when the agent runs the commands itself."
+      "counts": "Counts when the agent runs the commands itself.",
+      "held": false
     },
     {
       "move_id": "run_one_go",
@@ -2484,7 +2498,8 @@
       "why": "with the whole run up front, the agent can do the steps and fix errors before it hands back.",
       "try_this": "say the end state and the steps you expect, then let it run and report.",
       "starter": "Get <app or release> to <end state>. Steps I expect: <step>, <step>. Stop and ask before <risky step>. Report each command and what it printed.",
-      "counts": "Counts when you don't steer the run one command per message."
+      "counts": "Counts when you don't steer the run one command per message.",
+      "held": false
     },
     {
       "move_id": "written_brief",
@@ -2494,7 +2509,8 @@
       "why": "an instructions file gives every task the same build, test and done rules, so the agent can plan alone.",
       "try_this": "add .github/copilot-instructions.md or AGENTS.md with how to build, how to test and what done means, and name it in your request.",
       "starter": "Read <instructions file>. Plan the steps, do them, and check each one against it.",
-      "counts": "Counts when you give the agent a written brief, spec or instructions file. Naming it in your request makes it clear."
+      "counts": "Counts when you give the agent a written brief, spec or instructions file. Naming it in your request makes it clear.",
+      "held": false
     },
     {
       "move_id": "agent_checks",
@@ -2504,7 +2520,8 @@
       "why": "then every task ends with the agent running the tests and fixing what fails, without you asking.",
       "try_this": "add a line such as: run the tests after each step. Fix what fails in this change, and never change a test just to make it pass.",
       "starter": "Add to <instructions file>: run the tests after each step. Fix failures in this change only. Never change a test just to make it pass. If something else fails, tell me.",
-      "counts": "Counts when the agent runs a test, build or lint command itself."
+      "counts": "Counts when the agent runs a test, build or lint command itself.",
+      "held": false
     },
     {
       "move_id": "agent_checks_doc",
@@ -2514,7 +2531,8 @@
       "why": "an agent that runs the link and style checks can fix what fails before it hands back.",
       "try_this": "ask the agent to run markdownlint and a link check, fix what fails, and list any claim it couldn't check.",
       "starter": "<The doc task>. Then run markdownlint and a link check, and fix what fails. Show me the output.",
-      "counts": "Counts when the agent runs a doc check itself, such as markdownlint or a link check."
+      "counts": "Counts when the agent runs a doc check itself, such as markdownlint or a link check.",
+      "held": false
     },
     {
       "move_id": "agent_checks_run",
@@ -2524,7 +2542,8 @@
       "why": "an agent that runs the smoke test or health check can fix what fails before it hands back.",
       "try_this": "name the check that proves it works and ask the agent to run it, such as: run a check script after each step.",
       "starter": "<The run or release>. Then run a check script after each step. Fix what fails, then show me the output.",
-      "counts": "Counts when the agent runs a check itself, such as tests or a script named smoke, verify or check."
+      "counts": "Counts when the agent runs a check itself, such as tests or a script named smoke, verify or check.",
+      "held": false
     },
     {
       "move_id": "split_and_check",
@@ -2534,7 +2553,8 @@
       "why": "an automated check between steps catches a bad step before the next one builds on it.",
       "try_this": "ask for a short plan, a sub-agent for each separate part, and a check the agent runs before the next part starts, such as: run a test or check script after each step. Plain words work, such as: use a sub-agent for each part.",
       "starter": "Split <the task> into parts that don't depend on each other. Give each part to a sub-agent. Then run a test or check script after each step, and fix what fails before going on.",
-      "counts": "Counts when sub-agents did the work and the agent ran a check."
+      "counts": "Counts when sub-agents did the work and the agent ran a check.",
+      "held": false
     },
     {
       "move_id": "split_question",
@@ -2544,17 +2564,19 @@
       "why": "each sub-agent reads one source well, and you get one combined answer back.",
       "try_this": "split the question into parts that don't depend on each other, one sub-agent each, then ask for one answer with sources.",
       "starter": "Split <question> by source: <source>, <source>, <source>. Send a sub-agent to each, then combine what they found into one answer with sources.",
-      "counts": "Counts when sub-agents looked into the parts of the question."
+      "counts": "Counts when sub-agents looked into the parts of the question.",
+      "held": false
     },
     {
       "move_id": "agent_checks_answer",
-      "step": 4,
+      "step": 3,
       "job": "ask_research",
       "habit": "Ask the agent to prove each claim with a query or test",
       "why": "an answer the agent has tested with a command, query or test is far more likely right. Test again when the code or data change.",
       "try_this": "ask the agent to prove each claim with a check it runs, such as: run a test that proves each claim.",
       "starter": "Answer <question>. Then run a test that proves each claim, and show the output.",
-      "counts": "Counts when the agent runs a test or check command itself."
+      "counts": "Counts when the agent runs a test or check command itself.",
+      "held": false
     },
     {
       "move_id": "saved_workflow",
@@ -2564,7 +2586,8 @@
       "why": "a saved prompt keeps the steps, inputs and checks the same each time. Still read the result of each run.",
       "try_this": "save the steps as a prompt file in .github/prompts, commit it, then start the next one by its name.",
       "starter": "Turn what we just did into .github/prompts/<name>.prompt.md: its inputs, steps, checks, and when to stop and ask.",
-      "counts": "Not counted yet: AIQ can't tell when a saved workflow runs. It's still worth doing."
+      "counts": "Not counted yet: AIQ can't tell when a saved workflow runs. It's still worth doing.",
+      "held": true
     }
   ],
   "tip_funnel": {

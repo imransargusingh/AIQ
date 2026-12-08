@@ -1283,7 +1283,7 @@ pub fn tips() -> ExitCode {
     };
     use aiq_domain::coach;
     let p = &pack.coach;
-    let reach = coach::reach(&cache.tasks, &cache.rows, &pack.moves, utc_ms, p);
+    let reach = coach::reach(&cache.tasks, &cache.rows, &pack.coached_moves(), utc_ms, p);
     let f4 = coach::f4_missing(&cache.tasks, utc_ms, 0.8, p);
     let off: Vec<bool> = reach
         .iter()
