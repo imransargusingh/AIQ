@@ -859,7 +859,7 @@ await test("Settings > Team tips: Refresh now gets the file at once and says wha
   assert.match(await line.innerText(), /^Last checked 30 min ago\. AIQ couldn't reach the repo then, so it uses its copy from yesterday/);
   await card.getByRole("button", { name: "Refresh now" }).click();
   await page.waitForFunction(() => document.querySelector("[data-testid=team-refresh-line]")?.innerText === "Last checked just now. Nothing changed.");
-  assert.equal(await page.getByRole("status").first().innerText(), "Up to date. Nothing changed since the last check.");
+  await page.waitForFunction(() => [...document.querySelectorAll("[role=status]")].some((e) => e.textContent === "Up to date. Nothing changed since the last check."));
   assert.doesNotMatch(await card.innerText(), /https?:\/\//);
   await page.evaluate(() => document.querySelector("main").scrollTo({ top: 0, behavior: "instant" }));
   assert.deepEqual(await axe(page), []);
