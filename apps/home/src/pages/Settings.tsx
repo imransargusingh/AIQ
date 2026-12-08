@@ -9,7 +9,7 @@ import { jobName, plural, when } from "../format";
 import { AccuracyPaused, Banners, Title, stuck, type Ctx } from "../ui";
 import { ver } from "../updateNow";
 import { THEMES } from "../theme";
-import { teamTipsText } from "../team";
+import { canRefresh, refreshLine, refreshSaid, teamTipsText } from "../team";
 import { TeamSource, type TeamAction } from "../teamSource";
 import { TIP_RULES, TipsCap } from "../tipsCap";
 import { YourComputers } from "../computers";
@@ -325,6 +325,7 @@ export function Settings(ctx: Ctx & { singleKeys: boolean; setSingleKeys: (on: b
             off: "Team tips are off.",
             auto: "Team tips are on.",
             sign_in: "Signed in? AIQ checked your team's tips.",
+            refresh: "",
             use_built_in: "AIQ now gets team tips from your team's repo.",
             use_repo: "AIQ checked the repo you chose.",
             choose_folder: "AIQ checked the folder.",
@@ -332,8 +333,8 @@ export function Settings(ctx: Ctx & { singleKeys: boolean; setSingleKeys: (on: b
           const run = (a: TeamAction, value?: string) => {
             setTeamBusy(true);
             api.teamTips(a, value).then(
-              () => {
-                announce(said[a]);
+              (next) => {
+                announce(a === "refresh" ? refreshSaid(next.team_tips) : said[a]);
                 refresh();
               },
               (e) => announce(typeof e === "string" ? e : "AIQ couldn't change team tips."),
@@ -341,14 +342,22 @@ export function Settings(ctx: Ctx & { singleKeys: boolean; setSingleKeys: (on: b
           };
           return (
             <>
-              <div className="row" style={{ justifyContent: "space-between" }}>
-                <span>{tt.line}</span>
+              <div className="row" style={{ justifyContent: "space-between", gap: "var(--s2)" }}>
+                <span className="grow">{tt.line}</span>
+                {canRefresh(t) && (
+                  <button className="btn" disabled={teamBusy} onClick={() => run("refresh")}>
+                    {teamBusy ? "Refreshing…" : "Refresh now"}
+                  </button>
+                )}
                 {tt.action && (
                   <button className="btn" disabled={teamBusy} onClick={() => run(tt.action!.does)}>
                     {tt.action.label}
                   </button>
                 )}
               </div>
+              {refreshLine(t, snap.now_ms, snap.offset_min) && (
+                <span className="meta" data-testid="team-refresh-line">{refreshLine(t, snap.now_ms, snap.offset_min)}</span>
+              )}
               <TeamSource t={t} busy={teamBusy} run={run} />
             </>
           );

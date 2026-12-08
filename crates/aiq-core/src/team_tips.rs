@@ -200,9 +200,12 @@ pub fn download(paths: &Paths, url: &str) -> Result<&'static str, String> {
     let from = first_line(&paths.team_tips_download_from()).or_else(built_in_repo);
     let same = from.as_deref() == Some(url);
     if dir.join(".git").is_dir() && same {
+        let before = file_hash(&dir);
         git(&["fetch", "--depth", "1", "--quiet", "origin", "HEAD"], Some(&dir))?;
         git(&["reset", "--hard", "--quiet", "FETCH_HEAD"], Some(&dir))?;
-        Ok("updated")
+        mark_got(paths);
+        // "unchanged" lets Settings say "No changes" after Refresh now, instead of implying new lines arrived.
+        Ok(if file_hash(&dir) == before { "unchanged" } else { "updated" })
     } else {
         let _ = paths.ensure_dirs();
         let tmp = dir.with_extension("new");
@@ -220,11 +223,44 @@ pub fn download(paths: &Paths, url: &str) -> Result<&'static str, String> {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::rename(&tmp, &dir).map_err(|_| "git_failed".to_owned())?;
         let _ = write_or_remove(&paths.team_tips_download_from(), Some(url));
+        mark_got(paths);
         Ok("downloaded")
     }
 }
 
-/// The core's search (at start and every hour). Leaves a choice or "off" alone. Only the team's repo (download) is
+/// A fingerprint of the downloaded file, only to tell "changed" from "unchanged". The text is never kept or shown.
+fn file_hash(dir: &Path) -> Option<u64> {
+    use std::hash::{Hash, Hasher};
+    let bytes = std::fs::read(dir.join(FILE_NAME)).ok()?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut h);
+    Some(h.finish())
+}
+
+fn mark_got(paths: &Paths) {
+    let _ = write_or_remove(&paths.team_tips_got(), Some("reached the team's repo"));
+}
+
+fn file_ms(p: &Path) -> Option<i64> {
+    let t = std::fs::metadata(p).and_then(|m| m.modified()).ok()?;
+    Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64)
+}
+
+/// When the last search ran (the hourly one or Refresh now), in Unix ms; `None` before the first.
+pub fn checked_ms(paths: &Paths) -> Option<i64> {
+    file_ms(&paths.team_tips_outcome())
+}
+
+/// When AIQ's copy last reached the team's repo, in Unix ms; `None` if it never has. A failed search leaves it alone,
+/// so Settings can say how old the copy in use is.
+pub fn got_ms(paths: &Paths) -> Option<i64> {
+    file_ms(&paths.team_tips_got())
+}
+
+/// The core's search (at start and every hour), and the person's Refresh now (Settings or `aiq team-tips refresh`).
+/// simplify: a click during the core's own hourly run can meet git's lock and read as `no_access` for that one
+/// search; the copy in use stays, and the next search clears it. Upgrade: a lock file around `download` if anyone
+/// reports it. Leaves a choice or "off" alone. Only the team's repo (download) is
 /// used: AIQ never adopts a `team-tips.toml` it finds in a code folder, because any cloned repo could hold one
 /// and its lines would show as "Tool to try" (review finding X; Imran 2026-12-02). A failed download keeps the
 /// last good copy, so going offline never drops the lines. Returns an outcome code for the log line (which never
@@ -240,7 +276,7 @@ pub fn refresh_found_from(paths: &Paths, url: Option<&str>) -> &'static str {
     outcome
 }
 
-/// The last search's outcome code (`downloaded`, `updated`, `no_access`, `none`, ...), for Home.
+/// The last search's outcome code (`downloaded`, `updated`, `unchanged`, `no_access`, `none`, ...), for Home.
 pub fn last_outcome(paths: &Paths) -> Option<String> {
     first_line(&paths.team_tips_outcome())
 }
@@ -461,18 +497,25 @@ link = "https://example.com/guide"
         g(team.path(), &["add", "."]);
         g(team.path(), &["commit", "-q", "-m", "one"]);
         let url = format!("file://{}", team.path().display());
+        assert_eq!((checked_ms(&paths), got_ms(&paths)), (None, None), "nothing ran yet");
         assert_eq!(refresh_found_from(&paths, Some(&url)), "downloaded");
         assert_eq!(source(&paths), Source::Found(paths.team_tips_download()));
+        assert!(checked_ms(&paths).is_some() && got_ms(&paths).is_some());
         let id = aiq_domain::coach::tip_id("check_code");
         assert!(line_on(&paths, "copilot-cli", &id).unwrap().contains("Example Test Runner"));
+        // Refresh now with nothing new in the repo says so, rather than "updated" (Settings: "No changes").
+        assert_eq!(refresh_found_from(&paths, Some(&url)), "unchanged");
         std::fs::write(team.path().join(FILE_NAME), GOOD.replace("Example Test Runner", "Example Two")).unwrap();
         g(team.path(), &["commit", "-q", "-am", "two"]);
         assert_eq!(refresh_found_from(&paths, Some(&url)), "updated");
         assert!(line_on(&paths, "copilot-cli", &id).unwrap().contains("Example Two"));
-        // Offline or no access to the same repo: the last good copy stays in use.
+        // Offline or no access to the same repo: the last good copy stays in use, and so does its time.
+        let old = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_000);
+        std::fs::File::options().write(true).open(paths.team_tips_got()).unwrap().set_modified(old).unwrap();
         let moved = data.path().join("moved");
         std::fs::rename(team.path(), &moved).unwrap();
         assert_eq!(refresh_found_from(&paths, Some(&url)), "no_access");
+        assert_eq!(got_ms(&paths), Some(1_000_000), "a failed refresh never claims the copy is fresh");
         assert!(line_on(&paths, "copilot-cli", &id).unwrap().contains("Example Two"));
         std::fs::rename(&moved, team.path()).unwrap();
         // Another repo (Settings > Team tips, Imran 2026-12-02) is downloaded afresh, never fetched into the old copy.

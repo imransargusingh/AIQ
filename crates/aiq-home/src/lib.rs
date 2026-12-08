@@ -113,6 +113,13 @@ pub struct TeamTips {
     /// Why the file can't be used, in AIQ's words (never the file's text). Tips show as usual.
     pub problem: Option<String>,
     pub tools: Vec<aiq_contracts::team_tips::TeamTool>,
+    /// The last search's outcome code (`downloaded`, `updated`, `unchanged`, `no_access`, `git_timeout`, ...), so
+    /// Settings can say what Refresh now found. Never the address or the file's text.
+    pub outcome: Option<String>,
+    /// When the last search ran (hourly or Refresh now), Unix ms.
+    pub checked_ms: Option<i64>,
+    /// When AIQ's copy last reached the team's repo, Unix ms. Older than `checked_ms` when the last search failed.
+    pub got_ms: Option<i64>,
 }
 
 impl TeamTips {
@@ -135,7 +142,17 @@ impl TeamTips {
             _ if repo => ("built_in", None),
             _ => ("none", None),
         };
-        let base = Self { state: state.into(), repo, source: source.into(), chosen_repo, folder, ..Self::default() };
+        let base = Self {
+            state: state.into(),
+            repo,
+            source: source.into(),
+            chosen_repo,
+            folder,
+            outcome,
+            checked_ms: tt::checked_ms(paths),
+            got_ms: tt::got_ms(paths),
+            ..Self::default()
+        };
         match tt::read(paths) {
             tt::Status::NotSet => base,
             tt::Status::Problem(e) => Self { set: true, problem: Some(e), ..base },
@@ -2656,5 +2673,26 @@ mod team_tips_tests {
         assert_eq!((t.source.as_str(), t.chosen_repo.as_deref()), ("repo", Some("https://example.com/team/tips.git")));
         aiq_core::team_tips::set_repo(&paths, None).unwrap();
         assert_eq!(snapshot(&paths, &pack, now).team_tips.chosen_repo, None);
+    }
+
+    /// Settings > Team tips "Refresh now" (Imran 2026-12-08) says what the last search found and when, so a person can
+    /// tell "no changes" from "couldn't reach the repo" without a terminal.
+    #[test]
+    fn team_tips_say_what_the_last_refresh_found_and_when() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths::at(dir.path());
+        let pack = aiq_domain::PackSource::load(&aiq_core::pack::BundledPack).unwrap();
+        let now = Now { utc_ms: 1_800_000_000_000, offset_min: 0 };
+        let t = snapshot(&paths, &pack, now).team_tips;
+        assert_eq!((t.outcome, t.checked_ms, t.got_ms), (None, None, None), "no search yet: nothing to claim");
+        paths.ensure_dirs().unwrap();
+        std::fs::write(paths.team_tips_outcome(), "unchanged\n").unwrap();
+        let t = snapshot(&paths, &pack, now).team_tips;
+        assert_eq!(t.outcome.as_deref(), Some("unchanged"));
+        assert!(t.checked_ms.is_some() && t.got_ms.is_none());
+        let json = serde_json::to_value(snapshot(&paths, &pack, now)).unwrap();
+        for k in ["outcome", "checked_ms", "got_ms"] {
+            assert!(json["team_tips"].get(k).is_some(), "Home reads team_tips.{k}");
+        }
     }
 }

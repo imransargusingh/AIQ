@@ -1,6 +1,7 @@
 // The team's "Tool to try" line (team tips file, aiq.team-tips.v1). Home is AIQ's own window, so it shows the
 // line for every tip; Claude Code never does (that rule lives in the terminal renderers).
 import type { Snapshot, TeamTips, TeamTool } from "./types";
+import { when } from "./format";
 
 const NEXT = "next_rung.";
 
@@ -55,4 +56,55 @@ export function teamTipsText(t: TeamTips): { line: string; action?: { label: str
     default:
       return { line: "No team tool suggestions." };
   }
+}
+
+/** Refresh now fits only when AIQ downloads the lines from a repo and nothing else is in the way (off, a chosen folder,
+ * Git missing, or a sign-in, whose own button already retries). */
+export function canRefresh(t: TeamTips): boolean {
+  return (t.source === "built_in" || t.source === "repo") && (t.state === "download" || t.state === "none");
+}
+
+const FAILED = new Set(["no_access", "git_timeout", "git_failed"]);
+
+/** Under the row: when AIQ last checked the repo and, after a failed check, how old the copy in use is. */
+export function refreshLine(t: TeamTips, nowMs: number, offsetMin: number): string | null {
+  if (t.source !== "built_in" && t.source !== "repo") return null;
+  if (t.state === "off" || t.state === "chosen" || t.checked_ms == null) return null;
+  const checked = `Last checked ${since(t.checked_ms, nowMs, offsetMin)}.`;
+  if (t.outcome === "unchanged") return `${checked} Nothing changed.`;
+  if (t.outcome === "updated" || t.outcome === "downloaded") return `${checked} Got your team's latest tips.`;
+  if (!FAILED.has(t.outcome ?? "")) return checked;
+  return t.got_ms != null
+    ? `${checked} AIQ couldn't reach the repo then, so it uses its copy from ${lower(when(t.got_ms, nowMs, offsetMin))}.`
+    : `${checked} AIQ couldn't reach the repo then.`;
+}
+
+/** What Refresh now found, said once after the click. */
+export function refreshSaid(t: TeamTips | undefined): string {
+  switch (t?.outcome) {
+    case "downloaded":
+      return "Got your team's tips.";
+    case "updated":
+      return "Got your team's latest tips.";
+    case "unchanged":
+      return "Up to date. Nothing changed since the last check.";
+    case "no_access":
+      return "AIQ couldn't reach your team's repo. If you're online, try Sign in.";
+    case "git_timeout":
+      return "Your team's repo took too long to answer. Try again later.";
+    case "git_missing":
+      return "AIQ needs Git for Windows to get your team's tips.";
+    default:
+      return "AIQ couldn't get your team's tips just now. Try again later.";
+  }
+}
+
+const lower = (s: string) => s.replace(/^(Today|Yesterday)/, (w) => w.toLowerCase());
+
+/** "just now", "12 min ago", else "today 09:14" / "yesterday 18:40" / "Sat 31 Oct 18:40". */
+function since(ms: number, nowMs: number, offsetMin: number): string {
+  const m = Math.round((nowMs - ms) / 60_000);
+  if (m < 1) return "just now";
+  if (m < 60) return `${m} min ago`;
+  return lower(when(ms, nowMs, offsetMin));
 }

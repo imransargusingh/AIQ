@@ -846,6 +846,35 @@ await test("Settings > Team tips: choose the built-in repo, another repo or a fo
   await page.close();
 });
 
+// Imran 2026-12-08: a person can get the team's file now instead of waiting for the hourly check, and sees what came of it.
+await test("Settings > Team tips: Refresh now gets the file at once and says what it found and when", async () => {
+  const page = await open("full", {
+    hash: "#settings",
+    edit: (s) => {
+      s.team_tips = { set: true, state: "download", repo: true, problem: null, tools: [], source: "built_in", chosen_repo: null, folder: null, outcome: "no_access", checked_ms: s.now_ms - 30 * 60_000, got_ms: s.now_ms - 86_400_000 };
+    },
+  });
+  const card = page.locator("section[aria-labelledby=st9]");
+  const line = card.getByTestId("team-refresh-line");
+  assert.match(await line.innerText(), /^Last checked 30 min ago\. AIQ couldn't reach the repo then, so it uses its copy from yesterday/);
+  await card.getByRole("button", { name: "Refresh now" }).click();
+  await page.waitForFunction(() => document.querySelector("[data-testid=team-refresh-line]")?.innerText === "Last checked just now. Nothing changed.");
+  await page.waitForFunction(() => [...document.querySelectorAll("[role=status]")].some((e) => e.textContent === "Up to date. Nothing changed since the last check."));
+  assert.doesNotMatch(await card.innerText(), /https?:\/\//);
+  await page.evaluate(() => document.querySelector("main").scrollTo({ top: 0, behavior: "instant" }));
+  assert.deepEqual(await axe(page), []);
+  await page.close();
+  // A chosen folder has nothing to download: no button.
+  const folder = await open("full", {
+    hash: "#settings",
+    edit: (s) => {
+      s.team_tips = { set: true, state: "chosen", repo: true, problem: null, tools: [], source: "folder", chosen_repo: null, folder: "C:\\t", outcome: "chosen_or_off", checked_ms: s.now_ms };
+    },
+  });
+  assert.equal(await folder.locator("section[aria-labelledby=st9]").getByRole("button", { name: "Refresh now" }).count(), 0);
+  await folder.close();
+});
+
 await test("Settings: a section index, Sharing and Keyboard folded in, analysis off says since when (item 8)", async () => {
   const page = await open("full", { hash: "#settings" });
   const nav = page.getByRole("navigation", { name: "Settings sections" });

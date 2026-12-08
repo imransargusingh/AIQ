@@ -1560,6 +1560,9 @@
     "chosen_repo": null,
     "folder": null,
     "problem": null,
-    "tools": []
+    "tools": [],
+    "outcome": null,
+    "checked_ms": null,
+    "got_ms": null
   }
 }

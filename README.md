@@ -159,8 +159,9 @@ new icon behind the **^** arrow at first.
 a habit tip shows, a **Tool to try** line rides with it on Copilot CLI, VS Code and Home (not Claude Code).
 In Home's **Rung guide**, each habit with a team tool carries a **Team** mark; pick it to see the tool.
 Choose where it comes from in Settings > Team tips: the repo built into AIQ, another repo (an `https://` address),
-or a folder on this computer. In a terminal: `aiq team-tips repo <address>`, `aiq team-tips add <folder>`, and
-`aiq team-tips check`, which lists the habits it covers.
+or a folder on this computer. AIQ checks the repo every hour; **Refresh now** there gets it at once and says when
+it last checked and whether anything changed. In a terminal: `aiq team-tips refresh`, `aiq team-tips repo <address>`,
+`aiq team-tips add <folder>`, and `aiq team-tips check`, which lists the habits it covers.
 
 ## Install (Windows)
 

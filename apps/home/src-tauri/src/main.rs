@@ -145,7 +145,7 @@ async fn pause(on: bool) -> Result<Snapshot, String> {
     .await?
 }
 
-/// Team tips (Settings > Team tips): stop using them, go back to automatic, sign in once to the team's repo, or
+/// Team tips (Settings > Team tips): stop using them, go back to automatic, sign in once to the team's repo, refresh now, or
 /// choose where the lines come from (Imran 2026-12-02): the built-in repo, another repo (`value`, an https address),
 /// or a folder picked in the Windows folder picker. Sign-in runs git with its own sign-in window (Git Credential
 /// Manager); AIQ never sees the sign-in. The picker runs here, in Rust: the page gets no file system access.
@@ -168,6 +168,7 @@ async fn team_tips(app: tauri::AppHandle, action: String, value: Option<String>)
             "off" => aiq_core::team_tips::set_off(&paths).map(|_| "off").map_err(|e| e.to_string()),
             "auto" => aiq_core::team_tips::set_folder(&paths, None).map(|_| tt(&paths)).map_err(|e| e.to_string()),
             "sign_in" => Ok(aiq_core::team_tips::sign_in(&paths)),
+            "refresh" => Ok(tt(&paths)),
             "use_built_in" => aiq_core::team_tips::set_repo(&paths, None).map(|_| tt(&paths)),
             "use_repo" => aiq_core::team_tips::set_repo(&paths, Some(value.as_deref().unwrap_or(""))).map(|_| tt(&paths)),
             "choose_folder" => {

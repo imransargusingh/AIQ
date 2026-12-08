@@ -60,7 +60,7 @@ Usage:
   aiq include <folder>                Count a folder again that AIQ marked automated, not counted
   aiq aside <folder> [--json]         Look inside a folder AIQ marked automated: its runs' first prompts
   aiq team-tips                       Where your team's Tool to try lines come from (AIQ gets them by itself);
-                                      also: sign-in, off, auto, add <folder>
+                                      also: refresh (get them now), sign-in, off, auto, add <folder>
   aiq helpful|not|snooze|off <card-id>  Tell AIQ what you thought of a tip (snooze: 7 days; off: never again)
   aiq on <tip-id>                     Let AIQ show a tip you turned off
   aiq flag <job>/<type> <move> <reason> [note]  This doesn't fit: stop a next step for one kind of task

@@ -80,6 +80,11 @@ impl Paths {
     pub fn team_tips_outcome(&self) -> PathBuf {
         self.data.join("team-tips-outcome.txt")
     }
+    /// Written each time a download reaches the team's repo; its file time is when AIQ's copy was last brought up to
+    /// date (Settings > Team tips, "Refresh now").
+    pub fn team_tips_got(&self) -> PathBuf {
+        self.data.join("team-tips-got.txt")
+    }
     pub fn spool(&self) -> PathBuf {
         self.data.join("spool.jsonl")
     }

@@ -44,6 +44,7 @@ function fixture<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
         if (args.action === "use_built_in") [t.source, t.chosen_repo, t.folder] = ["built_in", null, null];
         if (args.action === "choose_folder") [t.source, t.folder] = ["folder", "C:\\Users\\you\\team-tips"];
         t.state = args.action === "off" ? "off" : args.action === "choose_folder" ? "chosen" : "download";
+        if (args.action === "refresh") [t.outcome, t.checked_ms] = ["unchanged", s.now_ms];
       }
       out = s;
       break;
