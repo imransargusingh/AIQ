@@ -65,6 +65,8 @@ fn read(paths: &Paths) -> Snapshot {
 fn start_core_only() {
     let t = Instant::now();
     let paths = Paths::from_env();
+    // Signing in starts AIQ again after Quit AIQ (design presence.md, "Quit").
+    aiq_core::autostart::clear_quit(&paths);
     let answered = aiq_home::core_answers(&paths, Duration::from_secs(2));
     let (state, _, outcome) = aiq_home::ensure_core(&paths, answered, &aiq_exe(), &mut 0);
     let r = match outcome {
@@ -737,6 +739,21 @@ async fn run_update(app: tauri::AppHandle, action: String) -> Result<Outcome, St
     .await
 }
 
+/// Quit AIQ (tray menu, `aiq quit`) closes AIQ home too: it looks for the flag every 2 s and exits when it appears.
+fn watch_quit(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let paths = Paths::from_env();
+        loop {
+            std::thread::sleep(Duration::from_secs(2));
+            if aiq_core::autostart::quit_set(&paths) {
+                log(&paths, "quit", Instant::now(), "AIQ quit; closing");
+                app.exit(0);
+                return;
+            }
+        }
+    });
+}
+
 /// A second launch of AIQ home (a shortcut, an upgrade relaunch, a script) shows the window already open and
 /// exits, so the person never has two AIQ home windows. The plugin must be the first one registered.
 fn show_open_window(app: &tauri::AppHandle, cwd: &str) {
@@ -938,6 +955,8 @@ fn main() {
     if std::env::args().skip(1).any(|a| a == "--first-import") {
         return first_import_only();
     }
+    // Opening AIQ home starts AIQ again after Quit AIQ (design presence.md, "Quit").
+    aiq_core::autostart::clear_quit(&Paths::from_env());
     connect_new_tools();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _argv, cwd| show_open_window(app, &cwd)))
@@ -953,6 +972,7 @@ fn main() {
                 }
                 log(&Paths::from_env(), "reopen", Instant::now(), "minimized after an away install");
             }
+            watch_quit(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

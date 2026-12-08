@@ -947,6 +947,11 @@ pub fn ensure_core(
     tries: &mut u32,
 ) -> (CoreState, Option<String>, StartOutcome) {
     use aiq_core::autostart::{self, Probe};
+    // The person chose Quit AIQ: this Home is about to close (`watch_quit`), and starting the core now would undo it.
+    // Opening Home and signing in clear the flag before they get here.
+    if !answered && autostart::quit_set(paths) {
+        return (CoreState::Starting, None, StartOutcome::None);
+    }
     let now_s = autostart::now_s();
     let probe = Probe {
         answered,

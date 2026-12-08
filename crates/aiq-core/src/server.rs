@@ -164,6 +164,8 @@ pub fn run_with(
         }
     };
     let _ = std::fs::remove_file(paths.core_error());
+    // A core is running again, so AIQ is no longer quit: the next core-down prompt starts one as before.
+    crate::autostart::clear_quit(paths);
     if let Some(l) = labeller {
         svc.set_label_requester(l);
     }
@@ -584,6 +586,7 @@ pub enum Dispatch {
     NoReply,
     Reply(String),
     Forget,
+    Quit,
 }
 
 /// Route one authorized request to the writer and build the reply line.
@@ -670,6 +673,7 @@ pub fn dispatch(req: Request, tx: &SyncSender<Cmd>, counters: &Counters, receive
             Dispatch::NoReply
         }
         Request::Forget { .. } => Dispatch::Forget,
+        Request::Quit { .. } => Dispatch::Quit,
     }
 }
 
@@ -698,6 +702,18 @@ fn handle(
             let _ = stream.write_all(to_line(&OkReply { ok: r.is_ok(), message: r.err() }).as_bytes());
             let _ = stream.flush();
             info!("forget --all done; core exiting");
+            std::process::exit(0);
+        }
+        Dispatch::Quit => {
+            // The flag first: a prompt that finds the core gone from here on waits in the spool (`quit_holds`).
+            let marked = crate::autostart::mark_quit(paths);
+            let (rtx, rrx) = mpsc::channel();
+            let stopped = tx.send(Cmd::Shutdown { reply: rtx }).is_ok() && rrx.recv_timeout(CLI_TIMEOUT).is_ok();
+            crate::sync::stop();
+            let r = marked.map_err(|e| e.to_string());
+            let _ = stream.write_all(to_line(&OkReply { ok: r.is_ok(), message: r.err() }).as_bytes());
+            let _ = stream.flush();
+            info!(stopped, "core.quit");
             std::process::exit(0);
         }
     }

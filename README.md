@@ -152,8 +152,10 @@ tips. Tips start with a yellow **AIQ tip:** label.
 **The AIQ icon next to the clock (Windows).** It shows at a glance that AIQ is here: teal while your prompts
 arrive, a yellow dot when a tip waits, amber with a "!" if some prompts didn't reach AIQ, grey while paused.
 Hover for which tools are connected and when the last prompt arrived. Click to open AIQ home; right-click to run
-"Is AIQ getting your prompts?", pause tips, or hide the icon (Settings > Tips brings it back). Windows may tuck a
-new icon behind the **^** arrow at first.
+"Is AIQ getting your prompts?", pause tips, hide the icon (Settings > Tips brings it back) or **Quit AIQ**. Quit
+stops AIQ home, tips and analysis until you sign in to Windows or open AIQ home again. Prompts you type meanwhile
+are still kept and counted when AIQ starts (it starts early if enough of them pile up, so none are lost). Windows
+may tuck a new icon behind the **^** arrow at first.
 
 **Team tips (optional).** A team can keep a `team-tips.toml` file that names a tool to try for a habit. When
 a habit tip shows, a **Tool to try** line rides with it on Copilot CLI, VS Code and Home (not Claude Code).
@@ -207,6 +209,7 @@ aiq show [card-id]          # a tip, why it showed, and the prompts it counted (
 aiq progress                # each kind of task's typical rung now against before, and your milestones
 aiq tips                    # each next-step tip, whether it is on, and how often it would show
 aiq pause | aiq resume
+aiq quit                    # stop AIQ until you sign in or open AIQ home (prompts are still kept)
 aiq config set daily-cap 5  # most tips a day, all tools together (0-50)
 aiq include <folder>        # count a folder again that AIQ marked automated, not counted
 aiq aside <folder>          # look inside a folder AIQ marked automated: its runs' first prompts (Home: Look inside)

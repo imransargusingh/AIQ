@@ -20,10 +20,11 @@ use windows_sys::Win32::UI::Shell::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
-    DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, HICON, ICONINFO, MF_GRAYED, MF_SEPARATOR, MF_STRING,
-    MSG, PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow, SetMenuDefaultItem,
-    SetTimer, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage, WM_APP,
-    WM_CONTEXTMENU, WM_NULL, WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
+    DispatchMessageW, GetCursorPos, GetMessageW, GetSystemMetrics, HICON, ICONINFO, IDOK, KillTimer,
+    MB_ICONINFORMATION, MB_OKCANCEL, MB_SETFOREGROUND, MB_TOPMOST, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG,
+    MessageBoxW, PostMessageW, RegisterClassW, RegisterWindowMessageW, SM_CXSMICON, SetForegroundWindow,
+    SetMenuDefaultItem, SetTimer, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, TranslateMessage,
+    WM_APP, WM_CONTEXTMENU, WM_NULL, WM_TIMER, WNDCLASSW, WS_OVERLAPPED,
 };
 
 /// How often the icon asks for its view. The source keeps its own slower cache; this only bounds how late a
@@ -92,6 +93,8 @@ struct Ctx {
     shown: bool,
     icon: HICON,
     taskbar_created: u32,
+    /// Quit AIQ was confirmed: the icon is gone for good and nothing may add it back while the core stops.
+    quitting: bool,
 }
 
 thread_local! {
@@ -203,6 +206,9 @@ fn refresh(force_add: bool) {
     CTX.with(|c| {
         let Ok(mut g) = c.try_borrow_mut() else { return };
         let Some(ctx) = g.as_mut() else { return };
+        if ctx.quitting {
+            return;
+        }
         let (view, note) = (ctx.source)();
         unsafe { apply(ctx, view, force_add) };
         if let (Some(n), true) = (note, ctx.shown) {
@@ -220,6 +226,32 @@ fn act(a: Action) {
         }
     });
     refresh(false);
+}
+
+/// Ask before Quit AIQ (`quit_confirm`); true on OK. Modal: the timer keeps running behind it.
+unsafe fn confirm_quit(hwnd: HWND) -> bool {
+    let q = crate::quit_confirm();
+    let (title, body) = (wide(&q.title), wide(&q.body));
+    let flags = MB_OKCANCEL | MB_ICONINFORMATION | MB_SETFOREGROUND | MB_TOPMOST;
+    unsafe { MessageBoxW(hwnd, body.as_ptr(), title.as_ptr(), flags) == IDOK }
+}
+
+/// Remove the icon first, so none is left behind when the core ends, then hand Quit to the core.
+fn quit() {
+    CTX.with(|c| {
+        if let Ok(mut g) = c.try_borrow_mut()
+            && let Some(ctx) = g.as_mut()
+        {
+            ctx.quitting = true;
+            unsafe { KillTimer(ctx.hwnd, 1) };
+            if ctx.shown {
+                let nid = unsafe { notify_data(ctx.hwnd) };
+                unsafe { Shell_NotifyIconW(NIM_DELETE, &nid) };
+                ctx.shown = false;
+            }
+            (ctx.act)(Action::Quit);
+        }
+    });
 }
 
 /// Build and show the menu at the cursor; returns the chosen action. The state is not borrowed while it is open.
@@ -260,11 +292,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_TIMER => refresh(false),
         CALLBACK => match (lp & 0xFFFF) as u32 {
             NIN_SELECT | NIN_KEYSELECT => act(Action::OpenHome),
-            WM_CONTEXTMENU => {
-                if let Some(a) = unsafe { menu(hwnd) } {
-                    act(a);
+            WM_CONTEXTMENU => match unsafe { menu(hwnd) } {
+                Some(Action::Quit) => {
+                    if unsafe { confirm_quit(hwnd) } {
+                        quit();
+                    }
                 }
-            }
+                Some(a) => act(a),
+                None => {}
+            },
             _ => {}
         },
         m if Some(m) == taskbar_created && m != 0 => refresh(true),
@@ -317,6 +353,7 @@ pub fn run(source: impl FnMut() -> (View, Option<Note>) + 'static, act: impl FnM
                 shown: false,
                 icon: std::ptr::null_mut(),
                 taskbar_created,
+                quitting: false,
             })
         });
         refresh(false);

@@ -94,8 +94,21 @@ gap, paused or tip line with the one thing to do.
 **Menu**: state lines (greyed), then Open AIQ Home (default; also a left click), Is AIQ getting your prompts? (runs
 the check and answers in a Windows notification; "Run the check now" leads when amber), See today's tip (when one
 waits), Check for updates / Update 0.1.82 ready (both open Home, which checks on open and holds Install now), Pause
-tips / Turn tips back on, Hide this icon (AIQ keeps running). Setting `tray_icon` (Settings > Tips, `aiq config set
-tray-icon on|off`) brings it back.
+tips / Turn tips back on, Hide this icon (AIQ keeps running), then Quit AIQ. Setting `tray_icon` (Settings > Tips,
+`aiq config set tray-icon on|off`) brings it back.
+
+**Quit** (Imran 2026-12-08, card "Stop until sign-in or Home"). Quit AIQ asks first ("Quit AIQ?": tips and analysis
+stop until you sign in to Windows or open AIQ Home; your prompts are still kept). On OK the icon is removed, then the
+core writes the `quit` flag, stops its writer and sync, and exits; AIQ home sees the flag within 2 s and closes. While
+the flag is there a prompt's hook keeps the prompt in the spool and starts no core (`AIQ-CORE-START-QUIT`), and AIQ
+home starts none either. AIQ starts again, and every core start removes the flag, at sign-in (`--start-core` clears
+it first), when AIQ home opens (it clears it first), with an `aiq` command that needs the core, or early when the
+spool reaches half its 1 MB (`autostart::QUIT_SPOOL_LIMIT`): the spool drops its oldest frames when full, so this is
+what keeps Quit from losing a prompt. `aiq quit` does the same from a terminal (the icon may be hidden). Before
+this, a core that was stopped came back at the next prompt's hook, so a Quit would not have held. Tests:
+`e2e_quit_stops_the_core_until_it_is_started_again_and_keeps_the_prompts_meanwhile` (fails on the old code: the
+prompt starts the core), `quit_holds_the_core_until_cleared_or_the_spool_reaches_half_its_size`, the keep-core test
+(Home starts none while quit), `quit_is_last_in_every_state_and_its_question_says_how_aiq_comes_back`.
 
 **Facts**: read every 30 s, and at once after a menu choice, from the store (read-only), `update.json`,
 `prompt-check.json`, the pause flag and the tools' settings files. No process starts except AIQ home on a click.
@@ -103,4 +116,6 @@ tray-icon on|off`) brings it back.
 **Not done**: Windows 11 puts a new icon behind the ^ arrow. Turning it on for the person needs an undocumented
 registry value (`NotifyIconSettings\...\IsPromoted`), so it is left to a laptop test first; README says where to find it.
 
-**Measurement**: `core.tray_start`, and `core.tray_action` with the action, outcome and time, in the core log.
+**Measurement**: `core.tray_start`, and `core.tray_action` with the action, outcome and time, in the core log;
+`core.quit` when the core stops for Quit (`core.tray_quit_direct` if it could not be asked and ended itself); the
+hook's `AIQ-CORE-START-QUIT` count for prompts kept while quit; `quit` in `home.log` when AIQ home closes for it.

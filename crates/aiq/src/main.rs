@@ -44,6 +44,7 @@ Usage:
                                       they still count, the list shows what AIQ should leave out
   aiq show [card-id]                  A tip, why it showed, and the prompts behind it (no id: the latest)
   aiq pause | aiq resume              Pause or resume AIQ (saving and tips)
+  aiq quit                            Stop AIQ until you sign in to Windows or open AIQ Home (prompts are still kept)
   aiq endpoint                        Where the core listens (used by the VS Code extension)
   aiq install copilot [--yes]         Add AIQ's hooks and status line to Copilot (~/.copilot)
   aiq uninstall copilot [--yes]       Remove only AIQ's Copilot hooks and status line
@@ -172,6 +173,7 @@ fn main() -> ExitCode {
         ["show"] => cli::show(""),
         ["pause", ..] => cli::pause(true),
         ["resume", ..] => cli::pause(false),
+        ["quit", ..] => cli::quit(),
         ["config", "set", name, value, ..] => cli::config_set(name, value),
         ["include", folder, ..] => cli::include_folder(folder),
         ["aside", folder, rest @ ..] => aside::cli(folder, rest),

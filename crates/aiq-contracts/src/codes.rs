@@ -60,6 +60,9 @@ pub const CORE_START_BACKOFF: &str = "AIQ-CORE-START-BACKOFF";
 /// A hook found the core down while an update swapped the exes (`update-swapping`), so it did not start one: a core
 /// started then holds aiq.exe and fails the swap (devbox, 2026-11-13, DC-071).
 pub const CORE_START_UPDATING: &str = "AIQ-CORE-START-UPDATING";
+/// A hook found the core down after the person chose Quit AIQ, so it kept the prompt in the spool and did not start
+/// one (design presence.md, "Quit"). It starts one anyway once the spool passes half its size, so nothing is dropped.
+pub const CORE_START_QUIT: &str = "AIQ-CORE-START-QUIT";
 /// The core could not write the per-user Windows Run entry that starts AIQ at sign-in.
 pub const CORE_LOGIN_START: &str = "AIQ-CORE-LOGIN-START";
 /// AIQ home could not read the store (locked past the busy timeout, or unreadable).
@@ -127,6 +130,7 @@ pub const ALL: &[&str] = &[
     CORE_ALREADY_RUNNING,
     CORE_START_BACKOFF,
     CORE_START_UPDATING,
+    CORE_START_QUIT,
     CORE_LOGIN_START,
     HOME_STORE_READ,
     HOME_CORE_START,

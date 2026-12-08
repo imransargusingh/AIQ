@@ -644,6 +644,17 @@ pub fn pause(on: bool) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// `aiq quit`: stop AIQ until sign-in or AIQ home (the tray menu's Quit AIQ).
+pub fn quit() -> ExitCode {
+    let paths = Paths::from_env();
+    if let Err(e) = aiq_core::control::quit(&paths, CLI_TIMEOUT) {
+        eprintln!("Could not quit AIQ: {e:?}");
+        return ExitCode::from(1);
+    }
+    println!("{}", aiq_tray::QUIT_DONE);
+    ExitCode::SUCCESS
+}
+
 /// `aiq include <folder>`: undo AIQ's automated-session call for a folder ("Include them").
 pub fn include_folder(folder: &str) -> ExitCode {
     let paths = Paths::from_env();

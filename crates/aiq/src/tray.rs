@@ -124,6 +124,15 @@ mod win {
                         CONTROL_TIMEOUT,
                     )
                     .is_ok(),
+                    // The core stops itself cleanly and exits this process (`Dispatch::Quit`). Still here two
+                    // seconds later means it could not be asked: mark AIQ quit and end it, as the icon is gone.
+                    Action::Quit => {
+                        let r = aiq_core::control::quit(&paths, CONTROL_TIMEOUT);
+                        std::thread::sleep(Duration::from_secs(2));
+                        tracing::warn!(reply = ?r, "core.tray_quit_direct");
+                        let _ = aiq_core::autostart::mark_quit(&paths);
+                        std::process::exit(0);
+                    }
                 };
                 shared.lock().unwrap_or_else(|e| e.into_inner()).stale = true;
                 tracing::info!(action = ?a, ok, ms = started.elapsed().as_millis() as u64, "core.tray_action");

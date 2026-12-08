@@ -39,10 +39,13 @@ pub enum Action {
     Pause,
     Resume,
     Hide,
+    /// Stop AIQ until sign-in or AIQ home, after [`quit_confirm`] (Imran 2026-12-08, "Stop until sign-in or Home").
+    Quit,
 }
 
 impl Action {
-    pub const ALL: [Action; 5] = [Action::OpenHome, Action::RunCheck, Action::Pause, Action::Resume, Action::Hide];
+    pub const ALL: [Action; 6] =
+        [Action::OpenHome, Action::RunCheck, Action::Pause, Action::Resume, Action::Hide, Action::Quit];
     /// The menu command id (never 0: TrackPopupMenu returns 0 for "dismissed").
     pub fn id(self) -> u16 {
         Action::ALL.iter().position(|a| *a == self).map_or(0, |i| i as u16 + 1)
@@ -169,7 +172,23 @@ pub fn view(f: &Facts) -> View {
         menu.push(act("Pause tips", Action::Pause, false));
     }
     menu.push(act("Hide this icon (AIQ keeps running)", Action::Hide, false));
+    menu.push(Item::Separator);
+    menu.push(act("Quit AIQ", Action::Quit, false));
     View { visible: !f.hidden, look, tip: cut(tip, MAX_TIP_CHARS), menu }
+}
+
+/// What `aiq quit` prints once AIQ has stopped.
+pub const QUIT_DONE: &str =
+    "AIQ has stopped. It starts again when you sign in to Windows or open AIQ Home. Your prompts are still kept.";
+
+/// The question before Quit AIQ: what stops, how AIQ comes back, and that nothing is lost.
+pub fn quit_confirm() -> Note {
+    Note {
+        title: "Quit AIQ?".into(),
+        body: "Tips and analysis stop until you sign in to Windows or open AIQ Home.\n\nYour prompts are still kept, \
+               so nothing is lost."
+            .into(),
+    }
 }
 
 /// The check's result as a notification: one line, the one thing to do.
@@ -316,9 +335,32 @@ mod tests {
                 "Check for updates",
                 "-",
                 "Pause tips",
-                "Hide this icon (AIQ keeps running)"
+                "Hide this icon (AIQ keeps running)",
+                "-",
+                "Quit AIQ"
             ]
         );
+    }
+
+    #[test]
+    fn quit_is_last_in_every_state_and_its_question_says_how_aiq_comes_back() {
+        for f in [
+            facts(),
+            Facts { gap: Some("some prompts from Copilot didn't arrive, latest 10:42".into()), ..facts() },
+            Facts { paused: true, ..facts() },
+            Facts { tip_waiting: true, update: Some("0.1.91".into()), ..facts() },
+        ] {
+            let v = view(&f);
+            let n = v.menu.len();
+            assert_eq!(v.menu[n - 2], Item::Separator);
+            assert_eq!(v.menu[n - 1], Item::Act { label: "Quit AIQ".into(), action: Action::Quit, default: false });
+        }
+        let q = quit_confirm();
+        assert_eq!(q.title, "Quit AIQ?");
+        for words in ["sign in to Windows", "open AIQ Home", "prompts are still kept"] {
+            assert!(q.body.contains(words), "{words}: {}", q.body);
+            assert!(QUIT_DONE.contains(words), "{words}: {QUIT_DONE}");
+        }
     }
 
     #[test]
@@ -361,7 +403,8 @@ mod tests {
             Facts { tip_waiting: true, ..facts() },
         ] {
             let v = view(&f);
-            let all = format!("{} {}", v.tip, labels(&v).join(" ")).to_lowercase();
+            let q = quit_confirm();
+            let all = format!("{} {} {} {} {QUIT_DONE}", v.tip, labels(&v).join(" "), q.title, q.body).to_lowercase();
             for bad in ["watch", "monitor", "judge", "track"] {
                 assert!(!all.contains(bad), "{bad}: {all}");
             }
