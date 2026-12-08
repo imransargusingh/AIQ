@@ -1,4 +1,4 @@
-//! `aiq team-tips [check] | add <folder> | repo <https-address> | repo built-in | off | auto | sign-in`: see and change
+//! `aiq team-tips [check] | refresh | add <folder> | repo <https-address> | repo built-in | off | auto | sign-in`: see and change
 //! where AIQ gets the team tips file
 //! (aiq.team-tips.v1). Nobody needs these by default: the core downloads the team's file by itself.
 //! Output names habits by id and counts entries; it never prints a tool's name, link or text, so running it
@@ -9,8 +9,7 @@ use aiq_core::team_tips::{self, Status};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str =
-    "Usage: aiq team-tips [check] | add <folder> | repo <https-address> | repo built-in | off | auto | sign-in";
+const USAGE: &str = "Usage: aiq team-tips [check] | refresh | add <folder> | repo <https-address> | repo built-in | off | auto | sign-in";
 
 pub fn cli(rest: &[&str]) -> ExitCode {
     let paths = Paths::from_env();
@@ -21,6 +20,7 @@ pub fn cli(rest: &[&str]) -> ExitCode {
         ["check", ..] | [] => check(&paths),
         ["off" | "remove", ..] => off(&paths),
         ["auto", ..] => auto(&paths),
+        ["refresh", ..] => refresh(&paths),
         ["sign-in", ..] => {
             println!("A sign-in window may open. Finish it there.");
             team_tips::sign_in(&paths);
@@ -59,6 +59,31 @@ fn repo(paths: &Paths, url: Option<&str>) -> ExitCode {
     }
     team_tips::refresh_found(paths);
     check(paths)
+}
+
+/// Get the team's file now instead of waiting for the hourly search (Imran 2026-12-08), then say what happened.
+fn refresh(paths: &Paths) -> ExitCode {
+    let outcome = team_tips::refresh_found(paths);
+    print!("{}", refresh_line(outcome));
+    check(paths)
+}
+
+/// What `aiq team-tips refresh` found, in words. Never the address or a tool's name.
+pub fn refresh_line(outcome: &str) -> String {
+    match outcome {
+        "downloaded" => "Got your team's tips.\n",
+        "updated" => "Got your team's latest tips.\n",
+        "unchanged" => "Up to date. Nothing changed since the last check.\n",
+        "chosen_or_off" => "Nothing to download: team tips come from a folder you chose, or are off.\n",
+        "no_repo" | "none" => "No team tips repo to download from.\n",
+        "no_access" => {
+            "Couldn't reach your team's tips repo. If you're online, sign in once with: aiq team-tips sign-in\n"
+        }
+        "git_missing" => "AIQ needs Git for Windows to get your team's tips.\n",
+        "git_timeout" => "Your team's tips repo took too long to answer. Try again later.\n",
+        _ => "Couldn't get your team's tips just now. Try again later.\n",
+    }
+    .into()
 }
 
 fn auto(paths: &Paths) -> ExitCode {
@@ -190,5 +215,30 @@ how = "more secret words."
         assert!(out.contains("aiq team-tips sign-in"), "{out}");
         let (out, _) = report_from(&Status::NotSet, None, &[], &team_tips::Source::Off, None);
         assert!(out.contains("aiq team-tips auto"), "{out}");
+    }
+
+    #[test]
+    fn refresh_says_what_it_found_in_words() {
+        assert!(refresh_line("unchanged").starts_with("Up to date"));
+        assert!(refresh_line("updated").contains("latest"));
+        assert!(refresh_line("no_access").contains("aiq team-tips sign-in"));
+        assert!(refresh_line("git_timeout").contains("too long"));
+        for o in [
+            "downloaded",
+            "updated",
+            "unchanged",
+            "chosen_or_off",
+            "no_repo",
+            "none",
+            "no_access",
+            "git_missing",
+            "git_timeout",
+            "x",
+        ] {
+            let l = refresh_line(o);
+            // Plain words: no outcome code, no address.
+            assert!(l.ends_with('\n') && !l.contains('_') && !l.contains("http"), "{o}: {l}");
+        }
+        assert_eq!(super::USAGE.matches("refresh").count(), 1);
     }
 }

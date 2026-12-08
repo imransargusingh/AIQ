@@ -78,6 +78,12 @@ export interface TeamTips {
   chosen_repo: string | null;
   /** The folder the person chose. */
   folder: string | null;
+  /** The last search's outcome code (downloaded, updated, unchanged, no_access, git_timeout, ...). */
+  outcome?: string | null;
+  /** When the last search ran (hourly or Refresh now), Unix ms. */
+  checked_ms?: number | null;
+  /** When AIQ's copy last reached the team's repo, Unix ms. */
+  got_ms?: number | null;
 }
 
 export interface TeamTool {

@@ -146,7 +146,7 @@ suggests a next step. To do that, it asks an AI model to read the task.
 
 - AIQ can add a **Tool to try** line naming a tool your team uses. Some builds come with a team repo. You can
   also choose another repo or a folder in Settings, under **Team tips**. AIQ downloads one file,
-  `team-tips.toml`, from that repo every hour with `git`, using the sign-in Git Credential
+  `team-tips.toml`, from that repo every hour (or when you pick **Refresh now**) with `git`, using the sign-in Git Credential
   Manager already keeps for that site. AIQ never sees the sign-in, sends nothing about you, and never
   opens a sign-in window by itself. Without a sign-in or access, nothing is downloaded and tips show
   as usual.
@@ -154,8 +154,8 @@ suggests a next step. To do that, it asks an AI model to read the task.
   on Copilot CLI, VS Code and AIQ home, never on Claude Code.
 - AIQ never uses a `team-tips.toml` it finds by itself in a code folder.
 - Settings, under **Team tips**, shows where the lines come from, lets you choose the repo or folder, and
-  has **Stop using**. In a terminal: `aiq team-tips`, `aiq team-tips repo <address>`, `aiq team-tips add
-  <folder>` and `aiq team-tips off`.
+  has **Refresh now** and **Stop using**. In a terminal: `aiq team-tips`, `aiq team-tips refresh`, `aiq team-tips
+  repo <address>`, `aiq team-tips add <folder>` and `aiq team-tips off`.
 
 ### 4. Nothing else
 

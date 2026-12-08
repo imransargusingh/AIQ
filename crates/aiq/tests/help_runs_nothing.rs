@@ -55,6 +55,7 @@ fn every_command_given_help_prints_its_usage_and_writes_nothing() {
         &["export"],
         &["update", "--now"],
         &["team-tips", "sign-in"],
+        &["team-tips", "refresh"],
         &["include", "somewhere"],
         &["core"],
     ];

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { TeamTips } from "./types";
 
-export type TeamAction = "off" | "auto" | "sign_in" | "use_built_in" | "use_repo" | "choose_folder";
+export type TeamAction = "off" | "auto" | "sign_in" | "refresh" | "use_built_in" | "use_repo" | "choose_folder";
 
 /**
  * Settings > Team tips: where the lines come from (Imran 2026-12-02). The repo built into AIQ (its address is never
