@@ -1525,18 +1525,26 @@ await test("rung guide: steps by kind of work, where you are, your next step ope
   const page = await open("progress", { hash: "#guide" });
   assert.equal(await page.locator("main h1").innerText(), "Rung guide");
   const grid = page.getByRole("table", { name: "Habits by rung step and kind of work" });
-  assert.equal(await grid.getByRole("row").count(), 5, "a header and four steps");
-  // Every pack move shows in each cell its job fits ("any" moves in all four).
+  // A header; steps 1 and 3 each have a band for every kind of work over their four cells; step 4 is on hold.
+  assert.equal(await grid.getByRole("row").count(), 7, "a header, two band rows, three cell rows, one held row");
+  // Imran 2026-12-08: every habit shows once. A habit for every kind of work used to repeat in all four columns.
   const s = JSON.parse(readFileSync(join(fixtures, "progress.json"), "utf8"));
-  const cells = s.guide.reduce((n, m) => n + (m.job === "any" ? 4 : 1), 0);
-  assert.equal(await grid.locator(".gd-pill").count(), cells);
+  assert.equal(await grid.locator(".gd-pill").count(), s.guide.filter((m) => !m.held).length);
+  const shown = await grid.locator(".gd-pill").evaluateAll((ps) => ps.map((p) => p.firstChild.textContent));
+  assert.deepEqual(shown.filter((t, i) => shown.indexOf(t) !== i), [], "no habit twice");
+  assert.equal(await grid.locator(".gd-band").count(), 2);
+  // Factory is on hold: one line from the rung's own meaning, no habit to pick.
+  const held = grid.getByTestId("gd-held");
+  assert.match(await held.innerText(), /Factory: A saved, versioned workflow runs the work, for you and for others\.\s*AIQ can't analyze this rung yet, so it doesn't coach toward it\./);
+  assert.equal(await held.locator(".gd-pill").count(), 0);
+  assert.equal(await grid.getByRole("button", { name: /Save a task you repeat/ }).count(), 0);
   // Each job's cell at its most common rung says so; the first job with a coached next step opens first.
   const head = await grid.getByRole("columnheader", { name: /Write a spec or doc/ }).innerText();
   assert.match(head, /Mostly \s*2\s*Directed/);
   assert.equal(await grid.locator(".gd-cell.here").count(), 2, "one per job with analyzed kinds");
   const side = page.getByRole("complementary", { name: "The habit you picked" });
   assert.match(await side.locator("h2").innerText(), /Keep an instructions file in the repo and point to it/);
-  assert.match(await side.innerText(), /Code a change · \s*3\s*Delegated\s*→\s*4\s*Orchestrated/);
+  assert.match(await side.innerText(), /Every kind of work · \s*3\s*Delegated\s*→\s*4\s*Orchestrated/);
   assert.match(await side.innerText(), /How AIQ notices it: Counts when you give the agent a written brief, spec or instructions file\./);
   // Writing tests took up this habit (seeded growing), so its next step moved on; building or adding a feature still needs it.
   assert.match(await side.innerText(), /Your next step for building or adding a feature/);
@@ -1561,14 +1569,17 @@ await test("rung guide: a Team mark on habits with a team tool, and the picked h
   const tools = [
     tool("written_brief", "Example Rules File", "Keeps your project rules in one file every session reads.", "https://example.com/rules"),
     tool("hand_over_doc", "Example Doc Template", "Gives the agent your team's doc outline."),
+    tool("saved_workflow", "Example Prompt Library", "Shares saved prompts across the team."),
   ];
   const page = await open("progress", {
     hash: "#guide",
     edit: (s) => Object.assign(s.team_tips, { set: true, state: "download", source: "built_in", tools }),
   });
   const grid = page.getByRole("table", { name: "Habits by rung step and kind of work" });
-  // "written_brief" is an "any" move (four cells) and "hand_over_doc" one cell: five marks, one per pill.
-  assert.equal(await grid.locator(".gd-pill .gd-team").count(), 5);
+  // "written_brief" (every kind of work, in its band) and "hand_over_doc" (one cell): one mark each.
+  assert.equal(await grid.locator(".gd-pill .gd-team").count(), 2);
+  // "saved_workflow" is on hold with Factory: its tool keeps a place on the placeholder line.
+  assert.match(await grid.getByTestId("gd-held").innerText(), /Tool to try: Example Prompt Library: Shares saved prompts across the team\./);
   assert.match(await page.locator("main header").innerText(), /Your team has a tool that helps with this habit/);
   // The guide opens on "Keep an instructions file…" (written_brief): its panel names the team's tool.
   const side = page.getByRole("complementary", { name: "The habit you picked" });
@@ -2319,11 +2330,13 @@ await test("Settings: next-step tips auto/on/off, AIQ's self-check stop with Tur
   assert.equal(await page.getByLabel(/On, unless AIQ's guesses are often wrong/).isChecked(), true);
   await page.getByLabel("Off", { exact: true }).check();
   await page.waitForFunction(() => document.querySelector("[role=status]")?.textContent === "Next-step tips: off.");
-  // Every next-step tip has its own switch, by job; one turned off earlier shows unchecked.
+  // Every next-step tip has its own switch, by job; one turned off earlier shows unchecked. A habit on a step on
+  // hold (Factory, Imran 2026-12-08) is never coached, so it has no switch: 28 habits, 27 switches.
   await page.getByText("Choose which next-step tips AIQ may show").click();
   const tips = page.getByRole("group", { name: "Next-step tips AIQ may show" });
   const checks = tips.getByRole("checkbox");
-  assert.equal(await checks.count(), 28);
+  assert.equal(await checks.count(), 27);
+  assert.equal(await tips.getByLabel(/Save a task you repeat/).count(), 0);
   assert.equal(await tips.getByRole("group", { name: "Run or ship it" }).getByRole("checkbox").count(), 6);
   const agentChecks = tips.getByLabel("Put the test command in your instructions file");
   assert.equal(await agentChecks.isChecked(), false);

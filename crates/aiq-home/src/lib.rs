@@ -160,6 +160,9 @@ pub struct GuideMove {
     pub starter: String,
     /// What the analysis counts as doing this habit (pack `counts`).
     pub counts: String,
+    /// Its step is on hold (`coach.held_steps`, Imran 2026-12-08): the guide shows the step as a placeholder,
+    /// not this habit. Sent anyway so a team tool keyed to it still has a place.
+    pub held: bool,
 }
 
 /// The Right now card: the core's trend for the open task, with what Home adds (its task id, kind name).
@@ -1057,7 +1060,7 @@ fn empty(paths: &Paths, pack: &PackV1, now: Now) -> Snapshot {
             guess_auto_off: false,
             tips_off: vec![],
             next_tips: pack
-                .moves
+                .coached_moves()
                 .iter()
                 .map(|m| NextTip {
                     tip_id: aiq_domain::coach::tip_id(&m.move_id),
@@ -1101,6 +1104,7 @@ fn empty(paths: &Paths, pack: &PackV1, now: Now) -> Snapshot {
                 try_this: fill_check(&m.try_this, &check),
                 starter: fill_check(&m.starter, &check),
                 counts: m.counts.clone(),
+                held: pack.coach.held_steps.contains(&m.step),
             })
             .collect(),
         tip_funnel: Default::default(),
@@ -2196,9 +2200,10 @@ fn coach_view(
 ) {
     use aiq_domain::coach;
     let p = &pack.coach;
-    let habits = coach::habits(judged, &pack.moves, now.utc_ms, now.offset_min, p);
-    let skip = coach::skipped(&habits, feedback, &pack.moves, now.utc_ms, p);
-    let rows = coach::type_rows(judged, &pack.moves, flags, &skip, now.utc_ms, p);
+    let moves = pack.coached_moves();
+    let habits = coach::habits(judged, &moves, now.utc_ms, now.offset_min, p);
+    let skip = coach::skipped(&habits, feedback, &moves, now.utc_ms, p);
+    let rows = coach::type_rows(judged, &moves, flags, &skip, now.utc_ms, p);
     let sp = coach::split(judged, &rows, now.utc_ms - WINDOW_DAYS * DAY_MS, now.utc_ms + 1);
     c.split = SplitOut {
         tasks: sp.tasks,
@@ -2274,7 +2279,7 @@ fn coach_view(
         .collect();
     c.habits_imported = judged.iter().any(|t| !t.live);
     let wide: Vec<coach::JudgedTask> = judged.iter().chain(older).cloned().collect();
-    c.habit_changes = coach::habit_changes(&wide, &pack.moves, now.utc_ms)
+    c.habit_changes = coach::habit_changes(&wide, &moves, now.utc_ms)
         .into_iter()
         .map(|h| HabitChangeRow {
             job: h.job,

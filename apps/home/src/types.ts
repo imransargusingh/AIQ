@@ -162,6 +162,8 @@ export interface GuideMove {
   starter: string;
   /** What the analysis counts as doing this habit. */
   counts: string;
+  /** Its step is on hold: the guide shows the step as a placeholder, not this habit (Imran 2026-12-08). */
+  held: boolean;
 }
 
 /** Mirrors crates/aiq-home `Starting`: a session whose first turn hasn't ended, so no estimate yet. */

@@ -258,12 +258,13 @@ impl Cache {
             .collect();
         let tasks: Vec<JudgedTask> = all.into_iter().map(|(t, _)| t).collect();
         let fl = flags(store)?;
-        let habits = coach::habits(&tasks, &pack.moves, now.utc_ms, now.offset_min, p);
+        let moves = pack.coached_moves();
+        let habits = coach::habits(&tasks, &moves, now.utc_ms, now.offset_min, p);
         let milestones = coach::milestones(&tasks, now.utc_ms, p);
         let fb = feedback(store)?;
-        let skip = coach::skipped(&habits, &fb, &pack.moves, now.utc_ms, p);
-        let rows = coach::type_rows(&tasks, &pack.moves, &fl, &skip, now.utc_ms, p);
-        let job_rows = coach::job_rows(&tasks, &pack.moves, &skip, now.utc_ms, p);
+        let skip = coach::skipped(&habits, &fb, &moves, now.utc_ms, p);
+        let rows = coach::type_rows(&tasks, &moves, &fl, &skip, now.utc_ms, p);
+        let job_rows = coach::job_rows(&tasks, &moves, &skip, now.utc_ms, p);
         let guesses = store.type_guesses()?;
         let by_id: BTreeMap<&str, &JudgedTask> = tasks.iter().map(|t| (t.task_id.as_str(), t)).collect();
         let (check, label_check) = self_checks(&guesses, &by_id, &pack.coach);

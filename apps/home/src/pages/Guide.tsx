@@ -5,16 +5,47 @@
 // "You're here", and a habit that is a kind's current next step says so. A habit the team tips file has a tool for
 // carries a "Team" mark, and its panel names the tool (Imran 2026-12-02: every team tool gets a place, not only
 // the ones whose tip fired). Home is AIQ's own window, so it may name the tool; Claude Code never does.
+// Imran 2026-12-08: a habit for every kind of work shows once per step, in a band over the four columns (it
+// used to repeat in each), and a step on hold (Factory) shows one line saying AIQ doesn't coach it yet.
 import { useState } from "react";
 import { RUNGS, jobName, sentence } from "../format";
 import type { GuideMove, Snapshot } from "../types";
 import { Banners, Rung, Title, type Ctx } from "../ui";
-import { TeamToolBox, teamTool } from "../team";
+import { TeamToolBox, TeamToolLine, teamTool } from "../team";
 
 const JOBS = ["code_change", "write_doc", "ask_research", "run_ship"];
 const STEPS = [1, 2, 3, 4];
+/** The band's job id: a habit for every kind of work. */
+const ANY = "any";
 
-const inCell = (g: GuideMove[], job: string, step: number) => g.filter((m) => m.step === step && (m.job === job || m.job === "any"));
+/** One step of the guide: its shared habits (shown once), each job's own habits, or on hold with its habits. */
+export interface GuideRow {
+  step: number;
+  held: boolean;
+  shared: GuideMove[];
+  own: Record<string, GuideMove[]>;
+  heldMoves: GuideMove[];
+}
+
+/** The guide's rows. A habit lands in exactly one place: the band, its job's cell, or a held step. */
+export function guideRows(g: GuideMove[]): GuideRow[] {
+  return STEPS.map((step) => {
+    const at = g.filter((m) => m.step === step);
+    const heldMoves = at.filter((m) => m.held);
+    const live = at.filter((m) => !m.held);
+    return {
+      step,
+      held: at.length > 0 && heldMoves.length === at.length,
+      shared: live.filter((m) => m.job === ANY),
+      own: Object.fromEntries(JOBS.map((j) => [j, live.filter((m) => m.job === j)])),
+      heldMoves,
+    };
+  });
+}
+
+/** Habits that apply to `job` at `step`: its own and the shared ones, never a held one. */
+const fits = (g: GuideMove[], job: string, step: number) =>
+  g.filter((m) => !m.held && m.step === step && (m.job === job || m.job === ANY));
 
 /** A job's most common rung over its analyzed kinds of task (weighted by tasks; ties go lower), or null. */
 export function jobRung(snap: Snapshot, job: string): number | null {
@@ -24,24 +55,29 @@ export function jobRung(snap: Snapshot, job: string): number | null {
   return max === 0 ? null : n.indexOf(max) + 1;
 }
 
-/** Kinds of task in `job` whose next step today is this habit. */
+/** Kinds of task in `job` (every job for a shared habit) whose next step today is this habit. */
 export const nextFor = (snap: Snapshot, m: GuideMove, job: string) =>
-  snap.coaching.kinds.filter((k) => k.job === job && k.state === "coach" && k.next?.move_id === m.move_id);
+  snap.coaching.kinds.filter((k) => (job === ANY || k.job === job) && k.state === "coach" && k.next?.move_id === m.move_id);
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+const where = (j: string) => (j === ANY ? "Every kind of work" : jobName(j));
 
 export function Guide(ctx: Ctx) {
   const { snap, announce } = ctx;
   const g = snap.guide;
+  const rows = guideRows(g);
   // Open on your own next step if there is one, else the first habit of a step you're on, else the first habit.
+  // A shared habit opens as itself (job "any"), so its panel says "Every kind of work".
+  const as = (m: GuideMove, j: string): [GuideMove, string] => [m, m.job === ANY ? ANY : j];
   const first = (): [GuideMove, string] | null => {
-    for (const j of JOBS) for (const m of g) if ((m.job === j || m.job === "any") && nextFor(snap, m, j).length) return [m, j];
+    for (const j of JOBS) for (const s of STEPS) for (const m of fits(g, j, s)) if (nextFor(snap, m, j).length) return as(m, j);
     for (const j of JOBS) {
       const r = jobRung(snap, j);
-      const m = r != null && r < 5 ? inCell(g, j, r)[0] : undefined;
-      if (m) return [m, j];
+      const m = r != null && r < 5 ? fits(g, j, r)[0] : undefined;
+      if (m) return as(m, j);
     }
-    return g[0] ? [g[0], g[0].job === "any" ? JOBS[0] : g[0].job] : null;
+    const m = g.find((x) => !x.held);
+    return m ? as(m, JOBS[0]) : null;
   };
   const [sel, setSel] = useState(first);
   const [copied, setCopied] = useState(false);
@@ -88,48 +124,95 @@ export function Guide(ctx: Ctx) {
                 );
               })}
             </div>
-            {STEPS.map((s) => (
-              <div role="row" className="gd-gr" key={s}>
-                <span role="rowheader" className="gd-sh">
-                  <span aria-hidden="true">
-                    <span className={`gd-r rg-${s}`}>{s}</span> → <span className={`gd-r rg-${s + 1}`}>{s + 1}</span>
-                  </span>
-                  <span className="meta">To {RUNGS[s].name}</span>
-                  <span className="sr">{RUNGS[s - 1].name} to {RUNGS[s].name}</span>
+            {rows.map((row) => {
+              const s = row.step;
+              const label = (
+                <span aria-hidden="true">
+                  <span className={`gd-r rg-${s}`}>{s}</span> → <span className={`gd-r rg-${s + 1}`}>{s + 1}</span>
                 </span>
-                {JOBS.map((j) => {
-                  const here = jobRung(snap, j) === s;
+              );
+              const head = (sub?: string) => (
+                <span role="rowheader" className="gd-sh">
+                  {label}
+                  <span className="meta">To {RUNGS[s].name}</span>
+                  <span className="sr">{RUNGS[s - 1].name} to {RUNGS[s].name}{sub ? `, ${sub}` : ""}</span>
+                </span>
+              );
+              const pills = (ms: GuideMove[], j: string) =>
+                ms.map((x) => {
+                  const on = m?.move_id === x.move_id && mj === j;
+                  const next = nextFor(snap, x, j).length > 0;
                   return (
-                    <span role="cell" key={j} className={here ? "gd-cell here" : "gd-cell"}>
-                      <span className="gd-jn meta" aria-hidden="true">{jobName(j)}</span>
-                      {here && <span className="gd-here meta">You're here</span>}
-                      {inCell(g, j, s).map((x) => {
-                        const on = m?.move_id === x.move_id && mj === j;
-                        const next = nextFor(snap, x, j).length > 0;
-                        return (
-                          <button
-                            key={x.move_id}
-                            className={`gd-pill${on ? " on" : ""}${next ? " next" : ""}`}
-                            aria-pressed={on}
-                            aria-controls="gd-detail"
-                            onClick={() => pick(x, j)}
-                          >
-                            {x.habit}
-                            {teamTool(snap, x.move_id) && <span className="gd-team" title="Your team has a tool for this">Team</span>}
-                            {next && <span className="gd-tag">Your next step</span>}
-                          </button>
-                        );
-                      })}
-                    </span>
+                    <button
+                      key={x.move_id}
+                      className={`gd-pill${on ? " on" : ""}${next ? " next" : ""}`}
+                      aria-pressed={on}
+                      aria-controls="gd-detail"
+                      onClick={() => pick(x, j)}
+                    >
+                      {x.habit}
+                      {teamTool(snap, x.move_id) && <span className="gd-team" title="Your team has a tool for this">Team</span>}
+                      {next && <span className="gd-tag">Your next step</span>}
+                    </button>
                   );
-                })}
-              </div>
-            ))}
+                });
+              if (row.held) {
+                const here = JOBS.filter((j) => jobRung(snap, j) === s);
+                const tools = row.heldMoves.map((x) => teamTool(snap, x.move_id)).filter((t) => t != null);
+                return (
+                  <div role="row" className="gd-gr" key={s}>
+                    {head()}
+                    <span role="cell" aria-colspan={JOBS.length} className="gd-held" data-testid="gd-held">
+                      <span>
+                        <b>{RUNGS[s].name}:</b> {RUNGS[s].means}
+                      </span>
+                      <span className="meta">
+                        AIQ can't analyze this rung yet, so it doesn't coach toward it. Its habits come in a later version.
+                      </span>
+                      {here.length > 0 && <span className="gd-here meta">You're here for {here.map((j) => lower(jobName(j))).join(", ")}</span>}
+                      {tools.map((t) => <TeamToolLine key={t.move_id} t={t} />)}
+                    </span>
+                  </div>
+                );
+              }
+              const cells = JOBS.map((j) => {
+                const here = jobRung(snap, j) === s;
+                return (
+                  <span role="cell" key={j} className={here ? "gd-cell here" : "gd-cell"}>
+                    <span className="gd-jn meta" aria-hidden="true">{jobName(j)}</span>
+                    {here && <span className="gd-here meta">You're here</span>}
+                    {pills(row.own[j], j)}
+                  </span>
+                );
+              });
+              if (row.shared.length === 0)
+                return (
+                  <div role="row" className="gd-gr" key={s}>
+                    {head()}
+                    {cells}
+                  </div>
+                );
+              return [
+                <div role="row" className="gd-gr gd-bandrow" key={`${s}-any`}>
+                  {head("every kind of work")}
+                  <span role="cell" aria-colspan={JOBS.length} className="gd-band">
+                    <span className="meta gd-bandh">Every kind of work</span>
+                    <span className="gd-bandp">{pills(row.shared, ANY)}</span>
+                  </span>
+                </div>,
+                <div role="row" className="gd-gr gd-sub" key={s}>
+                  <span role="rowheader" className="gd-sh">
+                    <span className="sr">{RUNGS[s - 1].name} to {RUNGS[s].name}, by kind of work</span>
+                  </span>
+                  {cells}
+                </div>,
+              ];
+            })}
           </div>
           {m && (
             <aside id="gd-detail" className="card gd-side" aria-label="The habit you picked" aria-live="polite">
               <span className="meta">
-                {jobName(mj)} · <Rung r={m.step} /> → <Rung r={m.step + 1} />
+                {where(mj)} · <Rung r={m.step} /> → <Rung r={m.step + 1} />
               </span>
               <h2 style={{ margin: 0 }}>{m.habit}</h2>
               <p style={{ margin: 0 }}>{sentence(m.why)}</p>

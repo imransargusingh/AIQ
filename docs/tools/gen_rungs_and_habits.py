@@ -106,8 +106,17 @@ def build() -> str:
     named = sum(1 for _, i, _ in live if i != "other")
     others = sum(1 for _, i, _ in live if i == "other")
 
+    held = coach.get("held_steps", [])
+
     def cell(job, step):
-        return [m for m in moves if m["step"] == step and m["job"] in (job, "any")]
+        return [m for m in moves if m["step"] == step and m["job"] in (job, "any") and step not in held]
+
+    def own(job, step):
+        return [m for m in cell(job, step) if m["job"] == job]
+
+    def held_line(step):
+        return (f"**On hold.** AIQ can't analyze {rung[step][0]} yet, so it doesn't coach toward it. Its habits "
+                "come in a later version.")
 
     def cap(s):
         return s[0].upper() + s[1:]
@@ -172,10 +181,9 @@ def build() -> str:
       "AIQ sees it when the logs name a spec or plan file, or the analysis reads it in your prompt. For Code a "
       "change, Write a spec or doc and Run or ship it, the work was also split across sub-agents with the agent "
       "running the checks. For Ask or research, the question was split across sub-agents instead.")
-    w("- **Factory (5).** A saved workflow that others run was used, and the agent ran the checks. AIQ only "
-      f"suggests Factory as a next step for work you have done at least 3 times in the last {coach['window_days']} "
-      "days. **Not readable yet:** AIQ can't yet tell when a saved workflow runs, so no task is placed at Factory "
-      "today.\n")
+    w("- **Factory (5).** A saved workflow that others run was used, and the agent ran the checks. **On hold:** AIQ "
+      "can't yet tell when a saved workflow runs, so no task is placed at Factory, and AIQ doesn't coach toward "
+      "it. The Rung guide shows Factory as one line until it is defined and measured.\n")
     w("*The agent ran the checks* means the agent's last test, build or lint run came after its last edit and did "
       "not fail. A check you ran yourself, or one followed by more edits, doesn't count.\n")
 
@@ -194,7 +202,8 @@ def build() -> str:
       "AIQ couldn't tell enough), AIQ coaches the habit you show least from the next step that has one you "
       f"haven't adopted. It needs at least {coach['recurring_min']} tasks where AIQ could see the habit, and you "
       "must be doing it on half of them or fewer. Uncertain tasks count here, because a habit AIQ saw is still seen "
-      "even when it couldn't place the rung.")
+      "even when it couldn't place the rung. A step on hold (Factory, for now) has no habits to coach, so a Kind "
+      "already at Orchestrated gets no next-rung tip.")
     w("6. **Your answers win, and coaching goes on.** A habit you said doesn't fit a Kind of task is not coached for it, and a tip you turned off or snoozed is not shown. AIQ coaches the Kind's next habit instead, so one answer never stops a Kind's tips.\n")
     w("Habits that ask you to check the output are coached only on tasks where every analysis run answers that the "
       "output was not checked, each at least 60% sure. The same answer drops the task to Assisted. A run can give "
@@ -216,13 +225,19 @@ def build() -> str:
       "work is never hidden.\n")
 
     w("## At a glance\n")
-    w("Each row is one step up the ladder. Each cell lists the habits for that step and kind of work.\n")
-    w("| Step | " + " | ".join(n for _, n in JOBS) + " |")
-    w("|---|" + "---|" * len(JOBS))
+    w("Each row is one step up the ladder. A habit for every kind of work is listed once, in its own column; "
+      "each other cell lists that kind's own habits.\n")
+    w("| Step | Every kind of work | " + " | ".join(n for _, n in JOBS) + " |")
+    w("|---|---|" + "---|" * len(JOBS))
     for s in range(1, 5):
         row = [f"{rung[s - 1][0]} → {rung[s][0]}"]
-        for j, _ in JOBS:
-            row.append("<br>".join(f"• {m['habit']}" for m in cell(j, s)) or "—")
+        if s in held:
+            row += [held_line(s)] + ["—"] * len(JOBS)
+        else:
+            shared = [m for m in moves if m["step"] == s and m["job"] == "any"]
+            row.append("<br>".join(f"• {m['habit']}" for m in shared) or "—")
+            for j, _ in JOBS:
+                row.append("<br>".join(f"• {m['habit']}" for m in own(j, s)) or "—")
         w("| " + " | ".join(row) + " |")
     w("")
 
@@ -264,6 +279,8 @@ def build() -> str:
               + ". Older tasks keep this name until they are analyzed again.\n")
         for s in range(1, 5):
             w(f"### {rung[s - 1][0]} → {rung[s][0]}\n")
+            if s in held:
+                w(held_line(s) + "\n")
             for m in cell(j, s):
                 scope = " *(All kinds of work)*" if m["job"] == "any" else ""
                 w(f"#### {m['habit']}{scope}\n")
