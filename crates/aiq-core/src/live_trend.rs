@@ -15,6 +15,19 @@ use std::collections::BTreeMap;
 /// last day only. simplify: a fixed look-back; upgrade when a task runs past a day.
 pub const LOOK_BACK_MS: i64 = 24 * 3_600_000;
 
+/// How long a turn the agent is still working on keeps its task open with no new event (DC-197). The hooks send
+/// nothing mid-turn (a prompt, then a turn end), so the idle gap alone closed a task whose agent was still at work
+/// after 30 minutes. A turn whose turn end never comes (a window closed mid-turn) shows as working until this.
+// simplify: a fixed ceiling; ceiling RUNNING_TURN_MAX_MS. Upgrade trigger: a measured turn longer than this that
+// a person watched on Right now, or a mid-turn liveness signal (the transcript's write time) becomes readable.
+pub const RUNNING_TURN_MAX_MS: i64 = 6 * 3_600_000;
+
+/// The window a session's last event must fall in for its task to be open: the idle gap after a turn end, or
+/// `RUNNING_TURN_MAX_MS` while the last event is a prompt the agent is still working on.
+pub fn open_window(last_is_prompt: bool, idle_gap_ms: i64) -> i64 {
+    if last_is_prompt { RUNNING_TURN_MAX_MS.max(idle_gap_ms) } else { idle_gap_ms }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StepOut {
     pub turn: u32,
@@ -65,7 +78,8 @@ pub struct LiveTrend {
 }
 
 /// The open task of a session, or None when its last event is more than `idle_gap_ms` before `now_ms` (the
-/// task ended) or the session has no live prompt.
+/// task ended; `RUNNING_TURN_MAX_MS` while the agent is still working on the last prompt) or the session has no
+/// live prompt.
 /// `bars`: the measured label bars (`coaching::label_bars`), so the open task names a Kind exactly when a tip could.
 pub fn open_task(
     store: &Store,
@@ -77,7 +91,7 @@ pub fn open_task(
 ) -> Result<Option<LiveTrend>, StoreError> {
     let evs = store.session_events(surface, session, now_ms - LOOK_BACK_MS)?;
     let Some(last) = evs.last() else { return Ok(None) };
-    if now_ms - last.ts_utc_ms > idle_gap_ms {
+    if now_ms - last.ts_utc_ms > open_window(last.kind == "prompt", idle_gap_ms) {
         return Ok(None);
     }
     // The task's first prompt: the last prompt that came more than the idle gap after the session's activity before

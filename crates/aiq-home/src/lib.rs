@@ -1408,12 +1408,19 @@ fn live(
     // and the card says so. Tips stay with the computer the task runs on.
     let computer =
         if store.has_column("event", "computer").map_err(|e| e.to_string())? { "max(computer)" } else { "NULL" };
+    // A session whose agent is still working on its last prompt stays open past the idle gap (DC-197): the hooks
+    // send nothing mid-turn. `open_task` applies the same windows; this only narrows the sessions it reads.
+    let running = aiq_core::live_trend::open_window(true, gap);
     let mut st = q(store.raw().prepare(&format!(
-        "SELECT surface, surface_session_id, {computer} FROM event WHERE ts_utc_ms >= ?1
-         GROUP BY surface, surface_session_id ORDER BY max(ts_utc_ms) DESC, max(event_id) DESC"
+        "SELECT e.surface, e.surface_session_id, {computer} FROM event e WHERE e.ts_utc_ms >= ?2
+         GROUP BY e.surface, e.surface_session_id
+         HAVING max(e.ts_utc_ms) >= ?1 OR (SELECT x.kind FROM event x WHERE x.surface = e.surface
+             AND x.surface_session_id = e.surface_session_id ORDER BY x.ts_utc_ms DESC, x.event_id DESC LIMIT 1) = 'prompt'
+         ORDER BY max(e.ts_utc_ms) DESC, max(e.event_id) DESC"
     )))?;
     let sessions: Vec<(String, String, Option<String>)> =
-        q(q(st.query_map([now_ms - gap], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))))?.collect::<Result<_, _>>())?;
+        q(q(st.query_map([now_ms - gap, now_ms - running], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))))?
+            .collect::<Result<_, _>>())?;
     let (mut out, mut starting) = (vec![], vec![]);
     for (surface, session, computer) in sessions {
         if out.len() + starting.len() == LIVE_MAX {
