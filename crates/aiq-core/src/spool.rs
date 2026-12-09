@@ -133,6 +133,12 @@ pub fn pending(dir: &Path) -> usize {
     frames(dir).map_or(0, |v| v.len())
 }
 
+/// Bytes of frames waiting in `dir`. An unreadable folder counts as full, so a caller that waits on it never waits
+/// while frames could be dropped.
+pub fn bytes(dir: &Path) -> u64 {
+    frames(dir).map_or(MAX_SPOOL_BYTES, |v| v.iter().map(|(_, n)| n).sum())
+}
+
 /// Frames read from `dir` by `take_frames`. Their files stay until `remove` is called, after the frames are ingested.
 #[derive(Debug, Default)]
 pub struct Taken {

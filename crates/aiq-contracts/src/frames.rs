@@ -56,6 +56,11 @@ pub enum Request {
     Forget {
         token: String,
     },
+    /// "Quit AIQ" (tray menu, `aiq quit`): the core stops and stays stopped until sign-in, AIQ home or a full spool
+    /// (design presence.md, "Quit").
+    Quit {
+        token: String,
+    },
     /// "Include them": the person says a folder AIQ set aside as automated is their own work.
     IncludeFolder {
         token: String,
@@ -107,6 +112,7 @@ impl Request {
             | Request::TakeCardAny { token, .. }
             | Request::Setting { token, .. }
             | Request::Forget { token }
+            | Request::Quit { token }
             | Request::IncludeFolder { token, .. }
             | Request::ForgetItem { token, .. }
             | Request::TipFeedback { token, .. }

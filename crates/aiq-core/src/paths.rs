@@ -98,6 +98,10 @@ impl Paths {
     pub fn pause_flag(&self) -> PathBuf {
         self.data.join("paused")
     }
+    /// The person chose Quit AIQ (`autostart::mark_quit`). Every core start removes it.
+    pub fn quit_flag(&self) -> PathBuf {
+        self.data.join("quit")
+    }
     /// AIQ home's first-run setup finished (design aiq-home-deferred-pages E5). App state, not the
     /// person's data: delete everything keeps it.
     pub fn setup_flag(&self) -> PathBuf {

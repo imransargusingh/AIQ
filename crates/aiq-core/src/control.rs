@@ -73,6 +73,17 @@ pub fn forget_all(paths: &Paths, timeout: Duration) -> Result<(), ControlError> 
     }
 }
 
+/// "Quit AIQ": the core stops and stays stopped until sign-in or AIQ home (design presence.md, "Quit"). When no core
+/// runs, the flag alone keeps a prompt's hook from starting one.
+pub fn quit(paths: &Paths, timeout: Duration) -> Result<(), ControlError> {
+    match ok_reply(ask(paths, timeout, |token| Request::Quit { token })) {
+        Err(ControlError::NotRunning) => {
+            crate::autostart::mark_quit(paths).map_err(|e| ControlError::Io(e.to_string()))
+        }
+        other => other,
+    }
+}
+
 /// Delete one prompt's text (design aiq-home-deferred-pages E3): through the core when it runs, because it
 /// also holds the text in memory; else directly in the store, as nobody else writes while the core is down.
 pub fn forget_item(paths: &Paths, event_id: &str, timeout: Duration) -> Result<(), ControlError> {

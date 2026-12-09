@@ -61,4 +61,15 @@ fn home_starts_one_core_and_never_a_second() {
     // Inside the grace no retry; the state stays failed rather than flipping back to starting.
     let again = ensure_core(&paths, false, &dir.path().join("missing-aiq"), &mut tries);
     assert_eq!(again, (CoreState::Failed, Some("AIQ-HOME-CORE-START".into()), StartOutcome::None));
+
+    // After Quit AIQ, Home starts no core (it is about to close); once the flag is cleared (Home opened again, or
+    // sign-in) it starts one as before.
+    let _ = std::fs::remove_file(paths.start_lock());
+    autostart::mark_quit(&paths).unwrap();
+    let mut tries = 0;
+    let quit = ensure_core(&paths, false, &dir.path().join("missing-aiq"), &mut tries);
+    assert_eq!((quit, tries), ((CoreState::Starting, None, StartOutcome::None), 0));
+    autostart::clear_quit(&paths);
+    let (_, _, outcome) = ensure_core(&paths, false, &dir.path().join("missing-aiq"), &mut tries);
+    assert!(matches!(outcome, StartOutcome::Refused(_)), "{outcome:?}");
 }

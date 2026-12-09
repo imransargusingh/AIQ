@@ -472,6 +472,12 @@ pub fn color_allowed() -> bool {
 
 /// At most one start attempt per 10 s, guarded by a timestamp in a lock file.
 fn maybe_start_core(paths: &Paths) {
+    // The person chose Quit AIQ: the prompt waits in the spool until sign-in or AIQ home starts the core, or the spool
+    // fills enough that waiting could drop one (`autostart::quit_holds`).
+    if aiq_core::autostart::quit_holds(paths) {
+        count(paths, codes::CORE_START_QUIT);
+        return;
+    }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let last = std::fs::read_to_string(paths.start_lock()).ok().and_then(|s| s.trim().parse::<u64>().ok());
     if last.is_some_and(|t| now < t + CORE_START_BACKOFF_S) {

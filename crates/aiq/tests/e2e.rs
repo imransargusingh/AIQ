@@ -313,6 +313,36 @@ fn e2e_core_down_prompt_starts_core_once_core_survives_and_drains_spool() {
 }
 
 #[test]
+fn e2e_quit_stops_the_core_until_it_is_started_again_and_keeps_the_prompts_meanwhile() {
+    // Quit AIQ (tray menu, `aiq quit`; Imran 2026-12-08 "Stop until sign-in or Home"): before this, the next prompt's
+    // hook started the core again at once, so Quit never held.
+    let mut e = Env::new();
+    e.start_core();
+    e.prompt("s", BASE, "p0");
+    e.wait_prompts(1);
+    let o = e.run(&["quit"], b"");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("starts again when you sign in"));
+    let exited = e.core.as_mut().unwrap().wait().unwrap();
+    assert!(exited.success(), "the core stops cleanly: {exited:?}");
+    e.core = None;
+    assert!(e.home().join("quit").exists());
+    // A prompt while quit waits in the spool and starts no core.
+    let o = e.prompt("s", R1, "p1");
+    assert!(o.status.success() && o.stdout.is_empty());
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(e.status().contains("not running"), "AIQ stays quit: {}", e.status());
+    let errs = std::fs::read_to_string(e.home().join("hook-errors.log")).unwrap_or_default();
+    assert!(errs.lines().any(|l| l == "AIQ-CORE-START-QUIT"), "{errs}");
+    assert_eq!(spooled(&e.home()).len(), 1, "the prompt is kept");
+    // Signing in or opening AIQ home starts a core: AIQ is no longer quit, and it takes the kept prompt.
+    e.start_core();
+    e.wait_prompts(2);
+    assert!(!e.home().join("quit").exists(), "a core start ends the quit");
+    e.stop_core();
+}
+
+#[test]
 fn e2e_core_down_prompt_during_an_update_swap_starts_no_core_then_does_after() {
     // DC-071: a core a hook starts while upgrade.ps1 swaps the exes holds aiq.exe and fails the install.
     let e = Env::new();

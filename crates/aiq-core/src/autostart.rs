@@ -118,6 +118,33 @@ pub fn spawn_core(exe: &Path) -> std::io::Result<()> {
     }
 }
 
+/// While AIQ is quit, a hook starts the core again once the spool holds this much: half its size, so the prompts
+/// typed meanwhile are never the oldest frames the spool drops (`spool::append_frame`).
+pub const QUIT_SPOOL_LIMIT: u64 = crate::spool::MAX_SPOOL_BYTES / 2;
+
+/// The person chose Quit AIQ (tray menu or `aiq quit`; Imran 2026-12-08, "Stop until sign-in or Home"). Written by
+/// the core as it stops. Until a core starts again and removes it, a prompt's hook keeps the prompt in the spool and
+/// does not start the core (`quit_holds`). AIQ starts again at sign-in, when AIQ home opens, with an explicit
+/// `aiq` command that needs the core, or early once the spool reaches [`QUIT_SPOOL_LIMIT`].
+pub fn mark_quit(paths: &Paths) -> std::io::Result<()> {
+    paths.ensure_dirs()?;
+    crate::paths::write_user_only(&paths.quit_flag(), now_s().to_string().as_bytes())
+}
+
+pub fn quit_set(paths: &Paths) -> bool {
+    paths.quit_flag().exists()
+}
+
+/// AIQ starts again: any core start, and AIQ home when it opens (before it looks for the core).
+pub fn clear_quit(paths: &Paths) {
+    let _ = std::fs::remove_file(paths.quit_flag());
+}
+
+/// True while a hook should leave the core stopped: AIQ is quit and the spool still has room to spare.
+pub fn quit_holds(paths: &Paths) -> bool {
+    quit_set(paths) && crate::spool::bytes(&paths.spool_dir()) < QUIT_SPOOL_LIMIT
+}
+
 /// The Run entry's name under HKCU\Software\Microsoft\Windows\CurrentVersion\Run.
 pub const RUN_VALUE: &str = "AIQ";
 #[cfg(windows)]
@@ -236,6 +263,25 @@ mod reg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quit_holds_the_core_until_cleared_or_the_spool_reaches_half_its_size() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = Paths::at(d.path());
+        assert!(!quit_holds(&paths), "never quit: a hook starts the core as before");
+        mark_quit(&paths).unwrap();
+        assert!(quit_holds(&paths), "quit with an empty spool: stay stopped");
+        let line = "x".repeat(64 * 1024);
+        for i in 0..7 {
+            crate::spool::append_frame(&paths.spool_dir(), &format!("e{i}"), &line, crate::spool::MAX_SPOOL_BYTES)
+                .unwrap();
+        }
+        assert!(quit_holds(&paths), "7 x 64 KB is under half the spool");
+        crate::spool::append_frame(&paths.spool_dir(), "e7", &line, crate::spool::MAX_SPOOL_BYTES).unwrap();
+        assert!(!quit_holds(&paths), "half full: start the core before any prompt could be dropped");
+        clear_quit(&paths);
+        assert!(!quit_set(&paths));
+    }
 
     fn probe() -> Probe {
         Probe { answered: false, lock_held: false, error_file: false, last_start_s: None, now_s: 1000, tries: 0 }
