@@ -677,12 +677,46 @@ fn live_trend_goes_when_the_task_ends_or_is_switched_off() {
     let p = Paths::at(d.path());
     coaching(&p);
     let mut seed = open_task(&p);
+    seed.stop("copilot-cli", "live1", NOW - MIN / 2); // the agent finished prompt 5
     let later = Now { utc_ms: NOW + 31 * MIN, offset_min: 0 };
     assert!(snapshot(&p, &BundledPack.load().unwrap(), later).live.is_empty(), "idle gap passed: the task ended");
     seed.setting("live_trend", "off", NOW - MIN);
     seed.prompt("claude-code", "cc9", NOW - MIN, Some(AIQ), "write tests for the export");
     let off = snap(&p);
     assert!(off.live.is_empty() && off.starting.is_empty(), "switched off: no open or starting task");
+}
+
+/// Imran 2026-12-09 (DC-197): Right now said nothing was in progress while Claude Code worked. The hooks send a
+/// prompt and a turn end, nothing in between, so the idle gap closed a task 30 minutes into a turn the agent was
+/// still working on. 14% of the laptop's turns in 30 days (126 of 904) ran past 30 minutes. A running turn keeps its
+/// task open up to `RUNNING_TURN_MAX_MS`; a finished turn still ends the task one idle gap after it.
+#[test]
+fn right_now_keeps_a_task_whose_agent_is_still_working_past_the_idle_gap() {
+    use aiq_core::live_trend::RUNNING_TURN_MAX_MS;
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    coaching(&p);
+    let mut s = open_task(&p); // Copilot: the agent on prompt 5, sent a minute ago
+    // Claude Code: a first turn running for 50 minutes, and a later turn of another session running for 45.
+    s.prompt("claude-code", "long1", NOW - 50 * MIN, Some(AIQ), "port the importer and run its tests");
+    s.prompt("claude-code", "long2", NOW - 80 * MIN, Some(AIQ), "fix the date parser in src/parse.rs");
+    s.stop("claude-code", "long2", NOW - 70 * MIN);
+    s.prompt("claude-code", "long2", NOW - 45 * MIN, Some(AIQ), "now the time zone cases");
+    // Ended: its last turn finished 40 minutes ago. Abandoned: a prompt with no turn end, past the ceiling.
+    s.prompt("claude-code", "done", NOW - 50 * MIN, Some(AIQ), "rename the module");
+    s.stop("claude-code", "done", NOW - 40 * MIN);
+    s.prompt("claude-code", "gone", NOW - RUNNING_TURN_MAX_MS - MIN, Some(AIQ), "write tests for the export");
+    drop(s);
+    let snap = snap(&p);
+    let open: Vec<(&str, bool)> = snap.live.iter().map(|l| (l.trend.session.as_str(), l.trend.working)).collect();
+    assert_eq!(open, [("live1", true), ("long2", true)], "the 45-minute turn is still in progress");
+    let starting: Vec<(&str, i64)> = snap.starting.iter().map(|x| (x.surface.as_str(), x.first_ms)).collect();
+    assert_eq!(starting, [("claude-code", NOW - 50 * MIN)], "the 50-minute first turn is still starting");
+    assert!(snap.starting.iter().all(|x| x.working));
+    // Past the ceiling, the running turns go too.
+    let later = Now { utc_ms: NOW + RUNNING_TURN_MAX_MS, offset_min: 0 };
+    let after = snapshot(&p, &BundledPack.load().unwrap(), later);
+    assert!(after.live.is_empty() && after.starting.is_empty(), "{:?} {:?}", after.live.len(), after.starting);
 }
 
 /// The Set aside list (design aiq-home-app D11): per folder, the sessions AIQ still leaves out (live and imported) and the newest one, the

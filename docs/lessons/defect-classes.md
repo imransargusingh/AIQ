@@ -93,6 +93,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-53 | DC-191 | A Copilot sub-agent session already open when AIQ is updated was stored as the person's before rule NOLOG; Home leaves it out once its first turn end reads `no_log`, but until then it can show on the Right now card. | AIQ updates while a `/fleet` run is going: its sub-agents may show as open tasks for one turn. |
 | P-54 | DC-192 | The history readers (`projects::TranscriptTurns`, `copilot_log::LogTurns`) apply what the live core decides from a turn's own record and its words. What only the live core knows is not applied to history: rule AGENT (a session that another session the store holds started), a project message a later session was handed again (counted once live), and rule FAST (a log read whole names each turn's writer, so it never runs there). A session imported before a folder was counted ("Count this folder") is read again only when it was set aside. | A history holds a sub-agent session whose brief names its parent's session, or a project message handed to two sessions: the import counts it as the person's. |
 | P-55 | DC-195 | That a Windows folder listing over Remote Desktop's drive link brings each file's size with it in a few trips is read from Rust's documentation of `DirEntry::metadata` (no extra system call on Windows), not measured on a Devbox. The laptop's file times will show it after the release: the Devbox's files should arrive about a minute apart again. | The drive link answers a listing one file at a time: a pass still grows with the history, though by one trip per file instead of two. |
+| P-56 | DC-197 | The analysis queue closes a task one idle gap after its last prompt or turn end, as Right now did: a turn still running past 30 minutes can be analyzed before its turn end records what the agent did, and a turn end with no new prompt does not send the task back for analysis. | A turn runs longer than 30 minutes and its edits come at the end: the task is analyzed from its earlier turns only. |
 
 ---
 
@@ -3551,3 +3552,29 @@ an area, read its rows here: they are what earlier work knew and left.
   were run red on the old pack and page (2026-12-08, main at 260891b).
 - **Rule:** a grid shows each item once: an item that belongs to every column gets its own band. A rung's coaching
   waits until the rung is defined and something can measure it; until then its step is held, not filled.
+### DC-197 — A turn the agent is still working on read as idle, because the hooks send nothing mid-turn
+- **Signature:** 2026-12-09, laptop, AIQ 0.1.91. The person asked why Right now said nothing was in progress while
+  Claude Code worked on several tasks. Measured that day (read-only, the laptop's store and Claude Code's transcripts):
+  no Claude Code session ran on the laptop at that time except a check started after the question, and AIQ had
+  recorded every typed prompt of the day, so that report came from work running off the laptop (`accepted(cloud
+  sessions run off this computer, so no hook of AIQ's fires for them)`). Reading the Right now code for it found a real gap:
+  the hooks send a prompt and a turn end, nothing in between, and `open_task` and Home's `live` closed a session
+  whose last event was older than the idle gap (30 minutes), even when that event was a prompt the agent was still
+  working on. In 30 days on the laptop (every computer), 126 of 904 turns (14%) ran past 30 minutes: Claude Code 12
+  of 63, Copilot CLI 108 of 753, VS Code 6 of 88. Each of those vanished from Right now, and from the status line's
+  trend, while it ran.
+- **Why it survives:** every Right now test's running turn was minutes old, and the idle-gap test
+  (`live_trend_goes_when_the_task_ends_or_is_switched_off`) moved the clock 31 minutes past a prompt with no turn end
+  and called the task ended, so it asserted the gap. Ordinary turns end in seconds; long turns are agentic and
+  `/fleet` work, where the person is away from the card.
+- **Sweep:** every reader of the idle gap on live events: `live_trend::open_task` (Home's Right now and the core's
+  status-line trend) and Home's `live` session list now share `live_trend::open_window`. The Task list's split rule
+  (`split_tasks`) only joins prompts, and a long turn's next prompt counts from its turn end (DC-073), so it is
+  unaffected. The analysis queue (`judge::queue`, `t.last_ms + gap`) has the same shape: `open(P-56)`.
+- **Control (tests):** `right_now_keeps_a_task_whose_agent_is_still_working_past_the_idle_gap` in
+  crates/aiq-home/tests/snapshot.rs seeds a first turn running 50 minutes, a later turn running 45 minutes, a finished
+  turn and an abandoned prompt past `RUNNING_TURN_MAX_MS`; it fails on the old code (run red 2026-12-09 at 1680b06).
+  The idle-gap test now ends the turn before moving the clock.
+- **Rule:** when a signal arrives only at the edges of an activity (start, end), "no event for a while" means idle
+  only after an end. Between a start and its end, absence is the activity itself: bound it by a ceiling sized from
+  measured durations, never by the idle gap.
