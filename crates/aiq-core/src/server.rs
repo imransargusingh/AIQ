@@ -170,6 +170,7 @@ pub fn run_with(
         svc.set_label_requester(l);
     }
     svc.set_pause_flag(paths.pause_flag());
+    svc.set_data_dir(paths.data.clone());
     if let Some(t) = task_list {
         svc.set_task_list(t);
     }

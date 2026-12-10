@@ -288,3 +288,24 @@ fn copilot_status_line_says_analysis_is_stuck_until_the_tool_is_signed_in_again(
     h.prompt("copilot-cli", "cp", "next day");
     assert!(!matches!(h.cp_turn_end("cp"), Some(TipLineOut::Notice(_))), "stale after a day");
 }
+
+/// DC-200: on the laptop, 2026-12-10, Claude Code's last analysis call worked at 00:03 and its stored sign-in ran out
+/// later with no task waiting, so the status line said nothing until 20:34. The hourly sign-in check now decides it
+/// when it is newer than the newest call, and a check that finds it signed in again clears it without a task.
+#[test]
+fn copilot_status_line_says_a_sign_in_the_hourly_check_found_signed_out() {
+    let mut h = H::new();
+    let data = h.path.parent().unwrap().to_path_buf();
+    let paths = aiq_core::paths::Paths { data: data.clone(), runtime: data.clone() };
+    h.svc.set_data_dir(data);
+    Store::open(&h.path).unwrap().set_setting("judge", "auto", h.now()).unwrap();
+    judge_call(&h, "c1", "claude-code", "ok");
+    h.advance(20 * 3_600_000);
+    aiq_core::analysis_health::note_sign_in(&paths, "claude-code", false, h.now());
+    h.prompt("copilot-cli", "cp", "fix the flaky login test");
+    assert_eq!(h.cp_turn_end("cp"), Some(TipLineOut::Notice(STUCK.into())), "said within the hour, no task needed");
+    h.advance(3_600_000);
+    aiq_core::analysis_health::note_sign_in(&paths, "claude-code", true, h.now());
+    h.prompt("copilot-cli", "cp", "and the retry path");
+    assert!(!matches!(h.cp_turn_end("cp"), Some(TipLineOut::Notice(_))), "signed in again: the check clears it");
+}

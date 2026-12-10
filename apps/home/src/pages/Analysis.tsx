@@ -79,7 +79,9 @@ export function AnalysisCard({ snap, go, project }: Pick<Ctx, "snap" | "go" | "p
       <>
         <div className="hl"><span style={{ font: "var(--t-title)" }}>Analysis can't run</span></div>
         <p data-testid="analysis-why">
-          {plural(a.waiting, "task")} wait. AIQ catches up by itself once {TOOL[a.blocked.tool]} works again.
+          {a.waiting > 0
+            ? `${plural(a.waiting, "task")} wait. AIQ catches up by itself once ${TOOL[a.blocked.tool]} works again.`
+            : `Nothing waits yet. New tasks are analyzed once ${TOOL[a.blocked.tool]} works again.`}
         </p>
       </>
     );

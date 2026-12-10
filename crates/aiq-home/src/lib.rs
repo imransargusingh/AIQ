@@ -600,9 +600,15 @@ pub fn analysis_state(
         .collect();
     let waiting = pending.len() as u32;
     let analyzed = tasks.iter().filter(|t| t.judgment.is_some()).count() as u32;
+    // A tool blocks when work waits on it, or, signed out or not found, when the person used it in the window: a
+    // sign-in that runs out with nothing waiting is said now, not when the next task needs it hours later (DC-200).
+    // A tool nobody here uses never blocks (field report: Claude Code shown to a Copilot-only person, #128).
+    let used = |p: &str| tasks.iter().any(|t| t.computer.is_none() && analysis_provider(&t.tool) == Some(p));
     let blocked = down
         .iter()
-        .find(|(p, _, _)| pending.iter().any(|t| analysis_provider(&t.tool) == Some(p.as_str())))
+        .find(|(p, why, _)| {
+            pending.iter().any(|t| analysis_provider(&t.tool) == Some(p.as_str())) || (why != "failing" && used(p))
+        })
         .map(|(p, o, since)| Blocked { tool: p.clone(), why: o.clone(), since_ms: *since });
     let left = daily.saturating_sub(today);
     let done_by_ms = (waiting > 0 && daily > 0).then(|| {
@@ -1149,12 +1155,19 @@ fn read(db: &std::path::Path, pack: &PackV1, now: Now, started: Instant, s: &mut
     // The first read takes the read lock; time to here is open + lock wait (IO1: measured, not guessed).
     q(c.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0)))?;
     s.status.open_ms = started.elapsed().as_millis() as u64;
-    let out = read_in_tx(&store, pack, now, s);
+    let health = db.parent().and_then(aiq_core::analysis_health::read_in);
+    let out = read_in_tx(&store, pack, now, health.as_ref(), s);
     let _ = c.execute_batch("COMMIT");
     out
 }
 
-fn read_in_tx(store: &Store, pack: &PackV1, now: Now, s: &mut Snapshot) -> R<()> {
+fn read_in_tx(
+    store: &Store,
+    pack: &PackV1,
+    now: Now,
+    health: Option<&aiq_core::analysis_health::Health>,
+    s: &mut Snapshot,
+) -> R<()> {
     let c = store.raw();
     s.tip_funnel = aiq_core::funnel::tip_funnels(store, now).map_err(|e| e.to_string())?;
     let window_start = now.utc_ms - WINDOW_DAYS * DAY_MS;
@@ -1243,6 +1256,7 @@ fn read_in_tx(store: &Store, pack: &PackV1, now: Now, s: &mut Snapshot) -> R<()>
         let week = store.judge_calls_since(now.utc_ms - 7 * DAY_MS).map_err(|e| e.to_string())?;
         let newest = store.newest_judge_call_per_provider().map_err(|e| e.to_string())?;
         let down = store.tools_down().map_err(|e| e.to_string())?;
+        let down = aiq_core::analysis_health::with_sign_in(down, &newest, health);
         s.home.analysis = analysis_state(
             &tasks,
             &week,
@@ -2524,6 +2538,19 @@ mod analysis_tests {
         let c = state(&tasks, &[], &[("copilot-cli", "ok", NOW - 60_000)], 1);
         assert_eq!(c.state, "working");
         assert!(!c.start, "a call ran in the last 10 minutes");
+    }
+
+    /// DC-200: signed out with nothing waiting (every Claude Code task already analyzed) still blocks, for a person
+    /// who uses the tool here; for one who doesn't, it never does.
+    #[test]
+    fn a_signed_out_tool_the_person_uses_blocks_even_when_nothing_waits() {
+        let claude = vec![task("c", "claude-code", NOW - DAY_MS, true)];
+        let down = &[("claude-code", "not_signed_in", NOW - 60_000)];
+        let a = state(&claude, &[], down, 0);
+        assert_eq!((a.state, a.waiting), ("blocked", 0));
+        assert_eq!(a.blocked.map(|b| b.why), Some("not_signed_in".to_owned()));
+        let copilot_only = vec![task("a", "copilot-cli", NOW - DAY_MS, true)];
+        assert_eq!(state(&copilot_only, &[], down, 0).blocked, None, "a tool nobody here uses never blocks");
     }
 
     #[test]

@@ -99,7 +99,7 @@ suggests a next step. To do that, it asks an AI model to read the task.
   Copilot tasks go to your Copilot CLI. Claude Code tasks go to your Claude Code. AIQ never sends a
   task to a different provider. If the tool is not available, the task waits.
 - **AIQ never reads or stores your sign-in.** It runs your own copy of the tool, which signs in as it
-  normally does.
+  normally does. Once an hour AIQ runs `claude auth status` and keeps only whether it said signed in.
 - **Sealed calls.** The analysis call runs with no tools, none of your plugins or MCP servers, and no
   project instructions, so it cannot act on your computer or repos. A Copilot analysis call runs in its
   own empty AIQ folder, which AIQ deletes after reading the answer (to keep them instead:

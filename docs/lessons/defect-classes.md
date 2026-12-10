@@ -3629,3 +3629,24 @@ an area, read its rows here: they are what earlier work knew and left.
   Code's two expired-sign-in wordings.
 - **Rule:** a log reader parses with the writer's own function, and its test writes lines with that writer's current
   format, never a hand-typed old one.
+
+### DC-200 — A failure said only when work needs the tool, so it waits for the next task to be noticed
+- **Signature:** 2026-12-10, laptop, AIQ 0.1.92. Claude Code's last analysis call worked at 00:03Z; the stored sign-in
+  the `claude` command line reads ran out later the same day while the Claude desktop app's windows kept working
+  (the app renews its own sign-in in memory). No Claude Code task waited, so no call ran and nothing said so until a
+  task needed analysis at 20:34Z; the banner and the status line both key on the newest analysis call. Once Imran
+  signed in, a banner with nothing waiting would also have stayed until the next task, for the same reason.
+- **Why it survives:** every reader of "can this tool run?" (`Store::tools_down`, `stuck_note`, Home's
+  `analysis_state`) reads analysis calls, and analysis calls happen only when a task waits; the tests fed calls, so
+  "no task, no news" was never a case.
+- **Sweep:** Copilot CLI has no sign-in check AIQ can run without a request `accepted(Copilot's own sign-in is a
+  GitHub sign-in that rarely runs out; revisit when a Copilot sign-out goes unsaid)`; the Copilot pick already checks
+  `--version` (DC-067). Readers moved to `analysis_health::with_sign_in`: Home's snapshot and `stuck_note`. The judge
+  run's own `tools_down` reads only `failing` and is unchanged.
+- **Control (tests):** `a_sign_in_check_newer_than_the_newest_call_decides_whether_the_tool_is_signed_out`
+  (crates/aiq-core/src/analysis_health.rs), `a_run_asks_claude_code_whether_it_is_signed_in_once_an_hour_and_keeps_the_answer`
+  and `claude_auth_status_is_read_from_its_logged_in_field` (crates/aiq/src/judge.rs),
+  `a_signed_out_tool_the_person_uses_blocks_even_when_nothing_waits` (crates/aiq-home/src/lib.rs),
+  `copilot_status_line_says_a_sign_in_the_hourly_check_found_signed_out` (crates/aiq-core/tests/milestone_note.rs),
+  and the e2e case for a banner with nothing waiting. The Home and status-line tests fail on ca7ae66.
+- **Rule:** a "can this run?" signal is measured on its own cadence, not only as a side effect of doing the work.
