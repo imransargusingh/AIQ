@@ -215,13 +215,17 @@ pub fn judge_log_reply(log: &str, task_id: &str) -> Option<String> {
     let items: Vec<String> = serde_json::from_str(list).ok()?;
     let last = items.last()?.trim();
     let (outcome, words) = last.split_once(' ').unwrap_or((last, ""));
-    let why = match (outcome, aiq_contracts::judge::why_code(words)) {
+    // Since DC-161 the cause word is followed by the call's shape (`signed_out exit=1 out=1251 err=0`): read the word
+    // through the same parser the log was written with, or every shaped line reads as "other" (DC-199).
+    let cause = aiq_contracts::judge::cause_and_shape(words);
+    let word = cause.split_whitespace().next().unwrap_or("none");
+    let why = match (outcome, aiq_contracts::judge::why_code(word)) {
         ("timeout", _) => "It didn't answer in time.",
         (_, "not_sealed") => "It loaded a tool or server AIQ doesn't allow, so AIQ set the answer aside.",
         (_, "model_unavailable") => "The model AIQ asked for isn't available to this account.",
         (_, "rate_limited") => "It asked AIQ to slow down (too many requests).",
         (_, "quota") => "This account's allowance of requests is used up for now.",
-        (_, "signed_out") => "It isn't signed in.",
+        (_, "signed_out" | "sign_in_expired") => "It isn't signed in.",
         (_, "network") => "It couldn't reach the network.",
         (_, "bad_option") => "It didn't accept AIQ's options. An update to AIQ or the tool may fix this.",
         (_, "local_folder") => "AIQ couldn't prepare its work folder on this computer.",

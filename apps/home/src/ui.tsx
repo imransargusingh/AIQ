@@ -147,7 +147,8 @@ function AnalysisBlocked({ snap, announce }: Pick<Ctx, "snap" | "announce">) {
       <div className="grow">
         <b>{out ? `${TOOL_NAME[b.tool]} is signed out, so AIQ can't analyze your tasks.` : `AIQ can't run ${TOOL_NAME[b.tool]}, so it can't analyze your tasks.`}</b>{" "}
         Since {sinceWords(b.since_ms, snap.now_ms, snap.offset_min)}.{" "}
-        {plural(a.waiting, "task")} wait.{" "}
+        {/* DC-200: an hourly sign-in check can find it signed out before any task waits. */}
+        {a.waiting > 0 && <>{plural(a.waiting, "task")} wait.{" "}</>}
         {out
           ? "A window that is already open can keep working; AIQ needs a fresh sign-in. Sign in once and AIQ catches up by itself."
           : live

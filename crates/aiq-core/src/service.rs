@@ -182,6 +182,8 @@ pub struct Service<C: Clock> {
     copilot_home: Option<std::path::PathBuf>,
     /// The pause file (`Paths::pause_flag`), the one switch that AIQ home, the hooks and the status line read too.
     pause_flag: Option<std::path::PathBuf>,
+    /// The data folder, for `analysis-health.json`'s sign-in checks (DC-200). None in tests that don't set it.
+    data_dir: Option<std::path::PathBuf>,
     /// The one list of counted tasks (`coaching::TaskList`); None reads every analysis.
     task_list: Option<coaching::TaskList>,
     /// How far each live Copilot session's log has been read (bounded; a forgotten session is read again
@@ -517,6 +519,7 @@ impl<C: Clock> Service<C> {
             label_wait: Default::default(),
             copilot_home: None,
             pause_flag: None,
+            data_dir: None,
             task_list: None,
             log_offsets: Default::default(),
         };
@@ -562,6 +565,10 @@ impl<C: Clock> Service<C> {
 
     /// The pause file is the switch (DC-185): wired, `paused()` reads it at every call and `set("paused")` writes it.
     /// A pause or resume whose ask never reached the core is followed at the next event, not at the next core start.
+    pub fn set_data_dir(&mut self, dir: std::path::PathBuf) {
+        self.data_dir = Some(dir);
+    }
+
     pub fn set_pause_flag(&mut self, flag: std::path::PathBuf) {
         self.pause_flag = Some(flag);
     }
@@ -2772,10 +2779,14 @@ impl<C: Clock> Service<C> {
         }
         let now = self.clock.now().utc_ms;
         let newest = self.store.newest_judge_call_per_provider()?;
-        Ok(self.store.tools_down()?.into_iter().find_map(|(provider, why, _)| {
+        let health = self.data_dir.as_deref().and_then(crate::analysis_health::read_in);
+        let down = crate::analysis_health::with_sign_in(self.store.tools_down()?, &newest, health.as_ref());
+        Ok(down.into_iter().find_map(|(provider, why, _)| {
             // The judge retries a down tool every 10 minutes while work waits; no call for a day means none waits.
-            let last = newest.iter().find(|(p, _, _)| *p == provider).map_or(0, |(_, _, at)| *at);
-            (now - last < STUCK_FRESH_MS).then(|| stuck_note_text(&provider, &why))
+            // The hourly sign-in check is fresh news too, with or without a task (DC-200).
+            let call = newest.iter().find(|(p, _, _)| *p == provider).map_or(0, |(_, _, at)| *at);
+            let check = health.as_ref().and_then(|h| h.sign_in.get(&provider)).map_or(0, |c| c.utc_ms);
+            (now - call.max(check) < STUCK_FRESH_MS).then(|| stuck_note_text(&provider, &why))
         }))
     }
 

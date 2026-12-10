@@ -126,7 +126,9 @@ tips. Tips start with a yellow **AIQ tip:** label.
   ```
 
   If the tool AIQ analyzes through is signed out or missing, the status line says so at each turn end, and AIQ
-  home shows a banner with one button, until analysis runs again:
+  home shows a banner with one button, until analysis runs again. AIQ asks Claude Code whether it is signed in once
+  an hour (`claude auth status`, no analysis request), so a sign-in that runs out is said within the hour, even when
+  no task is waiting:
 
   ```
   AIQ can't analyze your tasks: Claude Code is signed out · run claude, then /login

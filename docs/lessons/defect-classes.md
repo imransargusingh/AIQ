@@ -3606,3 +3606,47 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Rule:** a duty of the long-running process (update, analysis, sync) is scheduled by that process at the cadence
   the person is promised. A window may make it sooner, never be the only reason it runs; test the cadence with the
   window closed.
+
+### DC-199 — A log line read by a parser older than the line's format
+- **Signature:** 2026-12-10, laptop, AIQ 0.1.92. Home said Claude Code wasn't signed in while Imran was working in the
+  Claude desktop app. Measured: the headless `claude` command (2.1.316, first on PATH) answered "Failed to authenticate:
+  OAuth session expired and could not be refreshed" to AIQ's call and to a plain call; the desktop app's own Claude Code
+  kept its own sign-in. So the banner was right. Two gaps showed while proving it: (1) judge.log wrote the cause word
+  `signed_out` for an expired sign-in and for a never-made one alike, so the log could not say which; (2) the task page
+  read judge.log's `failed` line through `why_code` on the whole tail, and since DC-161 that tail carries the call's
+  shape (`signed_out exit=1 out=1251 err=0`), which matches no word, so every shaped failure read "It stopped with an
+  error AIQ has no name for yet."
+- **Why it survives:** the task page's test fed lines in the pre-DC-161 form (`error rate_limited`), so it kept passing
+  after the writer added the shape; the diagnostics reader was moved to `cause_and_shape` with DC-161 and the page's
+  reader was not.
+- **Sweep:** every reader of judge.log and label.log `failed`/`why` lines: `crates/aiq-home/src/diagnostics.rs` already
+  uses `cause_and_shape`; `crates/aiq-home/src/detail.rs` fixed here; no other Rust or TypeScript code parses those lines.
+  The cause list itself: `sign_in_expired` added for "could not be refreshed", "session expired", "token expired",
+  "token has expired", "login expired"; the page shows it with the same sentence as `signed_out`.
+- **Control (tests):** `every_cause_word_a_log_can_hold_has_a_sentence_on_the_task_page` (crates/aiq-home/src/lib.rs)
+  writes every cause word the way judge.log does, with its shape, and asserts each has its own sentence and only
+  `other` reads as unnamed; red on ca7ae66. `why_code_names_the_cause_and_never_returns_the_text` now holds Claude
+  Code's two expired-sign-in wordings.
+- **Rule:** a log reader parses with the writer's own function, and its test writes lines with that writer's current
+  format, never a hand-typed old one.
+
+### DC-200 — A failure said only when work needs the tool, so it waits for the next task to be noticed
+- **Signature:** 2026-12-10, laptop, AIQ 0.1.92. Claude Code's last analysis call worked at 00:03Z; the stored sign-in
+  the `claude` command line reads ran out later the same day while the Claude desktop app's windows kept working
+  (the app renews its own sign-in in memory). No Claude Code task waited, so no call ran and nothing said so until a
+  task needed analysis at 20:34Z; the banner and the status line both key on the newest analysis call. Once Imran
+  signed in, a banner with nothing waiting would also have stayed until the next task, for the same reason.
+- **Why it survives:** every reader of "can this tool run?" (`Store::tools_down`, `stuck_note`, Home's
+  `analysis_state`) reads analysis calls, and analysis calls happen only when a task waits; the tests fed calls, so
+  "no task, no news" was never a case.
+- **Sweep:** Copilot CLI has no sign-in check AIQ can run without a request `accepted(Copilot's own sign-in is a
+  GitHub sign-in that rarely runs out; revisit when a Copilot sign-out goes unsaid)`; the Copilot pick already checks
+  `--version` (DC-067). Readers moved to `analysis_health::with_sign_in`: Home's snapshot and `stuck_note`. The judge
+  run's own `tools_down` reads only `failing` and is unchanged.
+- **Control (tests):** `a_sign_in_check_newer_than_the_newest_call_decides_whether_the_tool_is_signed_out`
+  (crates/aiq-core/src/analysis_health.rs), `a_run_asks_claude_code_whether_it_is_signed_in_once_an_hour_and_keeps_the_answer`
+  and `claude_auth_status_is_read_from_its_logged_in_field` (crates/aiq/src/judge.rs),
+  `a_signed_out_tool_the_person_uses_blocks_even_when_nothing_waits` (crates/aiq-home/src/lib.rs),
+  `copilot_status_line_says_a_sign_in_the_hourly_check_found_signed_out` (crates/aiq-core/tests/milestone_note.rs),
+  and the e2e case for a banner with nothing waiting. The Home and status-line tests fail on ca7ae66.
+- **Rule:** a "can this run?" signal is measured on its own cadence, not only as a side effect of doing the work.

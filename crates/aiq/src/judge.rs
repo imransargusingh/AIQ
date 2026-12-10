@@ -102,6 +102,25 @@ pub struct CallReq<'a> {
 /// The person's own tool for one provider. Tests use a fake.
 pub trait Provider {
     fn call(&self, req: &CallReq<'_>) -> CallResult;
+
+    /// The tool's own sign-in check, which makes no analysis request, and one line for judge.log saying what it
+    /// did. None when the tool has no such check or its answer can't be read (DC-200).
+    fn signed_in(&self) -> Option<(Option<bool>, String)> {
+        None
+    }
+}
+
+/// Whether `claude auth status` says it is signed in: its `loggedIn` field. None when the answer holds no JSON
+/// object with that field, so an answer AIQ can't read never raises a banner.
+// assume: `claude auth status` prints one JSON object with a boolean `loggedIn` (read on the laptop 2026-12-10 from
+// 2.1.316 and 2.1.341: loggedIn false while the stored sign-in had run out, true after /login, authMethod
+// claude.ai). If a later version prints text instead, this returns None and the check stays silent, which the
+// `claude-check` line in judge.log shows (`signed_in=unknown`).
+pub(crate) fn logged_in_from(stdout: &str) -> Option<bool> {
+    let start = stdout.find('{')?;
+    let end = stdout.rfind('}')?;
+    let v: Value = serde_json::from_str(stdout.get(start..=end)?).ok()?;
+    v.get("loggedIn")?.as_bool()
 }
 
 /// Find a program on PATH the way Windows does for a bare name: `.exe` first, then `.cmd`.
@@ -384,6 +403,23 @@ impl ClaudeCli {
 }
 
 impl Provider for ClaudeCli {
+    fn signed_in(&self) -> Option<(Option<bool>, String)> {
+        let exe = self.exe.as_ref()?;
+        let mut c = Command::new(exe);
+        c.args(["auth", "status"]).current_dir(&self.scratch);
+        let (said, how) = match run_child(c, "", Duration::from_secs(20)) {
+            Ok(r) => {
+                let exit =
+                    if r.timed_out { "timeout".to_owned() } else { r.status.map_or("none".into(), |c| c.to_string()) };
+                (logged_in_from(&r.stdout), format!("exit={exit} ms={}", r.ms))
+            }
+            Err(_) => (None, "exit=start-failed".to_owned()),
+        };
+        let words = said.map_or("unknown".to_owned(), |b| b.to_string());
+        // Never the tool's own words: they can hold the account's email address.
+        Some((said, format!("claude-check {} signed_in={words} {how}", exe.display())))
+    }
+
     fn call(&self, req: &CallReq<'_>) -> CallResult {
         let Some(exe) = &self.exe else { return CallResult::failed(Outcome::Missing, 0) };
         // A fresh empty folder per call: no project CLAUDE.md, settings or hooks can load (TR-10).
@@ -1205,6 +1241,22 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
             .filter(|t| judged.get(&t.task_id).is_none_or(|j| analyzed_again(t, j, r.now.utc_ms)))
             .collect(),
     };
+    // DC-200: ask Claude Code once an hour whether it is signed in, when the person uses it here. Its sign-in can run
+    // out while no task waits (laptop, 2026-12-10: fine at 00:03, said only at 20:34 when a task needed it).
+    if r.task.is_none()
+        && tasks.iter().any(|t| t.computer.is_none() && provider_for(&t.tool) == Some(CLAUDE))
+        && aiq_core::analysis_health::sign_in_due(
+            aiq_core::analysis_health::read(r.paths).as_ref(),
+            CLAUDE,
+            r.now.utc_ms,
+        )
+        && let Some((said, line)) = r.claude.signed_in()
+    {
+        let _ = bounded_append(&r.paths.data.join("judge.log"), &line, LOG_MAX);
+        if let Some(b) = said {
+            aiq_core::analysis_health::note_sign_in(r.paths, CLAUDE, b, r.now.utc_ms);
+        }
+    }
     let used = tasks_today(&calls, r.now.local_midnight_utc_ms()) as u32;
     let mut rep = Report { budget_left: set.daily_tasks.saturating_sub(used), ..Default::default() };
     let mut allowed = rep.budget_left.min(r.max.unwrap_or(u32::MAX));
@@ -3025,6 +3077,56 @@ mod tests {
             task: None,
         })
         .unwrap()
+    }
+
+    /// A Claude Code whose sign-in check answers, and whose analysis calls are never needed by the test.
+    struct Checked {
+        said: Option<bool>,
+        checks: std::cell::Cell<u32>,
+        inner: Fake,
+    }
+
+    impl Provider for Checked {
+        fn call(&self, req: &CallReq<'_>) -> CallResult {
+            self.inner.call(req)
+        }
+        fn signed_in(&self) -> Option<(Option<bool>, String)> {
+            self.checks.set(self.checks.get() + 1);
+            Some((self.said, format!("claude-check fake signed_in={:?} exit=1 ms=5", self.said)))
+        }
+    }
+
+    /// DC-200: on the laptop, 2026-12-10, the stored Claude Code sign-in ran out after a 00:03 call and nothing said so
+    /// until a task needed analysis at 20:34. The run now asks the tool itself, once an hour, and the answer reaches
+    /// the health file the banner reads.
+    #[test]
+    fn a_run_asks_claude_code_whether_it_is_signed_in_once_an_hour_and_keeps_the_answer() {
+        let e = env();
+        let claude = Checked { said: Some(false), checks: Default::default(), inner: Fake::ok(2) };
+        go(&e, &claude, &Fake::ok(2), Some(0));
+        assert_eq!(claude.checks.get(), 1);
+        let h = aiq_core::analysis_health::read(&e.paths).expect("health file written");
+        assert_eq!(
+            h.sign_in["claude-code"],
+            aiq_core::analysis_health::SignInCheck { signed_in: false, since_ms: NOW, utc_ms: NOW }
+        );
+        let log = std::fs::read_to_string(e.paths.data.join("judge.log")).unwrap();
+        assert!(log.contains("claude-check fake signed_in=Some(false)"), "{log}");
+        go(&e, &claude, &Fake::ok(2), Some(0));
+        assert_eq!(claude.checks.get(), 1, "not again within the hour");
+        // An answer AIQ can't read keeps nothing, so it never raises a banner.
+        let e2 = env();
+        let unknown = Checked { said: None, checks: Default::default(), inner: Fake::ok(2) };
+        go(&e2, &unknown, &Fake::ok(2), Some(0));
+        assert!(aiq_core::analysis_health::read(&e2.paths).is_none_or(|h| h.sign_in.is_empty()));
+    }
+
+    #[test]
+    fn claude_auth_status_is_read_from_its_logged_in_field() {
+        assert_eq!(logged_in_from(r#"{"loggedIn": false, "authMethod": "claude.ai"}"#), Some(false));
+        assert_eq!(logged_in_from("note\n{\"loggedIn\":true,\"authMethod\":\"claude.ai\"}\n"), Some(true));
+        assert_eq!(logged_in_from("Logged in as someone"), None, "text, not JSON: unknown");
+        assert_eq!(logged_in_from(r#"{"authMethod": "none"}"#), None);
     }
 
     #[test]

@@ -318,6 +318,20 @@ await test("an expired sign-in shows on every page of a settled install, with si
   }
   assert.deepEqual(page.errors, []);
   await page.context().close();
+  // DC-200: the hourly sign-in check found it signed out before any task waits: no "0 tasks wait".
+  const early = await open("progress", {
+    edit: (s) => {
+      stuck({ tool: "claude-code", why: "not_signed_in" })(s);
+      s.home.analysis.waiting = 0;
+    },
+  });
+  const earlyText = await early.getByTestId("analysis-blocked").innerText();
+  assert.match(earlyText, /^Claude Code is signed out, so AIQ can't analyze your tasks\. Since \d\d:\d\d (today|yesterday)\. A window that is already open/);
+  assert.doesNotMatch(earlyText, /0 tasks/);
+  assert.deepEqual(await axe(early), []);
+  if (shots) await early.screenshot({ path: join(shots, "home-signed-out-nothing-waits.png") });
+  assert.deepEqual(early.errors, []);
+  await early.context().close();
   // Not found: the install page instead of a sign-in.
   const gone = await open("progress", { edit: stuck({ tool: "copilot-cli", why: "missing" }) });
   assert.match(await gone.getByTestId("analysis-blocked").innerText(), /AIQ can't run Copilot CLI, so it can't analyze your tasks\./);

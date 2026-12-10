@@ -188,6 +188,7 @@ pub const WHY_CODES: &[&str] = &[
     "rate_limited",
     "quota",
     "signed_out",
+    "sign_in_expired",
     "network",
     "bad_option",
     "local_folder",
@@ -231,6 +232,11 @@ pub fn why_code(detail: &str) -> &'static str {
         "rate_limited"
     } else if has(&["quota", "premium request", "usage limit", "limit reached", "billing"]) {
         "quota"
+    } else if has(&["could not be refreshed", "session expired", "token expired", "token has expired", "login expired"])
+    {
+        // The tool was signed in once and its sign-in ran out, which the person fixes by signing in again in that
+        // tool's own command line. Told apart from "signed_out" so a log shows which of the two it was (DC-199).
+        "sign_in_expired"
     } else if has(&["not logged in", "/login", "to authenticate", "authentication", "invalid api key", "unauthorized"])
     {
         "signed_out"
@@ -437,6 +443,9 @@ mod tests {
             ("exit 1: 429 Too Many Requests", "rate_limited"),
             ("You have used all premium requests this month", "quota"),
             ("Not logged in · Please run /login", "signed_out"),
+            // Claude Code's words on the laptop, 2026-12-10, while an open window in the Claude app still worked.
+            ("Failed to authenticate: OAuth session expired and could not be refreshed", "sign_in_expired"),
+            ("API Error: 401 OAuth token has expired. Please run /login", "sign_in_expired"),
             ("request failed: ECONNRESET", "network"),
             ("error: unknown option '--x'", "bad_option"),
             ("scratch folder: access denied", "local_folder"),
