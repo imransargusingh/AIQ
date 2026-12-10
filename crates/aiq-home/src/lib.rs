@@ -2629,6 +2629,21 @@ mod analysis_tests {
     }
 
     #[test]
+    fn every_cause_word_a_log_can_hold_has_a_sentence_on_the_task_page() {
+        // DC-199: every cause word, written the way judge.log writes it (with the call's shape since DC-161), reaches
+        // the page as its own sentence; on 0.1.92 a shaped line always read as "no name for yet".
+        for c in aiq_contracts::judge::WHY_CODES.iter().filter(|c| **c != "none") {
+            let line = format!("failed t1 claude-code [\"not_signed_in {c} exit=1 out=1251 err=0\"]");
+            let got = judge_log_reply(&line, "t1");
+            assert!(got.is_some(), "{c} has no sentence");
+            let unnamed = Some("It stopped with an error AIQ has no name for yet.".to_owned());
+            assert_eq!(got == unnamed, *c == "other", "{c} with its call's shape reads as {got:?}");
+        }
+        let expired = "failed t1 claude-code [\"not_signed_in sign_in_expired exit=1 out=1251 err=0\"]";
+        assert_eq!(judge_log_reply(expired, "t1").as_deref(), Some("It isn't signed in."));
+    }
+
+    #[test]
     fn off_and_paused_win_over_the_rest() {
         let tasks = vec![task("a", "copilot-cli", NOW - DAY_MS, false)];
         let n = Now { utc_ms: NOW, offset_min: 0 };

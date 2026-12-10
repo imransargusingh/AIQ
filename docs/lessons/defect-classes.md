@@ -3606,3 +3606,26 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Rule:** a duty of the long-running process (update, analysis, sync) is scheduled by that process at the cadence
   the person is promised. A window may make it sooner, never be the only reason it runs; test the cadence with the
   window closed.
+
+### DC-199 — A log line read by a parser older than the line's format
+- **Signature:** 2026-12-10, laptop, AIQ 0.1.92. Home said Claude Code wasn't signed in while Imran was working in the
+  Claude desktop app. Measured: the headless `claude` command (2.1.316, first on PATH) answered "Failed to authenticate:
+  OAuth session expired and could not be refreshed" to AIQ's call and to a plain call; the desktop app's own Claude Code
+  kept its own sign-in. So the banner was right. Two gaps showed while proving it: (1) judge.log wrote the cause word
+  `signed_out` for an expired sign-in and for a never-made one alike, so the log could not say which; (2) the task page
+  read judge.log's `failed` line through `why_code` on the whole tail, and since DC-161 that tail carries the call's
+  shape (`signed_out exit=1 out=1251 err=0`), which matches no word, so every shaped failure read "It stopped with an
+  error AIQ has no name for yet."
+- **Why it survives:** the task page's test fed lines in the pre-DC-161 form (`error rate_limited`), so it kept passing
+  after the writer added the shape; the diagnostics reader was moved to `cause_and_shape` with DC-161 and the page's
+  reader was not.
+- **Sweep:** every reader of judge.log and label.log `failed`/`why` lines: `crates/aiq-home/src/diagnostics.rs` already
+  uses `cause_and_shape`; `crates/aiq-home/src/detail.rs` fixed here; no other Rust or TypeScript code parses those lines.
+  The cause list itself: `sign_in_expired` added for "could not be refreshed", "session expired", "token expired",
+  "token has expired", "login expired"; the page shows it with the same sentence as `signed_out`.
+- **Control (tests):** `every_cause_word_a_log_can_hold_has_a_sentence_on_the_task_page` (crates/aiq-home/src/lib.rs)
+  writes every cause word the way judge.log does, with its shape, and asserts each has its own sentence and only
+  `other` reads as unnamed; red on ca7ae66. `why_code_names_the_cause_and_never_returns_the_text` now holds Claude
+  Code's two expired-sign-in wordings.
+- **Rule:** a log reader parses with the writer's own function, and its test writes lines with that writer's current
+  format, never a hand-typed old one.
