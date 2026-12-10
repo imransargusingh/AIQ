@@ -28,7 +28,7 @@ Useful commands (in a new terminal):
                           (no prompt text unless you add --prompts; also in AIQ home, Your data)
   aiq uninstall --all     disconnect AIQ from every tool (your data stays)
 
-Updates: AIQ updates itself. Once a day it asks GitHub whether a newer release is out, checks the
+Updates: AIQ updates itself. Every 15 minutes it asks GitHub whether a newer release is out, checks the
 download's SHA-256, and installs it when AIQ home is closed. Your data and settings stay. Turn it to
 "Tell me first" or "Don't check for updates" in AIQ home's Settings, or: aiq config set update ask
 (or off). Your version: bottom of AIQ home's side panel, or aiq version. See what it did: aiq update

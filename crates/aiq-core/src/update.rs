@@ -1,10 +1,11 @@
 //! Auto-update (design `docs/design/auto-update.md`). One mechanism: the installed `upgrade.ps1` does the
 //! network call, the checksum and the swap; this module decides *when*, starts it, and reads back its outcome
-//! (`update.json`) for `aiq update` and AIQ home. The core's kicker asks once an hour; a check runs once a day,
-//! hourly after one failed, or every 15 minutes while AIQ home is open (`home_check_due`), also while an update waits
-//! (a newer release replaces the waiting one); a waiting update is applied only under "Update automatically", and
-//! only when AIQ is idle, after an hourly check for a newer one (the script
-//! decides idle, because only it sees the processes at the moment of the swap).
+//! (`update.json`) for `aiq update` and AIQ home. A check runs every 15 minutes (`CHECK_EVERY_MS`), hourly after
+//! one failed or one that had to use api.github.com, on one rule for the core's kicker and AIQ home alike, so a
+//! computer that restarts keeps checking whether or not anyone opens Home (DC-198). It runs also while an update
+//! waits (a newer release replaces the waiting one); a waiting update is applied only under "Update
+//! automatically", and only when AIQ is idle (the script decides idle, because only it sees the processes at the
+//! moment of the swap).
 use crate::paths::Paths;
 use crate::sysclock::parse_rfc3339_ms as parse_utc_ms;
 use serde::{Deserialize, Serialize};
@@ -17,19 +18,23 @@ use std::time::Duration;
 pub const SETTING_UPDATE: &str = "update";
 pub const MODES: [&str; 3] = ["auto", "ask", "off"];
 pub const DEFAULT_MODE: &str = "auto";
-/// A check is due once this long has passed since the last successful one.
-pub const CHECK_EVERY_MS: i64 = 24 * 3600 * 1000;
-/// The hourly cadence: after a check that failed (no release yet, no network, a proxy), and while AIQ home is
-/// open when the last check had to use api.github.com. Five minutes under an hour, so an hourly timer that fires
-/// a little early still finds it due.
+/// The hourly cadence: after a check that failed (no release yet, no network, a proxy), and when the last check
+/// had to use api.github.com. Five minutes under an hour, so an hourly timer that fires a little early still
+/// finds it due.
 pub const HOURLY_MS: i64 = 55 * 60 * 1000;
-/// While AIQ home is open it checks this often (Imran, 2026-11-05: 0.1.8 went live just after an 18:02Z check
-/// and Home showed it at 18:58Z). Home asks every minute; this bar keeps it to one check per 15 minutes. A check
-/// is one HEAD of github.com/<repo>/releases/latest, which is not on GitHub's 60-an-hour API limit (measured
-/// 2026-11-05: 30 in a row all answered 302 with no rate-limit headers). Only when the last check had to use the
-/// API (`source` = "api") does Home fall back to HOURLY_MS, so a shared office address spends at most one API
-/// call an hour per person.
-pub const HOME_EVERY_MS: i64 = 15 * 60 * 1000;
+/// A check is due this long after the last good one, for the core's kicker and AIQ home alike (Imran,
+/// 2026-11-05: 0.1.8 went live just after an 18:02Z check and Home showed it at 18:58Z). Home asks every minute
+/// and the kicker wakes every `KICK_EVERY`; this bar keeps them to one check per 15 minutes between them. A
+/// check is one HEAD of github.com/<repo>/releases/latest, which is not on GitHub's 60-an-hour API limit
+/// (measured 2026-11-05: 30 in a row all answered 302 with no rate-limit headers). Only when the last check had
+/// to use the API (`source` = "api") does the bar go back to HOURLY_MS, so a shared office address spends at most
+/// one API call an hour per person.
+///
+/// It used to apply only while Home was open, and the kicker checked once a day (DC-198, laptop 2026-12-09 and
+/// 12-10: after Windows restarted, the core ran for 3 h and 11 h with no check because nobody opened Home).
+pub const CHECK_EVERY_MS: i64 = 15 * 60 * 1000;
+/// A rate limit's `retry_at` never holds checks back longer than this, so a bad header can't stop them for good.
+const RETRY_AT_MAX_MS: i64 = 24 * 3600 * 1000;
 /// When AIQ home opens it checks if the last check is this old (Imran, 2026-11-04: 0.1.3 was out at 14:33Z and a
 /// Home opened after a 14:17Z check would not have seen it until ~15:12Z). The hourly timer and focus keep HOURLY_MS.
 pub const HOME_OPEN_MS: i64 = 10 * 60 * 1000;
@@ -38,7 +43,12 @@ pub const HOME_OPEN_MS: i64 = 10 * 60 * 1000;
 /// the top of Home took prime space).
 pub const APPLIED_NOTE_MS: i64 = 24 * 3600 * 1000;
 const KICK_FIRST: Duration = Duration::from_secs(5 * 60);
-const KICK_EVERY: Duration = Duration::from_secs(3600);
+/// The kicker wakes as often as a check can be due.
+const KICK_EVERY: Duration = Duration::from_millis(CHECK_EVERY_MS as u64);
+/// The kicker's bar sits this far under `CHECK_EVERY_MS`: the script writes `checked_at` a few seconds after the
+/// kicker started it, so a 15-minute bar on a 15-minute wake would find the next wake just short and check every
+/// 30 minutes. Same reason HOURLY_MS is 55 minutes.
+const KICK_SLACK_MS: i64 = 60 * 1000;
 
 /// The person's stored choice; None (the default) when unset or the store can't be read.
 pub fn stored_mode(paths: &Paths) -> Option<String> {
@@ -161,13 +171,11 @@ pub fn decide(now_ms: i64, st: &State, mode: Option<&str>) -> Option<Action> {
     }
     let auto = mode.unwrap_or(DEFAULT_MODE) == "auto";
     let waiting = st.state.as_deref() == Some("waiting");
-    if check_due(now_ms, st, CHECK_EVERY_MS) {
+    if check_due(now_ms, st, bar(st, CHECK_EVERY_MS - KICK_SLACK_MS)) {
+        // Under auto the same run installs what waits: asking first means AIQ home closing after hours never
+        // installs a stale release (2026-11-05, laptop: 0.1.8 waited from 18:58Z and 0.1.9 came out at 20:32Z).
+        // The script installs what waits even if this check fails.
         Some(Action::Check { apply: auto })
-    } else if auto && waiting && check_due(now_ms, st, HOURLY_MS) {
-        // Before installing what waits, ask whether something newer came out since it was downloaded, so AIQ home
-        // closing after hours never installs a stale release (2026-11-05, laptop: 0.1.8 waited from 18:58Z and
-        // 0.1.9 came out at 20:32Z). The script installs what waits even if this check fails.
-        Some(Action::Check { apply: true })
     } else if auto && waiting {
         Some(Action::Apply)
     } else {
@@ -184,7 +192,7 @@ fn check_due(now_ms: i64, st: &State, every: i64) -> bool {
         return now_ms - t >= every;
     }
     match retry_at_ms(st) {
-        Some(r) => now_ms >= r.min(t + CHECK_EVERY_MS),
+        Some(r) => now_ms >= r.min(t + RETRY_AT_MAX_MS),
         None => now_ms - t >= HOURLY_MS,
     }
 }
@@ -193,7 +201,7 @@ fn retry_at_ms(st: &State) -> Option<i64> {
     st.check_error.as_ref().and(st.retry_at.as_deref()).and_then(parse_utc_ms)
 }
 
-/// How long the kicker sleeps: an hour, or less when a rate limit resets sooner (a minute after the reset, so
+/// How long the kicker sleeps: `KICK_EVERY`, or less when a rate limit resets sooner (a minute after the reset, so
 /// the check lands after it).
 fn kick_sleep(now_ms: i64, st: &State) -> Duration {
     match retry_at_ms(st).map(|r| r + 60_000 - now_ms) {
@@ -203,12 +211,12 @@ fn kick_sleep(now_ms: i64, st: &State) -> Duration {
 }
 
 /// AIQ home asks this every minute while open, then starts a check (download, no install) when it says so: a
-/// person who keeps Home open sees a new release within about 15 minutes and can Install now, instead of waiting
-/// for the daily check. Not with updates off. It keeps checking while an update waits (2026-11-05, laptop: Home
+/// person who keeps Home open sees a new release within about 15 minutes and can Install now. Not with updates
+/// off. Same cadence as the kicker's `decide`, so it adds no checks of its own beyond its one-minute timing. It keeps checking while an update waits (2026-11-05, laptop: Home
 /// stopped checking once 0.1.8 waited at 18:58Z, so 0.1.9 at 20:32Z never showed): the script downloads only a
 /// newer release than the one waiting and replaces it, and keeps the one waiting when nothing newer is out.
 pub fn home_check_due(now_ms: i64, st: &State, mode: Option<&str>) -> bool {
-    home_due(now_ms, st, mode, HOME_EVERY_MS)
+    home_due(now_ms, st, mode, CHECK_EVERY_MS)
 }
 
 /// As `home_check_due`, for the moment AIQ home opens: due 10 minutes after the last check, not 15.
@@ -216,10 +224,14 @@ pub fn home_open_check_due(now_ms: i64, st: &State, mode: Option<&str>) -> bool 
     home_due(now_ms, st, mode, HOME_OPEN_MS)
 }
 
-/// After a check that needed api.github.com, Home waits the hour so it never spends the shared API limit faster.
 fn home_due(now_ms: i64, st: &State, mode: Option<&str>, every: i64) -> bool {
-    let every = if st.source.as_deref() == Some("api") { HOURLY_MS } else { every };
-    mode != Some("off") && check_due(now_ms, st, every)
+    mode != Some("off") && check_due(now_ms, st, bar(st, every))
+}
+
+/// After a check that needed api.github.com, the kicker and Home wait the hour so they never spend the shared API
+/// limit faster; otherwise `every`.
+fn bar(st: &State, every: i64) -> i64 {
+    if st.source.as_deref() == Some("api") { HOURLY_MS } else { every }
 }
 
 /// AIQ home installs a waiting update by itself once its window has been in the background this long (design
@@ -382,7 +394,7 @@ fn spawn_hidden(_args: &[String]) -> std::io::Result<()> {
     Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "updates are Windows only"))
 }
 
-/// The core's kicker: 5 minutes after start, then hourly, ask `decide` and start the script when it says so.
+/// The core's kicker: 5 minutes after start, then every 15 minutes, ask `decide` and start the script when it says so.
 /// It never waits on the network itself, and the script's own lock keeps runs from overlapping.
 pub fn start_background(paths: Paths) {
     if !supported(&paths) {
@@ -517,10 +529,10 @@ mod tests {
     }
 
     #[test]
-    fn a_good_check_is_repeated_once_a_day() {
+    fn a_good_check_is_repeated_every_15_minutes_by_the_kicker_alone() {
         let s = st(Some("current"), Some(T0));
-        assert_eq!(decide(t0() + CHECK_EVERY_MS - 1, &s, None), None);
-        assert_eq!(decide(t0() + CHECK_EVERY_MS, &s, None), Some(Action::Check { apply: true }));
+        assert_eq!(decide(t0() + CHECK_EVERY_MS - KICK_SLACK_MS - 1, &s, None), None);
+        assert_eq!(decide(t0() + CHECK_EVERY_MS - KICK_SLACK_MS, &s, None), Some(Action::Check { apply: true }));
         let unreadable = st(None, Some("yesterday"));
         assert_eq!(decide(t0(), &unreadable, None), Some(Action::Check { apply: true }));
     }
@@ -552,10 +564,16 @@ mod tests {
         assert_eq!(decide(t0() + 10 * 60_000, &soon, None), Some(Action::Check { apply: true }));
         // A reset far off (a bad header) never stops checks past a day.
         let far = State { retry_at: Some("2026-12-02T21:00:00Z".into()), ..limited.clone() };
-        assert_eq!(decide(t0() + CHECK_EVERY_MS, &far, None), Some(Action::Check { apply: true }));
+        assert_eq!(decide(t0() + RETRY_AT_MAX_MS - 1, &far, None), None);
+        assert_eq!(decide(t0() + RETRY_AT_MAX_MS, &far, None), Some(Action::Check { apply: true }));
         // retry_at left over without an error, or unreadable, changes nothing.
         let stale = State { check_error: None, ..limited.clone() };
-        assert_eq!(decide(t0() + HOURLY_MS, &stale, None), None);
+        assert_eq!(decide(t0() + 10 * 60_000, &stale, None), None);
+        assert_eq!(
+            decide(t0() + CHECK_EVERY_MS, &stale, None),
+            Some(Action::Check { apply: true }),
+            "the reset is ignored"
+        );
         let junk = State { retry_at: Some("soon".into()), ..limited };
         assert_eq!(decide(t0() + HOURLY_MS, &junk, None), Some(Action::Check { apply: true }));
     }
@@ -567,7 +585,7 @@ mod tests {
             retry_at: Some(at.into()),
             ..st(None, Some(T0))
         };
-        assert_eq!(kick_sleep(t0(), &limited("2026-11-02T21:20:00Z")), Duration::from_secs(21 * 60));
+        assert_eq!(kick_sleep(t0(), &limited("2026-11-02T21:10:00Z")), Duration::from_secs(11 * 60));
         assert_eq!(
             kick_sleep(t0(), &limited("2026-11-02T20:59:30Z")),
             Duration::from_secs(60),
@@ -583,12 +601,12 @@ mod tests {
     fn home_checks_every_15_minutes_while_open_but_never_with_updates_off() {
         assert!(home_check_due(t0(), &State::default(), None), "never checked");
         let ok = st(Some("current"), Some(T0));
-        assert!(!home_check_due(t0() + HOME_EVERY_MS - 1, &ok, None));
-        assert!(home_check_due(t0() + HOME_EVERY_MS, &ok, None));
-        assert!(home_check_due(t0() + HOME_EVERY_MS, &ok, Some("ask")));
+        assert!(!home_check_due(t0() + CHECK_EVERY_MS - 1, &ok, None));
+        assert!(home_check_due(t0() + CHECK_EVERY_MS, &ok, None));
+        assert!(home_check_due(t0() + CHECK_EVERY_MS, &ok, Some("ask")));
         assert!(!home_check_due(t0() + HOURLY_MS, &ok, Some("off")));
         let redirect = State { source: Some("redirect".into()), ..ok.clone() };
-        assert!(home_check_due(t0() + HOME_EVERY_MS, &redirect, None));
+        assert!(home_check_due(t0() + CHECK_EVERY_MS, &redirect, None));
         // On open: 10 minutes, not 55; still never with updates off.
         assert!(!home_open_check_due(t0() + HOME_OPEN_MS - 1, &ok, None));
         assert!(home_open_check_due(t0() + HOME_OPEN_MS, &ok, None));
@@ -599,21 +617,21 @@ mod tests {
     fn a_waiting_update_does_not_stop_home_checking_so_a_newer_release_replaces_it() {
         // Laptop 2026-11-05: 0.1.8 waiting since 18:58Z with Home open; 0.1.9 out at 20:32Z was never seen.
         let waiting = State { available: Some("v0.1.8".into()), ..st(Some("waiting"), Some(T0)) };
-        assert!(!home_check_due(t0() + HOME_EVERY_MS - 1, &waiting, None));
-        assert!(home_check_due(t0() + HOME_EVERY_MS, &waiting, None));
-        assert!(home_check_due(t0() + HOME_EVERY_MS, &waiting, Some("ask")));
+        assert!(!home_check_due(t0() + CHECK_EVERY_MS - 1, &waiting, None));
+        assert!(home_check_due(t0() + CHECK_EVERY_MS, &waiting, None));
+        assert!(home_check_due(t0() + CHECK_EVERY_MS, &waiting, Some("ask")));
         assert!(home_open_check_due(t0() + HOME_OPEN_MS, &waiting, None));
-        assert!(!home_check_due(t0() + CHECK_EVERY_MS, &waiting, Some("off")));
+        assert!(!home_check_due(t0() + RETRY_AT_MAX_MS, &waiting, Some("off")));
     }
 
     #[test]
     fn home_keeps_the_hour_after_an_api_check_or_a_failed_one_so_a_shared_address_keeps_its_api_limit() {
         let api = State { source: Some("api".into()), ..st(Some("current"), Some(T0)) };
-        assert!(!home_check_due(t0() + HOME_EVERY_MS, &api, None));
+        assert!(!home_check_due(t0() + CHECK_EVERY_MS, &api, None));
         assert!(!home_open_check_due(t0() + HOME_OPEN_MS, &api, None));
         assert!(home_check_due(t0() + HOURLY_MS, &api, None));
         let failed = State { check_error: Some("404".into()), ..st(Some("current"), Some(T0)) };
-        assert!(!home_check_due(t0() + HOME_EVERY_MS, &failed, None));
+        assert!(!home_check_due(t0() + CHECK_EVERY_MS, &failed, None));
         assert!(!home_open_check_due(t0() + HOME_OPEN_MS, &failed, None));
         assert!(home_check_due(t0() + HOURLY_MS, &failed, None));
         // Home's one-minute ask: at most 4 checks an hour after redirect checks, 1 after API checks.
@@ -633,23 +651,91 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_update_is_retried_hourly_only_under_auto() {
+    fn a_waiting_update_is_installed_between_checks_only_under_auto() {
         let s = st(Some("waiting"), Some(T0));
-        assert_eq!(decide(t0() + HOURLY_MS - 1, &s, None), Some(Action::Apply));
-        assert_eq!(decide(t0() + HOURLY_MS - 1, &s, Some("auto")), Some(Action::Apply));
-        assert_eq!(decide(t0() + 3_600_000, &s, Some("ask")), None);
+        assert_eq!(decide(t0() + 5 * 60_000, &s, None), Some(Action::Apply));
+        assert_eq!(decide(t0() + 5 * 60_000, &s, Some("auto")), Some(Action::Apply));
+        assert_eq!(decide(t0() + 5 * 60_000, &s, Some("ask")), None);
     }
 
     #[test]
-    fn the_kicker_checks_for_a_newer_release_before_installing_a_waiting_one_from_over_an_hour_ago() {
+    fn the_kicker_checks_for_a_newer_release_before_installing_a_waiting_one() {
         // Home closed hours after 0.1.8 was downloaded: ask first, so 0.1.9 is what installs. One run does both
-        // (-Check -Apply); a check that fails still installs what waits.
+        // (-Check -Apply); a check that fails still installs what waits. Under "Ask first" the check still runs, so
+        // a newer release replaces the one waiting, as Home's check does.
         let s = st(Some("waiting"), Some(T0));
         assert_eq!(decide(t0() + HOURLY_MS, &s, None), Some(Action::Check { apply: true }));
         assert_eq!(decide(t0() + 3 * 3_600_000, &s, Some("auto")), Some(Action::Check { apply: true }));
-        assert_eq!(decide(t0() + 3 * 3_600_000, &s, Some("ask")), None);
+        assert_eq!(decide(t0() + 3 * 3_600_000, &s, Some("ask")), Some(Action::Check { apply: false }));
+        assert_eq!(decide(t0() + 3 * 3_600_000, &s, Some("off")), None);
         // A check Home ran a few minutes ago is fresh enough: install straight away.
-        assert_eq!(decide(t0() + HOME_EVERY_MS, &s, None), Some(Action::Apply));
+        assert_eq!(decide(t0() + 5 * 60_000, &s, None), Some(Action::Apply));
+    }
+
+    /// DC-198. Laptop 2026-12-09 and 12-10: after Windows restarted, the core ran from 11:24Z and from 08:49Z, nobody
+    /// opened AIQ home, and no check ran for 3 h and 11 h, because the kicker's bar was a day and only Home checked
+    /// every 15 minutes. Literal minutes, not the constants, so the test says what the person gets.
+    #[test]
+    fn after_a_restart_the_core_alone_checks_every_15_minutes_without_home() {
+        // Last good check 08:39Z, Windows restarted, core up at 08:49Z: its kicker wakes 5 minutes later.
+        let last = st(Some("current"), Some("2026-12-10T08:39:00Z"));
+        let core_start = parse_utc_ms("2026-12-10T08:49:00Z").unwrap();
+        let first_wake = core_start + KICK_FIRST.as_millis() as i64;
+        assert_eq!(decide(first_wake, &last, None), Some(Action::Check { apply: true }), "15 min since 08:39Z");
+        assert_eq!(decide(first_wake, &last, Some("ask")), Some(Action::Check { apply: false }));
+        assert_eq!(decide(first_wake, &last, Some("off")), None);
+        // Then the kicker alone, with Home never open: count its checks over the 11 hours the laptop went without.
+        assert!(kick_sleep(first_wake, &last) <= Duration::from_secs(15 * 60), "it wakes at least every 15 min");
+        let (mut s, mut now, mut checks) = (last, first_wake, 0);
+        while now < parse_utc_ms("2026-12-10T19:50:00Z").unwrap() {
+            if let Some(Action::Check { .. }) = decide(now, &s, None) {
+                checks += 1;
+                // The script writes the check's time a few seconds after the kicker started it.
+                s.checked_at = Some(crate::sysclock::format_rfc3339_ms(now + 20_000));
+            }
+            now += kick_sleep(now, &s).as_millis() as i64;
+        }
+        assert!(checks >= 4 * 10, "{checks} checks in 11 hours: at least 4 an hour");
+        assert!(checks <= 4 * 11 + 1, "{checks} checks in 11 hours: never more than 4 an hour");
+        // After a check that had to use the API, the kicker keeps the hour, as Home does.
+        let api = State { source: Some("api".into()), ..st(Some("current"), Some("2026-12-10T08:39:00Z")) };
+        assert_eq!(decide(first_wake, &api, None), None);
+        assert_eq!(
+            decide(parse_utc_ms("2026-12-10T09:34:00Z").unwrap(), &api, None),
+            Some(Action::Check { apply: true })
+        );
+    }
+
+    /// DC-198's rule: there is one check cadence, and AIQ home never has one the core lacks. Whenever Home's
+    /// one-minute ask finds a check due, the kicker finds it due too (and it wakes every `KICK_EVERY`).
+    #[test]
+    fn the_kicker_never_waits_longer_than_home_for_a_check() {
+        let states = [
+            State::default(),
+            st(Some("current"), Some(T0)),
+            st(Some("waiting"), Some(T0)),
+            State { source: Some("redirect".into()), ..st(Some("current"), Some(T0)) },
+            State { source: Some("api".into()), ..st(Some("current"), Some(T0)) },
+            State { check_error: Some("404".into()), ..st(None, Some(T0)) },
+            State {
+                check_error: Some("(403) Forbidden".into()),
+                retry_at: Some("2026-11-02T21:20:00Z".into()),
+                ..st(None, Some(T0))
+            },
+        ];
+        for s in &states {
+            for mode in [None, Some("auto"), Some("ask")] {
+                for m in 0..=26 * 60 {
+                    let now = t0() + m * 60_000;
+                    if home_check_due(now, s, mode) {
+                        assert!(
+                            matches!(decide(now, s, mode), Some(Action::Check { .. })),
+                            "{s:?} {mode:?}: Home finds a check due at +{m} min and the kicker does not"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]
@@ -698,7 +784,7 @@ mod tests {
         // A waiting update and a check due on the same minute (laptop 2026-11-09 02:52:28Z): only the install.
         let mut w = st(Some("waiting"), Some(T0));
         w.staged = Some("aiq-0.1.29-windows-x64.zip".into());
-        let now = t0() + HOME_EVERY_MS;
+        let now = t0() + CHECK_EVERY_MS;
         assert!(home_check_due(now, &w, None), "the check is due too");
         assert_eq!(home_step(&paths, now, &w, None, true), HomeStep::AwayInstall);
         // The next minutes: the try holds the install back, so Home checks instead, and stays quiet once checked.

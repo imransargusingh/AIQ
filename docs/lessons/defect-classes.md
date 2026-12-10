@@ -94,6 +94,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-54 | DC-192 | The history readers (`projects::TranscriptTurns`, `copilot_log::LogTurns`) apply what the live core decides from a turn's own record and its words. What only the live core knows is not applied to history: rule AGENT (a session that another session the store holds started), a project message a later session was handed again (counted once live), and rule FAST (a log read whole names each turn's writer, so it never runs there). A session imported before a folder was counted ("Count this folder") is read again only when it was set aside. | A history holds a sub-agent session whose brief names its parent's session, or a project message handed to two sessions: the import counts it as the person's. |
 | P-55 | DC-195 | That a Windows folder listing over Remote Desktop's drive link brings each file's size with it in a few trips is read from Rust's documentation of `DirEntry::metadata` (no extra system call on Windows), not measured on a Devbox. The laptop's file times will show it after the release: the Devbox's files should arrive about a minute apart again. | The drive link answers a listing one file at a time: a pass still grows with the history, though by one trip per file instead of two. |
 | P-56 | DC-197 | The analysis queue closes a task one idle gap after its last prompt or turn end, as Right now did: a turn still running past 30 minutes can be analyzed before its turn end records what the agent did, and a turn end with no new prompt does not send the task back for analysis. | A turn runs longer than 30 minutes and its edits come at the end: the task is analyzed from its earlier turns only. |
+| P-57 | DC-198 | AIQ home's open still does one job the core never does: connecting a tool installed after setup (`connect_new_tools`, `aiq install --new --yes`). A computer whose person never opens Home never connects Copilot or Claude Code installed later. | A person installs a second AI tool after setup and works without opening AIQ home: that tool's prompts are not collected. |
 
 ---
 
@@ -3578,3 +3579,30 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Rule:** when a signal arrives only at the edges of an activity (start, end), "no event for a while" means idle
   only after an end. Between a start and its end, absence is the activity itself: bound it by a ceiling sized from
   measured durations, never by the idle gap.
+
+### DC-198 — A duty the background process owns ran on a cadence only the window had
+- **Signature:** 2026-12-09 and 12-10, laptop, AIQ 0.1.91 and 0.1.92. Measured by the alpha thread from
+  `upgrade-log.txt` and the System event log: after Windows restarted, the core was back at 11:24Z and 08:49Z and no
+  update check ran from 11:13Z to 14:31Z and from 08:39Z to 19:50Z, while checks had run about every 16 minutes before.
+  The cause, read in `update::decide`: the core's kicker woke hourly but a check was due only 24 hours after the last
+  good one; the 15-minute cadence (`home_check_due`) was AIQ home's alone. So "every 16 minutes" was Home's timer, and a
+  restart, which closes Home, dropped the computer to one check a day.
+- **Why it survives:** each cadence had its own tests and each passed: the kicker's test asserted the day
+  (`a_good_check_is_repeated_once_a_day`) and Home's asserted 15 minutes. No test asked the question a person asks,
+  "how often does this computer check?", and on the laptop Home was nearly always open, so the field saw Home's
+  cadence and read it as the product's.
+- **Sweep:** every schedule the core and AIQ home share. Analysis: the core's kicker owns it and Home only starts a run
+  when the core has not run one in 10 minutes (`START_AFTER_MS` in `crates/aiq-home/src/lib.rs`), so the core alone keeps it. Team tips: the
+  core's hourly search; Home's Refresh now only adds a run. Update checks: fixed here. AIQ home's open also runs
+  `aiq install --new --yes` (a tool installed after setup), which the core never does: `open(P-57)`. Windows wait
+  functions skip time the computer spends asleep, so after a resume the kicker's next wake can lag by up to its
+  15 minutes of awake time `accepted(bounded by KICK_EVERY, which this fix cut from an hour to 15 minutes)`.
+- **Control (tests):** `after_a_restart_the_core_alone_checks_every_15_minutes_without_home` replays the laptop's
+  12-10 restart with Home never open and counts the kicker's checks over the 11 hours (at least 4 an hour, at most 4
+  an hour); `the_kicker_never_waits_longer_than_home_for_a_check` asserts, for every update state and mode, minute by
+  minute over 26 hours, that whenever `home_check_due` says yes, `decide` says check. Both in
+  `crates/aiq-core/src/update.rs`; both run red on 91a6546 (2026-12-10). One constant, `CHECK_EVERY_MS`, now holds the
+  cadence for both.
+- **Rule:** a duty of the long-running process (update, analysis, sync) is scheduled by that process at the cadence
+  the person is promised. A window may make it sooner, never be the only reason it runs; test the cadence with the
+  window closed.

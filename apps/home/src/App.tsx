@@ -24,7 +24,7 @@ import { CHECK_POLL_MS, CHECK_WAIT_MS, checkOutcome, minuteAsk, outcomeText, ver
 const REFRESH_MS = 15_000;
 /** While the core starts (Home started it, or it is opening its store), look again soon. */
 const STARTING_MS = 2_000;
-/** How often Home asks the shell whether an update check is due (update::HOME_EVERY_MS decides; the ask is a file read). */
+/** How often Home asks the shell whether an update check is due (update::CHECK_EVERY_MS decides; the ask is a file read). */
 const UPDATE_ASK_MS = 60_000;
 const KEYS_PREF = "aiq.singleKeys";
 

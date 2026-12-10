@@ -122,7 +122,7 @@ Usage:
   aiq version
 
 Your data stays on this machine. Analysis calls go only through your own Copilot or Claude Code, and
-once a day AIQ asks GitHub for a newer release (unless updates are off). Privacy and terms: docs/privacy-and-terms.md in the AIQ repo.";
+every 15 minutes AIQ asks GitHub for a newer release (unless updates are off). Privacy and terms: docs/privacy-and-terms.md in the AIQ repo.";
 
 /// The lines of [`HELP`] for one command, with their continuation lines; all of it when none match.
 fn help_for(cmd: &str) -> String {

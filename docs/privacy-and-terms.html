@@ -31,8 +31,8 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <ul><li><strong>Two things go out, both through tools you already use:</strong></li></ul>
 <ol><li>While analysis is on (installing AIQ turns it on; one switch turns it off), AIQ asks <strong>your own</strong></li></ol>
 <p>Copilot or Claude Code to analyze your finished tasks. That uses your plan, and your employer&#x27;s rules for that account apply.</p>
-<ol><li>AIQ asks GitHub whether a newer AIQ is out: once a day, and every 15 minutes while AIQ home is</li></ol>
-<p>open. It sends nothing about you, and you can turn it off.</p>
+<ol><li>AIQ asks GitHub whether a newer AIQ is out: every 15 minutes, whether or not AIQ home is open.</li></ol>
+<p>It sends nothing about you, and you can turn it off.</p>
 <ul><li><strong>You are in control.</strong> Pause, export, delete or uninstall at any time. Uninstalling keeps your data</li></ul>
 <p>until you delete it.</p>
 <h2>What AIQ keeps on your computer</h2>
@@ -79,8 +79,8 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <ul><li><strong>Accuracy check, when you run it and once a week by itself.</strong> <code>aiq analyze --check</code> asks a second</li></ul>
 <p>model, through the same sign-in, to re-read a sample of tasks so AIQ can measure how often the two agree. It also uses your plan; <code>--dry-run</code> shows the cost first. When a check has paused next-step tips for a kind of task, AIQ re-checks that kind by itself once a week (about 10 tasks, about one call each) while next-step tips are on automatic, so the pause can lift. Choosing <strong>Keep showing</strong> for that kind stops its weekly re-check.</p>
 <h3>2. The update check</h3>
-<ul><li>Once a day AIQ asks GitHub&#x27;s public release page whether a newer version of AIQ is published. While</li></ul>
-<p>AIQ home is open it asks every 15 minutes (and when it opens, if the last check is 10 minutes old); after a check that failed, about once an hour. Each check sends no data about you. GitHub sees your network address and that a copy of AIQ checked, as with any web request.</p>
+<ul><li>Every 15 minutes AIQ asks GitHub&#x27;s public release page whether a newer version of AIQ is published,</li></ul>
+<p>whether or not AIQ home is open (and when AIQ home opens, if the last check is 10 minutes old); after a check that failed, or one that needed GitHub&#x27;s API, about once an hour. Each check sends no data about you. GitHub sees your network address and that a copy of AIQ checked, as with any web request.</p>
 <ul><li>A download is installed only if its SHA-256 checksum matches the list published with the same</li></ul>
 <p>release. It is installed when AIQ is idle and AIQ home is closed, and the previous version is kept.</p>
 <ul><li>In Settings choose <strong>Update automatically</strong> (the default), <strong>Tell me first</strong></li></ul>
