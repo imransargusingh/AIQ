@@ -88,3 +88,29 @@ fn other_surfaces_get_no_stand_in_line() {
     let r = ask(&tx, &c, "vscode", "late-vscode");
     assert_eq!(r, TipLineReply::default(), "only the Copilot status line promises a line (design presence)");
 }
+
+// TEMPORARY PROBE (removed before merge): how long a late writer's stand-in line takes on this runner.
+#[test]
+fn zz_probe_late_reply_timing() {
+    let c = Counters::default();
+    let mut ms: Vec<f64> = (0..40)
+        .map(|i| {
+            let tx = writer(tip("never in time"), RENDER_WAIT * 4);
+            let t0 = Instant::now();
+            let _ = ask(&tx, &c, "copilot-cli", &format!("probe-{i}"));
+            t0.elapsed().as_secs_f64() * 1000.0
+        })
+        .collect();
+    ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let mut sl: Vec<f64> = (0..40)
+        .map(|_| {
+            let (_t, r) = mpsc::channel::<()>();
+            let t0 = Instant::now();
+            let _ = r.recv_timeout(RENDER_WAIT);
+            t0.elapsed().as_secs_f64() * 1000.0
+        })
+        .collect();
+    sl.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    println!("PROBE late dispatch ms min {:.1} p50 {:.1} p90 {:.1} max {:.1}", ms[0], ms[20], ms[36], ms[39]);
+    println!("PROBE recv_timeout(50ms) ms min {:.1} p50 {:.1} p90 {:.1} max {:.1}", sl[0], sl[20], sl[36], sl[39]);
+}
