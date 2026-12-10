@@ -37,8 +37,8 @@ do about it. Anything marked **Planned** is not in this version.
   1. While analysis is on (installing AIQ turns it on; one switch turns it off), AIQ asks **your own**
      Copilot or Claude Code to analyze your finished tasks.
      That uses your plan, and your employer's rules for that account apply.
-  2. AIQ asks GitHub whether a newer AIQ is out: once a day, and every 15 minutes while AIQ home is
-     open. It sends nothing about you, and you can turn it off.
+  2. AIQ asks GitHub whether a newer AIQ is out: every 15 minutes, whether or not AIQ home is open.
+     It sends nothing about you, and you can turn it off.
 - **You are in control.** Pause, export, delete or uninstall at any time. Uninstalling keeps your data
   until you delete it.
 
@@ -127,9 +127,9 @@ suggests a next step. To do that, it asks an AI model to read the task.
 
 ### 2. The update check
 
-- Once a day AIQ asks GitHub's public release page whether a newer version of AIQ is published. While
-  AIQ home is open it asks every 15 minutes (and when it opens, if the last check is 10 minutes old);
-  after a check that failed, about once an hour. Each check sends no data about you. GitHub sees your network address and that a copy of AIQ checked, as with
+- Every 15 minutes AIQ asks GitHub's public release page whether a newer version of AIQ is published,
+  whether or not AIQ home is open (and when AIQ home opens, if the last check is 10 minutes old); after a
+  check that failed, or one that needed GitHub's API, about once an hour. Each check sends no data about you. GitHub sees your network address and that a copy of AIQ checked, as with
   any web request.
 - A download is installed only if its SHA-256 checksum matches the list published with the same
   release. It is installed when AIQ is idle and AIQ home is closed, and the previous version is kept.

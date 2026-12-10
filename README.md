@@ -194,7 +194,7 @@ opens AIQ home. The installer never starts AIQ itself; Explorer does, so
 Windows security rules that refuse programs started by scripts don't show a warning. The status bar shows what is connected, for example
 **Connected: Claude Code, Copilot**.
 
-**Updates.** AIQ checks for a new release once a day (and Home every 15 minutes while open). By default it
+**Updates.** AIQ checks for a new release every 15 minutes, whether or not Home is open. By default it
 installs a waiting update by itself while AIQ is idle, then starts again. Change this with
 `aiq config set update <auto|ask|off>` or in Settings.
 
