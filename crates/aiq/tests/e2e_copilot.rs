@@ -896,3 +896,42 @@ fn e2e_install_adds_the_vscode_extension_to_insiders_too() {
     assert!(ran.contains("code-insiders --uninstall-extension aiq-local.aiq-coach"), "{ran}");
     assert!(out.contains("Removed the AIQ extension from VS Code Insiders."), "{out}");
 }
+
+// TEMPORARY PROBE (removed before merge): the status line's own timings right after a VS Code-tagged turn end.
+#[test]
+fn zz_probe_statusline_timings() {
+    let mut lines = Vec::new();
+    let mut blanks = 0;
+    for _ in 0..60 {
+        let mut e = Env::new();
+        e.start_core();
+        for t in TEXTS {
+            let mut c = e.cmd(&["hook", "copilot", "userPromptSubmitted"]);
+            c.env("COPILOT_CLI_RUN_AS_NODE", "1").env_remove("COPILOT_LOADER_PID");
+            let p = json!({"sessionId": "v1", "timestamp": chrono_ms(), "cwd": "/repo", "prompt": t});
+            e.run_with(c, p.to_string().as_bytes());
+        }
+        let mut c = e.cmd(&["hook", "copilot", "agentStop"]);
+        c.env("COPILOT_CLI_RUN_AS_NODE", "1").env_remove("COPILOT_LOADER_PID");
+        e.run_with(c, json!({"sessionId": "v1", "stopReason": "end_turn"}).to_string().as_bytes());
+        e.wait_for("1 stop");
+        for _ in 0..5 {
+            if e.statusline(Some("v1")).is_empty() {
+                blanks += 1;
+            }
+        }
+        let t = std::fs::read_to_string(e.home().join("hook-timings.log")).unwrap_or_default();
+        lines.extend(t.lines().filter(|l| l.starts_with("statusline")).map(str::to_owned));
+        let st = e.status();
+        if let Some(l) = st.lines().find(|l| l.contains("LATE")) {
+            println!("PROBE status: {l}");
+        }
+    }
+    let mut us: Vec<u64> = lines.iter().filter_map(|l| l.split(' ').nth(1)?.parse().ok()).collect();
+    us.sort();
+    let p = |q: f64| us[((us.len() - 1) as f64 * q) as usize];
+    println!("PROBE blanks {blanks} of {}; p50 {} p90 {} p99 {} max {} us", us.len(), p(0.5), p(0.9), p(0.99), p(1.0));
+    for l in lines.iter().filter(|l| !l.contains(" trend ")) {
+        println!("PROBE {l}");
+    }
+}
