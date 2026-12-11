@@ -95,6 +95,7 @@ await shot(
 );
 await shot("progress", await open("progress"), "section[aria-labelledby=pg]");
 await shot("milestones", await open("tour", { hash: "#milestones" }));
+await shot("found", await open("found", { hash: "#found", height: 1500 }));
 await shot("habits-and-tips", await open("coaching", { hash: "#tips", height: 1100 }));
 await shot("task", await open("full", { hash: "#task/019000000001-0000-7000-8000-000000000000", height: 1000 }));
 await shot("settings-tips", await open("full", { hash: "#settings", edit: (s) => (s.settings.daily_cap = 5) }), "section[aria-labelledby=st1]");

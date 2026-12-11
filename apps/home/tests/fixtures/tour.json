@@ -14,7 +14,7 @@
   },
   "home": {
     "window_days": 30,
-    "tasks_in_window": 41,
+    "tasks_in_window": 52,
     "judged": 40,
     "uncertain": 2,
     "no_rung": {
@@ -37,14 +37,14 @@
     },
     "analysis": {
       "state": "off",
-      "waiting": 0,
+      "waiting": 11,
       "analyzed": 40,
       "today": 0,
       "daily": 500,
-      "done_by_ms": null,
+      "done_by_ms": 1793534400000,
       "blocked": null
     },
-    "imported_in_window": 0,
+    "imported_in_window": 11,
     "weeks": [
       {
         "start_ms": 1791115200000,
@@ -52,21 +52,25 @@
       },
       {
         "start_ms": 1791720000000,
-        "tasks": 6
+        "tasks": 7
       },
       {
         "start_ms": 1792324800000,
-        "tasks": 13
+        "tasks": 17
       },
       {
         "start_ms": 1792929600000,
-        "tasks": 22
+        "tasks": 28
       }
     ],
     "by_tool": [
       [
         "copilot-cli",
-        41
+        46
+      ],
+      [
+        "claude-code",
+        6
       ]
     ],
     "set_aside": [
@@ -277,6 +281,24 @@
       "computer": null
     },
     {
+      "task_id": "import:claude-code:found-fix-0:0",
+      "tool": "claude-code",
+      "folder": "c:\\users\\you\\source\\repos\\shop-api",
+      "first_ms": 1793448000000,
+      "last_ms": 1793448660000,
+      "prompts": 2,
+      "origin": "imported",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "found-fix-0",
+      "prompt_ms": [
+        1793448000000,
+        1793448600000
+      ],
+      "computer": null
+    },
+    {
       "task_id": "019000000033-0000-7000-8000-000000000000",
       "tool": "copilot-cli",
       "folder": "c:\\users\\you\\source\\repos\\shop-api",
@@ -355,6 +377,24 @@
       "session": "k0",
       "prompt_ms": [
         1793422800000
+      ],
+      "computer": null
+    },
+    {
+      "task_id": "import:copilot-cli:found-edge-0:0",
+      "tool": "copilot-cli",
+      "folder": "c:\\users\\you\\source\\repos\\shop-api",
+      "first_ms": 1793368800000,
+      "last_ms": 1793369160000,
+      "prompts": 2,
+      "origin": "imported",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "found-edge-0",
+      "prompt_ms": [
+        1793368800000,
+        1793369100000
       ],
       "computer": null
     },
@@ -687,6 +727,24 @@
       "computer": null
     },
     {
+      "task_id": "import:copilot-cli:found-edge-1:0",
+      "tool": "copilot-cli",
+      "folder": "c:\\users\\you\\source\\repos\\shop-api",
+      "first_ms": 1793196000000,
+      "last_ms": 1793196360000,
+      "prompts": 2,
+      "origin": "imported",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "found-edge-1",
+      "prompt_ms": [
+        1793196000000,
+        1793196300000
+      ],
+      "computer": null
+    },
+    {
       "task_id": "019000020015-0000-7000-8000-000000000000",
       "tool": "copilot-cli",
       "folder": "c:\\users\\you\\source\\repos\\shop-api",
@@ -724,6 +782,24 @@
       "session": "wb1",
       "prompt_ms": [
         1793188800000
+      ],
+      "computer": null
+    },
+    {
+      "task_id": "import:claude-code:found-fix-1:0",
+      "tool": "claude-code",
+      "folder": "c:\\users\\you\\source\\repos\\shop-api",
+      "first_ms": 1793188800000,
+      "last_ms": 1793189460000,
+      "prompts": 2,
+      "origin": "imported",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "found-fix-1",
+      "prompt_ms": [
+        1793188800000,
+        1793189400000
       ],
       "computer": null
     },
@@ -892,6 +968,24 @@
       "computer": null
     },
     {
+      "task_id": "import:copilot-cli:found-edge-2:0",
+      "tool": "copilot-cli",
+      "folder": "c:\\users\\you\\source\\repos\\shop-api",
+      "first_ms": 1793023200000,
+      "last_ms": 1793023560000,
+      "prompts": 2,
+      "origin": "imported",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "found-edge-2",
+      "prompt_ms": [
+        1793023200000,
+        1793023500000
+      ],
+      "computer": null
+    },
+    {
       "task_id": "019000000043-0000-7000-8000-000000000000",
       "tool": "copilot-cli",
       "folder": "c:\\users\\you\\source\\repos\\shop-api",
@@ -970,6 +1064,24 @@
       "session": "k4",
       "prompt_ms": [
         1792976400000
+      ],
+      "computer": null
+    },
+    {
+      "task_id": "import:claude-code:found-fix-2:0",
+      "tool": "claude-code",
+      "folder": "c:\\users\\you\\source\\repos\\shop-api",
+      "first_ms": 1792929600000,
+      "last_ms": 1792930260000,
+      "prompts": 2,
+      "origin": "imported",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "found-fix-2",
+      "prompt_ms": [
+        1792929600000,
+        1792930200000
       ],
       "computer": null
     },
@@ -1093,6 +1205,24 @@
       "session": "k5",
       "prompt_ms": [
         1792864800000
+      ],
+      "computer": null
+    },
+    {
+      "task_id": "import:copilot-cli:found-edge-3:0",
+      "tool": "copilot-cli",
+      "folder": "c:\\users\\you\\source\\repos\\shop-api",
+      "first_ms": 1792850400000,
+      "last_ms": 1792850760000,
+      "prompts": 2,
+      "origin": "imported",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "found-edge-3",
+      "prompt_ms": [
+        1792850400000,
+        1792850700000
       ],
       "computer": null
     },
@@ -1257,6 +1387,42 @@
       "session": "k6",
       "prompt_ms": [
         1792753200000
+      ],
+      "computer": null
+    },
+    {
+      "task_id": "import:copilot-cli:found-edge-4:0",
+      "tool": "copilot-cli",
+      "folder": "c:\\users\\you\\source\\repos\\shop-api",
+      "first_ms": 1792677600000,
+      "last_ms": 1792677960000,
+      "prompts": 2,
+      "origin": "imported",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "found-edge-4",
+      "prompt_ms": [
+        1792677600000,
+        1792677900000
+      ],
+      "computer": null
+    },
+    {
+      "task_id": "import:claude-code:found-fix-3:0",
+      "tool": "claude-code",
+      "folder": "c:\\users\\you\\source\\repos\\shop-api",
+      "first_ms": 1792670400000,
+      "last_ms": 1792671060000,
+      "prompts": 2,
+      "origin": "imported",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "found-fix-3",
+      "prompt_ms": [
+        1792670400000,
+        1792671000000
       ],
       "computer": null
     },
@@ -1507,6 +1673,24 @@
       "computer": null
     },
     {
+      "task_id": "import:claude-code:found-fix-4:0",
+      "tool": "claude-code",
+      "folder": "c:\\users\\you\\source\\repos\\shop-api",
+      "first_ms": 1792411200000,
+      "last_ms": 1792411860000,
+      "prompts": 2,
+      "origin": "imported",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "found-fix-4",
+      "prompt_ms": [
+        1792411200000,
+        1792411800000
+      ],
+      "computer": null
+    },
+    {
       "task_id": "019000005021-0000-7000-8000-000000000000",
       "tool": "copilot-cli",
       "folder": "c:\\users\\you\\source\\repos\\docs-site",
@@ -1585,6 +1769,24 @@
       "session": "k11",
       "prompt_ms": [
         1792195200000
+      ],
+      "computer": null
+    },
+    {
+      "task_id": "import:claude-code:found-fix-5:0",
+      "tool": "claude-code",
+      "folder": "c:\\users\\you\\source\\repos\\shop-api",
+      "first_ms": 1792152000000,
+      "last_ms": 1792152660000,
+      "prompts": 2,
+      "origin": "imported",
+      "job": null,
+      "rung": null,
+      "judgment": null,
+      "session": "found-fix-5",
+      "prompt_ms": [
+        1792152000000,
+        1792152600000
       ],
       "computer": null
     },
@@ -1804,8 +2006,8 @@
     "events": 128,
     "prompts": 67,
     "turn_ends": 61,
-    "imported_sessions": 0,
-    "imported_events": 0,
+    "imported_sessions": 11,
+    "imported_events": 44,
     "store_bytes": 336000,
     "items": [
       {
@@ -3652,7 +3854,7 @@
       "key": "c:\\users\\you\\source\\repos\\shop-api",
       "name": "shop-api",
       "renamed": false,
-      "tasks_in_window": 37,
+      "tasks_in_window": 48,
       "judged": 36,
       "uncertain": 2,
       "no_rung": {
@@ -3667,7 +3869,7 @@
         0
       ],
       "most_common_rung": 3,
-      "imported_in_window": 0,
+      "imported_in_window": 11,
       "weeks": [
         {
           "start_ms": 1791115200000,
@@ -3675,21 +3877,25 @@
         },
         {
           "start_ms": 1791720000000,
-          "tasks": 5
+          "tasks": 6
         },
         {
           "start_ms": 1792324800000,
-          "tasks": 10
+          "tasks": 14
         },
         {
           "start_ms": 1792929600000,
-          "tasks": 22
+          "tasks": 28
         }
       ],
       "by_tool": [
         [
           "copilot-cli",
-          37
+          42
+        ],
+        [
+          "claude-code",
+          6
         ]
       ],
       "coaching": {
@@ -5108,5 +5314,127 @@
     "outcome": null,
     "checked_ms": null,
     "got_ms": null
+  },
+  "found": {
+    "skills": [
+      {
+        "name": "Making a change, through to passing checks",
+        "slug": "making-a-change",
+        "sessions": 6,
+        "days": 6,
+        "steps": [
+          {
+            "words": "Look around the code",
+            "by_you": false
+          },
+          {
+            "words": "Make the change",
+            "by_you": false
+          },
+          {
+            "words": "Run the checks",
+            "by_you": false
+          },
+          {
+            "words": "Fix what failed",
+            "by_you": false
+          },
+          {
+            "words": "Checks pass",
+            "by_you": false
+          },
+          {
+            "words": "You: \"commit\"",
+            "by_you": true
+          },
+          {
+            "words": "Commit",
+            "by_you": false
+          }
+        ],
+        "usual_rung": null,
+        "commands": [
+          "dotnet test",
+          "git commit"
+        ],
+        "task_ids": [
+          "import:claude-code:found-fix-0:0",
+          "import:claude-code:found-fix-1:0",
+          "import:claude-code:found-fix-2:0",
+          "import:claude-code:found-fix-3:0",
+          "import:claude-code:found-fix-4:0",
+          "import:claude-code:found-fix-5:0"
+        ],
+        "draft": "---\nname: making-a-change\ndescription: Use for making a change, through to passing checks. Follows the steps used in 6 past sessions.\n---\n\n# Making a change, through to passing checks\n\n1. Look around first: read the relevant files and check the state of the repo.\n2. Make the change.\n3. Run the checks (`dotnet test`). Fix what fails and run them again until they pass.\n4. Commit with a clear message.\n\nDone when every step above is finished and the checks pass. Then tell me what changed.\n"
+      }
+    ],
+    "lines": [
+      {
+        "said": [
+          "commit your changes"
+        ],
+        "times": 6,
+        "days": 6,
+        "line": "When the work is done and the checks pass, commit without waiting for me.",
+        "next_steps": true
+      },
+      {
+        "said": [
+          "Use Edge, not the browser in VS Code"
+        ],
+        "times": 5,
+        "days": 5,
+        "line": "Always: Use Edge, not the browser in VS Code.",
+        "next_steps": false
+      }
+    ],
+    "best": [
+      {
+        "job": "write_doc",
+        "task_type": "spec",
+        "label": "Writing a spec or PRD",
+        "clean": 5,
+        "lower": 10,
+        "task_id": "019000000003-0000-7000-8000-000000000000",
+        "prompt": "spec task number 1",
+        "had": [
+          "A clear goal and limits"
+        ]
+      },
+      {
+        "job": "code_change",
+        "task_type": "tests",
+        "label": "Writing tests",
+        "clean": 14,
+        "lower": 5,
+        "task_id": "019000020007-0000-7000-8000-000000000000",
+        "prompt": "cover the refund path with tests",
+        "had": [
+          "A clear goal and limits",
+          "\"Done when …\" with checks",
+          "A written spec or brief"
+        ]
+      },
+      {
+        "job": "code_change",
+        "task_type": "feature",
+        "label": "Building or adding a feature",
+        "clean": 3,
+        "lower": 3,
+        "task_id": "019000000059-0000-7000-8000-000000000000",
+        "prompt": "feature task number 29",
+        "had": [
+          "A clear goal and limits",
+          "\"Done when …\" with checks"
+        ]
+      }
+    ],
+    "sessions_read": 69,
+    "sessions_with_steps": 7,
+    "window_days": 60,
+    "skill_min": 4,
+    "skill_days": 3,
+    "line_min": 5,
+    "line_days": 3
   }
 }

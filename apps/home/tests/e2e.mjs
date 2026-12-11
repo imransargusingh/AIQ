@@ -81,6 +81,7 @@ const pages = [
   ["home", "Home"],
   ["tasks", "Tasks"],
   ["milestones", "Milestones"],
+  ["found", "Found for you"],
   ["guide", "Rung guide"],
   ["tips", "Habits and tips"],
   ["data", "Your data"],
@@ -88,10 +89,10 @@ const pages = [
 ];
 
 await test("contract: fixtures are aiq.home.v1 snapshots from the Rust read model", async () => {
-  for (const f of ["full", "down", "paused", "empty", "first-run", "coaching", "progress", "live", "live-many", "tour", "no-rung", "hard"]) {
+  for (const f of ["full", "down", "paused", "empty", "first-run", "coaching", "progress", "live", "live-many", "tour", "no-rung", "hard", "found"]) {
     const s = JSON.parse(readFileSync(join(fixtures, `${f}.json`), "utf8"));
     assert.equal(s.schema, "aiq.home.v1");
-    for (const k of ["status", "home", "tasks", "tips", "data", "settings", "setup", "coaching"]) assert.ok(k in s, `${f}: ${k}`);
+    for (const k of ["status", "home", "tasks", "tips", "data", "settings", "setup", "coaching", "found"]) assert.ok(k in s, `${f}: ${k}`);
     assert.equal(s.setup.done, f !== "first-run", f);
   }
   const t = JSON.parse(readFileSync(join(fixtures, "task.json"), "utf8"));
@@ -144,6 +145,7 @@ const HARD_SCREENS = [
   ["a Kind's page", `#${hardKind}`],
   ["a Task's page", `#task/${encodeURIComponent(HARD_TASKS[0])}`],
   ["Milestones", "#milestones"],
+  ["Found for you", "#found"],
   ["Rung guide", "#guide"],
   ["Habits and tips", "#tips"],
   ["Your data", "#data"],
@@ -2137,6 +2139,47 @@ await test("Milestones: steps that held, newest first, the biggest step marked, 
   await none.context().close();
 });
 
+await test("Found for you: a skill with its steps and draft, lines to copy, an own best example, the empty state, no axe violations", async () => {
+  for (const theme of ["light", "dark", "contrast"]) {
+    const page = await open("found", { theme: theme === "light" ? undefined : theme, hash: "#found" });
+    assert.equal(await page.locator("main h1").first().textContent(), "Found for you");
+    const t = await page.locator("main").innerText();
+    assert.match(t, /Recently, AIQ noticed things in your own sessions from the last 60 days/);
+    assert.match(t, /A skill is steps you repeat, written down once\./);
+    assert.match(t, /You did this in 6 sessions, on 6 different days\./);
+    assert.match(t, /You said this 5 times, on 5 days/i, "an eyebrow, upper case on screen");
+    assert.match(t, /Always: Use Edge, not the browser in VS Code\./);
+    assert.match(t, /1 of your 4 tasks of this kind went well in one go\./);
+    assert.doesNotMatch(t, /judge|watch|monitor|track/i, "analysis words, no surveillance words");
+    const flow = page.getByRole("list", { name: "The steps, in their usual order" });
+    assert.equal(await flow.locator("li").first().innerText(), "Look around the code");
+    assert.equal(await flow.locator("li.you").count(), 1, "the step the person typed stands apart");
+    const v = await axe(page);
+    assert.deepEqual(v, [], v.join("; "));
+    assert.deepEqual(page.errors, []);
+    if (shots) await page.screenshot({ path: join(shots, `found-${theme}.png`), fullPage: true });
+    if (theme === "light") {
+      await page.getByRole("button", { name: "See the draft skill" }).click();
+      const d = page.getByRole("dialog");
+      assert.match(await d.innerText(), /AIQ doesn't save it for you\./);
+      assert.match(await d.locator("pre").innerText(), /^---\nname: making-a-change\n/);
+      assert.deepEqual(await axe(page), []);
+      if (shots) await page.screenshot({ path: join(shots, `found-draft-${theme}.png`) });
+      await d.getByRole("button", { name: "Close" }).click();
+      await page.getByRole("button", { name: "Show the prompt" }).click();
+      assert.match(await page.locator("main").innerText(), /Add a coupon field to checkout\./);
+      await page.getByRole("button", { name: "Open the task" }).click();
+      await page.waitForSelector("main h1");
+      assert.ok(page.url().includes("#task/"), page.url());
+    }
+    await page.context().close();
+  }
+  const none = await open("full", { hash: "#found" });
+  assert.match(await none.locator("main").innerText(), /Nothing to save yet\./);
+  assert.deepEqual(await axe(none), []);
+  await none.context().close();
+});
+
 await test("kind of task: the pack's step, copy starter, analyze words as text, This doesn't fit with a reason, Undo", async () => {
   const page = await open("coaching", { hash: "#kind/code_change/tests" });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
@@ -2793,7 +2836,7 @@ await test("projects: Your projects ranks folders on Tasks, the picker scopes Ho
 });
 
 // The tour (design home-tour): offered once after setup, ten steps on the example snapshot, Esc on any step.
-const TOUR = ["Right now", "How you work with agents", "Is each kind of task moving up?", "Automated, not counted", "Tasks, by kind", "Your day", "Milestones", "Habits", "Tips show where you work", "Settings"];
+const TOUR = ["Right now", "How you work with agents", "Is each kind of task moving up?", "Automated, not counted", "Tasks, by kind", "Your day", "Milestones", "Found for you", "Habits", "Tips show where you work", "Settings"];
 const READS = new Set(["snapshot", "run_update", "task"]);
 
 await test("tour: offered once after setup; Not now means never again", async () => {
@@ -2826,7 +2869,7 @@ await test("tour: offered once after setup; Not now means never again", async ()
   await other.context().close();
 });
 
-await test("tour: ten steps on example data, every view found, own data back after", async () => {
+await test("tour: eleven steps on example data, every view found, own data back after", async () => {
   const page = await open("empty");
   await page.getByRole("button", { name: "Take the tour" }).first().click();
   for (let i = 0; i < TOUR.length; i++) {
@@ -2841,6 +2884,7 @@ await test("tour: ten steps on example data, every view found, own data back aft
     if (TOUR[i] === "Is each kind of task moving up?") assert.match(await page.locator(".hc-line").innerText(), /1 habit is growing/);
     // The example fills Tips this week (it showed all zeros before): the step's card says why tasks had no tip.
     if (TOUR[i] === "Tips show where you work") assert.match(await page.locator("section[aria-labelledby=tf]").innerText(), /Why tasks had no tip/);
+    if (TOUR[i] === "Found for you") assert.match(await page.locator("section[aria-labelledby=fd-skills]").innerText(), /through to passing checks/);
     if (TOUR[i] === "Milestones") assert.match(await page.locator("main").innerText(), /Writing tests moved up to Delegated/);
     if (TOUR[i] === "Automated, not counted") assert.equal(await page.getByRole("button", { name: "Count nightly-report" }).count(), 1);
     if (TOUR[i] === "Habits") {

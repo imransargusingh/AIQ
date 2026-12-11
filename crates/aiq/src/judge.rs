@@ -770,6 +770,30 @@ fn members_changed(t: &TaskRow, j: &JudgmentRow) -> bool {
     read != now
 }
 
+/// An imported task's analysis from before `first_ms` was stored: the store can't tell whether its task's first prompt
+/// moved (review K). Checked once in the run (`stamp_first`), with no model call when the prompts read the same.
+fn unstamped_import(t: &TaskRow, j: &JudgmentRow) -> bool {
+    t.task_id.starts_with("import:")
+        && serde_json::from_str::<serde_json::Value>(&j.read).ok().is_some_and(|v| v.get("first_ms").is_none())
+}
+
+/// `unstamped_import`: when today's prompts are the ones the analysis read (same count, same characters; a count the
+/// record lacks is not compared), the same
+/// analysis with the first prompt's time added; None when they differ, so the task is analyzed again.
+fn stamp_first(t: &TaskRow, j: &JudgmentRow, turns: &[Turn]) -> Option<JudgmentRow> {
+    let mut v: serde_json::Value = serde_json::from_str(&j.read).ok()?;
+    let n = |k: &str| v.get(k).and_then(serde_json::Value::as_u64);
+    // A record with neither count (none written since `prompts` and `chars` were added) is kept as it was.
+    let same_count = n("prompts").is_none_or(|p| p == turns.len() as u64);
+    let chars: usize = turns.iter().map(|x| x.prompt.len()).sum();
+    let same_chars = n("chars").is_none_or(|c| c == chars as u64);
+    if !(same_count && same_chars) {
+        return None;
+    }
+    v["first_ms"] = serde_json::json!(t.first_ms);
+    Some(JudgmentRow { judgment_id: uuid::Uuid::now_v7().to_string(), read: v.to_string(), ..j.clone() })
+}
+
 /// The task was analyzed while its agent was still on the last prompt's turn (read record `turn_open`, P-56: a turn past
 /// `RUNNING_TURN_MAX_MS`), and that turn has ended since: analyzed once more, on the whole turn. The new analysis
 /// records the turn as ended, so it is not asked a third time.
@@ -790,6 +814,7 @@ fn analyzed_again(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
         || check_assumed(t, j, now_ms)
         || read_app_blocks(t, j)
         || one_run(j, now_ms)
+        || unstamped_import(t, j)
         || turn_ended_after(t, j)
 }
 
@@ -1173,6 +1198,9 @@ pub fn judge_task(
         "account": provider_name,
         "prompts": turns.len(),
         "chars": chars,
+        // The first prompt's time this analysis read: an imported task's id is a place in its session, and the store
+        // drops an analysis whose task's first prompt moved (`Store::current_judgments`, review K).
+        "first_ms": t.first_ms,
         "actions": turns.iter().any(|t| t.actions.is_some()),
         "keys": t.members.iter().map(|(k, _)| k).collect::<Vec<_>>(),
         "sent_chars": rung::SYSTEM.len() + user.len(),
@@ -1335,7 +1363,22 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
             rep.skipped_no_text += 1;
             continue;
         }
-        if let Some(row) = judged_now.get(&t.task_id).and_then(|j| restamp(j, &rung::log_facts(&turns))) {
+        let stamped = judged_now
+            .get(&t.task_id)
+            .filter(|j| unstamped_import(t, j) && current_version(j) && !grew(t, j))
+            .and_then(|j| stamp_first(t, j, &turns));
+        if let Some(row) = stamped {
+            r.store.insert_judgment(&row).map_err(|e| e.to_string())?;
+            judged_now.insert(t.task_id.clone(), row);
+            rep.restamped += 1;
+            continue;
+        }
+        // A restamp of an unstamped imported analysis is a stamp too, so the next pass doesn't check it again.
+        let restamped = judged_now
+            .get(&t.task_id)
+            .and_then(|j| restamp(j, &rung::log_facts(&turns)))
+            .and_then(|row| if unstamped_import(t, &row) { stamp_first(t, &row, &turns) } else { Some(row) });
+        if let Some(row) = restamped {
             r.store.insert_judgment(&row).map_err(|e| e.to_string())?;
             judged_now.insert(t.task_id.clone(), row);
             rep.restamped += 1;
@@ -3310,6 +3353,84 @@ mod tests {
         let judged = e.store.current_judgments().unwrap();
         assert_eq!(judged.len(), 4, "three live tasks and one imported; the second copy of sv is not analyzed");
         assert!(judged.keys().all(|k| !k.starts_with("import:copilot-cli:sv")));
+    }
+
+    /// Review K: an imported task's id is its first prompt's place in the session. When a reader change stopped
+    /// counting an earlier turn, later prompts moved up a place and an analysis sat on another task ("why does the
+    /// nightly job time out" showed the analysis of "write the release notes"), never analyzed again.
+    #[test]
+    fn an_analysis_whose_imported_prompt_moved_is_dropped_and_the_task_analyzed_again() {
+        let e = env();
+        let mut store = Store::open(&e.paths.db()).unwrap();
+        let at = NOW - 3 * DAY_MS;
+        let ev = |ts: i64, text: &str| ImportedEvent {
+            kind: "prompt".into(),
+            ts_utc_ms: Some(ts),
+            text: Some(text.into()),
+            actions: None,
+            mode: None,
+        };
+        let session = |sid: &str, events: Vec<ImportedEvent>| ImportedSession {
+            tool: "copilot-cli".into(),
+            source_session_id: sid.into(),
+            source_mtime_ms: 1,
+            folder: "/repo".into(),
+            started_utc_ms: Some(at),
+            human_turns: events.len() as u32,
+            non_interactive: None,
+            template_key: None,
+            outcome: "imported".into(),
+            why: String::new(),
+            client: None,
+            events,
+        };
+        let (night, notes, docs) = ("why does the nightly job time out", "write the release notes", "update the docs");
+        let three = |sid: &str| {
+            session(
+                sid,
+                vec![ev(at, "nightly summary run"), ev(at + 2 * 60 * MIN, night), ev(at + 4 * 60 * MIN, notes)],
+            )
+        };
+        store.put_import_session("r1", &three("mv")).unwrap();
+        store.put_import_session("r1", &three("lg")).unwrap();
+        store.put_import_session("r1", &session("ok", vec![ev(at, docs)])).unwrap();
+        let read = |first: Option<i64>, text: &str| match first {
+            Some(ms) => format!(r#"{{"prompts":1,"chars":{},"first_ms":{ms}}}"#, text.len()),
+            None => format!(r#"{{"prompts":1,"chars":{}}}"#, text.len()),
+        };
+        let row = |id: &str, read: String| JudgmentRow { origin: "imported".into(), read, ..stored(id) };
+        // mv: an analysis that names its first prompt's time. lg and ok: older analyses that don't.
+        e.store.insert_judgment(&row("import:copilot-cli:mv:1", read(Some(at + 2 * 60 * MIN), night))).unwrap();
+        e.store.insert_judgment(&row("import:copilot-cli:lg:1", read(None, night))).unwrap();
+        e.store.insert_judgment(&row("import:copilot-cli:ok:0", read(None, docs))).unwrap();
+        assert!(e.store.current_judgments().unwrap().contains_key("import:copilot-cli:mv:1"));
+
+        // A reader change: the first turn no longer counts, so seq 1 is now the release notes.
+        store
+            .put_import_session("r2", &session("mv", vec![ev(at + 2 * 60 * MIN, night), ev(at + 4 * 60 * MIN, notes)]))
+            .unwrap();
+        store
+            .put_import_session("r2", &session("lg", vec![ev(at + 2 * 60 * MIN, night), ev(at + 4 * 60 * MIN, notes)]))
+            .unwrap();
+        let judged = e.store.current_judgments().unwrap();
+        assert!(!judged.contains_key("import:copilot-cli:mv:1"), "the analysis of another prompt is not this task's");
+        assert!(judged.contains_key("import:copilot-cli:lg:1"), "an older analysis can't tell by itself");
+
+        let (c, p) = (Fake::ok(2), Fake::ok(2));
+        let rep = go(&e, &c, &p, None);
+        let asked: BTreeSet<String> = e.store.judge_calls_since(0).unwrap().into_iter().map(|c| c.task_id).collect();
+        assert!(asked.contains("import:copilot-cli:mv:1"), "{asked:?}");
+        assert!(asked.contains("import:copilot-cli:lg:1"), "its prompts differ from what it read: {asked:?}");
+        assert!(!asked.contains("import:copilot-cli:ok:0"), "same prompt: kept, with no model call: {asked:?}");
+        assert!(rep.restamped >= 1, "{rep:?}");
+        let now = e.store.current_judgments().unwrap();
+        for id in ["import:copilot-cli:mv:1", "import:copilot-cli:lg:1", "import:copilot-cli:ok:0"] {
+            assert!(now[id].read.contains(r#""first_ms":"#), "{id}: {}", now[id].read);
+        }
+        // A second pass asks nothing.
+        let (c, p) = (Fake::ok(2), Fake::ok(2));
+        go(&e, &c, &p, None);
+        assert_eq!(c.calls() + p.calls(), 0);
     }
 
     #[test]
