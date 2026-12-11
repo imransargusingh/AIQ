@@ -766,11 +766,27 @@ fn grew(t: &TaskRow, j: &JudgmentRow) -> bool {
     t.members.iter().any(|(k, _)| !read.contains(k.as_str()))
 }
 
+/// The task was analyzed while its agent was still on the last prompt's turn (read record `turn_open`, P-56: a turn past
+/// `RUNNING_TURN_MAX_MS`), and that turn has ended since: analyzed once more, on the whole turn. The new analysis
+/// records the turn as ended, so it is not asked a third time.
+fn turn_ended_after(t: &TaskRow, j: &JudgmentRow) -> bool {
+    let v: serde_json::Value = serde_json::from_str(&j.read).unwrap_or_default();
+    let open_then = v.get("turn_open").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    // Event time against event time (the turn end the analysis saw), never against the analysis's wall clock.
+    let seen = v.get("turn_end_ms").and_then(serde_json::Value::as_i64);
+    open_then && t.last_stop_ms.is_some_and(|s| seen.is_none_or(|x| s > x))
+}
+
 /// Whether a task's stored analysis goes back to the model. One rule for the background queue and for one task
 /// asked by id (`--task`): each spelled the four parts out for itself, and the second lacked `read_app_blocks`
 /// (DC-175).
 fn analyzed_again(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
-    !current_version(j) || grew(t, j) || check_assumed(t, j, now_ms) || read_app_blocks(t, j) || one_run(j, now_ms)
+    !current_version(j)
+        || grew(t, j)
+        || check_assumed(t, j, now_ms)
+        || read_app_blocks(t, j)
+        || one_run(j, now_ms)
+        || turn_ended_after(t, j)
 }
 
 /// Tasks to judge now, best first: closed, not judged at the current versions, not waiting out a retry,
@@ -788,7 +804,7 @@ pub fn queue<'a>(
     let fails = aiq_home::retries(calls, |id| judged.get(id).map(|j| j.judged_utc_ms));
     let mut q: Vec<(u8, &TaskRow)> = tasks
         .iter()
-        .filter(|t| t.last_ms + idle_gap_ms < now_ms)
+        .filter(|t| t.closed(idle_gap_ms, now_ms))
         // Only this computer's tasks: another computer analyzes its own (sync).
         .filter(|t| t.computer.is_none())
         .filter(|t| provider_for(&t.tool).is_some_and(|p| only.is_none_or(|o| o == p)))
@@ -1147,6 +1163,8 @@ pub fn judge_task(
         runs.len() < calls as usize && judged.get(&t.task_id).is_some_and(|j| j.placement.contains(ONE_RUN_NOTE));
     let read = json!({
         "one_run_retried": one_run_retried,
+        "turn_open": t.open_turn(),
+        "turn_end_ms": t.last_stop_ms,
         "schema": SCHEMA,
         "account": provider_name,
         "prompts": turns.len(),
@@ -1257,7 +1275,7 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
         None => queue_here(r.store, &tasks, &judged, &calls, r.now.utc_ms, gap, r.only),
         Some(id) => tasks
             .iter()
-            .filter(|t| t.task_id == id && t.last_ms + gap < r.now.utc_ms && provider_for(&t.tool).is_some())
+            .filter(|t| t.task_id == id && t.closed(gap, r.now.utc_ms) && provider_for(&t.tool).is_some())
             .filter(|t| judged.get(&t.task_id).is_none_or(|j| analyzed_again(t, j, r.now.utc_ms)))
             .collect(),
     };
@@ -3001,7 +3019,14 @@ mod tests {
         }
     }
 
+    /// A typed prompt, and the agent's turn end a moment later, as the hooks send them: a prompt whose turn never
+    /// ends is a turn still running (P-56, `prompt_running`).
     fn prompt(s: &mut Store, id: &str, surface: &str, session: &str, at: i64, text: &str) {
+        prompt_running(s, id, surface, session, at, text);
+        turn_end(s, id, surface, session, at + 1);
+    }
+
+    fn prompt_running(s: &mut Store, id: &str, surface: &str, session: &str, at: i64, text: &str) {
         s.insert_event(
             &NewEvent {
                 event_id: id,
@@ -3015,6 +3040,28 @@ mod tests {
                 prompt_chars: Some(text.len() as i64),
                 payload_meta: "{}",
                 text: Some(text),
+                client: None,
+            },
+            at,
+        )
+        .unwrap();
+    }
+
+    fn turn_end(s: &mut Store, prompt_id: &str, surface: &str, session: &str, at: i64) {
+        let id = format!("{prompt_id}-stop");
+        s.insert_event(
+            &NewEvent {
+                event_id: &id,
+                surface,
+                session,
+                kind: "stop",
+                ts_utc_ms: at,
+                prompt_id: None,
+                trace_id: None,
+                collector_version: "t",
+                prompt_chars: None,
+                payload_meta: "{}",
+                text: None,
                 client: None,
             },
             at,
@@ -3097,6 +3144,75 @@ mod tests {
             task: None,
         })
         .unwrap()
+    }
+
+    fn go_at(e: &Env, claude: &dyn Provider, copilot: &dyn Provider, now_ms: i64) -> Report {
+        run(&Run {
+            store: &e.store,
+            paths: &e.paths,
+            homes: &e.homes,
+            claude,
+            copilot,
+            copilot_second: None,
+            now: Now { utc_ms: now_ms, offset_min: 0 },
+            max: None,
+            only: None,
+            task: None,
+        })
+        .unwrap()
+    }
+
+    /// Whether the background pass at `now_ms` would analyze task `id`.
+    fn queued_at(e: &Env, id: &str, now_ms: i64) -> bool {
+        let pack = aiq_core::pack::parse(aiq_core::pack::BUNDLED_TOML).unwrap();
+        let tasks = aiq_home::own_tasks(&e.store, &pack, 0).unwrap();
+        let judged = e.store.current_judgments().unwrap();
+        queue(&tasks, &judged, &[], now_ms, pack.idle_gap_min as i64 * 60_000, None).iter().any(|t| t.task_id == id)
+    }
+
+    /// P-56: the queue called a task finished 30 minutes after its last prompt while its agent still worked, so a
+    /// long run was analyzed on the part written so far. It now waits for the turn end, as Right now does (DC-197).
+    #[test]
+    fn a_turn_still_running_is_not_analyzed_until_it_ends() {
+        let mut e = env();
+        prompt_running(&mut e.store, "run1", "claude-code", "long", NOW - 40 * MIN, "migrate the billing service");
+        assert!(!queued_at(&e, "run1", NOW), "40 minutes into a running turn");
+        assert!(!queued_at(&e, "run1", NOW + 4 * 60 * MIN), "still running after four hours");
+        turn_end(&mut e.store, "run1", "claude-code", "long", NOW + 4 * 60 * MIN);
+        assert!(!queued_at(&e, "run1", NOW + 4 * 60 * MIN + MIN), "the turn just ended: one idle gap first");
+        assert!(queued_at(&e, "run1", NOW + 4 * 60 * MIN + 31 * MIN));
+        // A turn whose end never comes (a window closed mid-turn) is analyzed after the running-turn ceiling.
+        prompt_running(&mut e.store, "lost", "claude-code", "closed", NOW - 6 * 60 * MIN - MIN, "tidy the logs");
+        assert!(queued_at(&e, "lost", NOW));
+    }
+
+    /// P-56: a turn that ran past the ceiling was analyzed while running; when it ends, the task is analyzed once more
+    /// on the whole turn, and not a third time.
+    #[test]
+    fn a_turn_analyzed_while_running_is_analyzed_again_once_when_it_ends() {
+        let mut e = env();
+        prompt_running(
+            &mut e.store,
+            "run2",
+            "claude-code",
+            "marathon",
+            NOW - 7 * 60 * MIN,
+            "port the reports to the new API",
+        );
+        let (c, p) = (Fake::ok(2), Fake::ok(2));
+        go_at(&e, &c, &p, NOW);
+        let first = e.store.current_judgments().unwrap()["run2"].clone();
+        assert!(first.read.contains(r#""turn_open":true"#), "{}", first.read);
+        assert!(!queued_at(&e, "run2", NOW + 10 * MIN), "nothing new yet");
+        turn_end(&mut e.store, "run2", "claude-code", "marathon", NOW + 60 * MIN);
+        let later = NOW + 60 * MIN + 31 * MIN;
+        assert!(queued_at(&e, "run2", later), "the turn ended after its analysis");
+        let (c, p) = (Fake::ok(2), Fake::ok(2));
+        go_at(&e, &c, &p, later);
+        let second = e.store.current_judgments().unwrap()["run2"].clone();
+        assert!(second.read.contains(&format!(r#""turn_end_ms":{}"#, NOW + 60 * MIN)), "{}", second.read);
+        assert!(second.read.contains(r#""turn_open":false"#), "{}", second.read);
+        assert!(!queued_at(&e, "run2", later + 10 * 24 * 60 * MIN), "not a third time");
     }
 
     /// A Claude Code whose sign-in check answers, and whose analysis calls are never needed by the test.
@@ -3593,6 +3709,7 @@ mod tests {
             judgment: None,
             session: "s".into(),
             members: vec![],
+            last_stop_ms: None,
             computer: None,
             client: None,
             so_far: None,
@@ -3633,6 +3750,7 @@ mod tests {
             judgment: None,
             session: id.into(),
             members: vec![],
+            last_stop_ms: None,
             computer: None,
             client: client.map(str::to_owned),
             so_far: None,
@@ -3771,6 +3889,7 @@ mod tests {
                 at,
             )
             .unwrap();
+            turn_end(s, id, surface, id, at + 1);
         };
         let f6 = |disputed: bool| {
             format!(r#"{{"F6":{{"value":null,"confidence":0.4,"source":"model","disputed":{disputed}}}}}"#)
@@ -3940,6 +4059,7 @@ mod tests {
             judgment: None,
             session: "s".into(),
             members: vec![],
+            last_stop_ms: None,
             computer: None,
             client: None,
             so_far: None,
@@ -3978,6 +4098,7 @@ mod tests {
             judgment: None,
             session: "s".into(),
             members: vec![],
+            last_stop_ms: None,
             computer: None,
             client: None,
             so_far: None,
@@ -4164,6 +4285,7 @@ mod tests {
             judgment: None,
             session: "s".into(),
             members: vec![],
+            last_stop_ms: None,
             computer: None,
             client: None,
             so_far: None,
