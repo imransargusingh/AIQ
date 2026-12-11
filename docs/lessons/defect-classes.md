@@ -3700,3 +3700,22 @@ an area, read its rows here: they are what earlier work knew and left.
   (a rung miss) is now shown as not sure.
 - **Rule:** the words shown with a merged answer come from the answer whose rung was kept, and a placement change is
   measured on every provider's recording before it ships.
+
+### DC-205 — An id that is a position, so a reader change moves an analysis onto another task
+- **Signature:** whole-product review K (2026-12-01, re-checked on main 2026-12-11). An imported task's id is its first
+  prompt's place in the session (`import:<tool>:<session>:<seq>`). A reader change that stops counting an earlier turn
+  moves later prompts up a place; the stored analysis then sits on another task ("why does the nightly job time out"
+  showed the analysis of "write the release notes"), and nothing analyzes it again, because its id is in the old
+  analysis's list.
+- **Why it survives:** the analysis recorded its prompts' ids, and the ids stayed equal while their prompts changed.
+  The re-read after each reader change (#309) re-reads sessions but keeps their analyses by id.
+- **Sweep:** live task ids are event ids and do not move. Imported ids: every reader takes judgments from
+  `Store::current_judgments`, which now drops an imported analysis whose recorded first prompt time (`first_ms`, written
+  by every analysis from now on) no longer matches the prompt at its place, so Home, coaching and the queue agree and
+  the task is analyzed again. An analysis from before `first_ms` is checked once by the run (`stamp_first`): kept with
+  its time added and no model call when today's prompts have the same count and characters, analyzed again when they
+  don't. How many older analyses moved on the laptop is not measured; the first run after the update says it in its
+  "kept their analysis" and analyzed counts. `accepted(the first run reports the count; each re-analysis goes through the daily cap)`
+- **Control (tests):** `an_analysis_whose_imported_prompt_moved_is_dropped_and_the_task_analyzed_again`
+  (crates/aiq/src/judge.rs), failing without the store rule; `a_second_pass_asks_nothing` keeps the stamp from asking twice.
+- **Rule:** an analysis names what it read by something that cannot move (a time, a hash), not only by a position.
