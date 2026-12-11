@@ -25,9 +25,9 @@ describe("tour coach mark placement", () => {
 
 describe("tour steps", () => {
   const ex = tour as unknown as Snapshot;
-  it("are ten, one view each, short enough to read at a glance", () => {
-    expect(STEPS).toHaveLength(10);
-    expect(new Set(STEPS.map((s) => String(s.target))).size).toBe(10);
+  it("are eleven, one view each, short enough to read at a glance", () => {
+    expect(STEPS).toHaveLength(11);
+    expect(new Set(STEPS.map((s) => String(s.target))).size).toBe(11);
     for (const s of STEPS) expect(s.body(ex).split(" ").length).toBeLessThanOrEqual(25);
   });
   it("take every number from the snapshot, never typed in, so they follow the app's own windows and settings", () => {
@@ -37,10 +37,11 @@ describe("tour steps", () => {
     odd.settings.daily_cap = 19;
     odd.coaching.milestone_tasks = 7;
     odd.coaching.milestone_days = 41;
+    odd.found.window_days = 53;
     const said = STEPS.map((s) => s.body(odd)).join(" ");
-    for (const n of ["47", "23", "19", "7", "41"]) expect(said).toContain(n);
+    for (const n of ["47", "23", "19", "7", "41", "53"]) expect(said).toContain(n);
     // With the numbers taken out, nothing numeric is left: any digit in a step was typed, and will drift.
-    expect(said.replace(/\b(47|23|19|7|41)\b/g, "")).not.toMatch(/\d/);
+    expect(said.replace(/\b(47|23|19|7|41|53)\b/g, "")).not.toMatch(/\d/);
   });
   it("name every tool that shows tips", () => {
     const tips = STEPS.find((s) => s.title === "Tips show where you work")!.body(ex);

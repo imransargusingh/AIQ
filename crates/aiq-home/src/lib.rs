@@ -20,6 +20,7 @@ use std::time::Instant;
 
 mod detail;
 pub mod diagnostics;
+pub mod found;
 pub mod twins;
 pub mod typed_check;
 pub use detail::{
@@ -92,6 +93,9 @@ pub struct Snapshot {
     /// fresh from the store so a choice shows at once. None until the core first looked (or a store from before v12).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sync: Option<aiq_core::sync::Status>,
+    /// "Found for you" (thread "Explore mining sessions for skills"): skills, instructions-file lines and the person's
+    /// own best examples, read from their last `finds::WINDOW_DAYS` days of sessions (`found`).
+    pub found: found::Found,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize)]
@@ -1173,6 +1177,7 @@ fn empty(paths: &Paths, pack: &PackV1, now: Now) -> Snapshot {
         tip_funnel: Default::default(),
         team_tips: TeamTips::read(paths, pack),
         sync: aiq_core::sync::read_status(paths),
+        found: found::Found::default(),
     }
 }
 
@@ -1306,6 +1311,8 @@ fn read_in_tx(
         );
     }
     coaching(store, pack, now, &tasks, &older, &judgments, s)?;
+    let all: Vec<&TaskRow> = tasks.iter().chain(older.iter()).collect();
+    s.found = found::found(store, &all, &judgments, pack, now.utc_ms)?;
     // Every judged task in the window, for what happened after each next-step tip.
     let judged_all = judged_tasks(&tasks.iter().collect::<Vec<_>>(), &judgments);
     s.tasks = tasks;
