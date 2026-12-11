@@ -51,7 +51,6 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-9 | DC-055, DC-067, DC-068 | Claude Code's program for analysis calls is the first `claude` on PATH (`judge::find_exe`): no check that it answers, no kept pick and no report of a stand-in, where Copilot's finder has all three (`find_copilot`). | A stand-in `claude` is first on a PATH: every Claude Code analysis call fails, as Copilot's did in DC-055. |
 | P-10 | DC-066 | The VS Code extension does not say that analysis is stuck (a tool signed out or not found). AIQ home's banner and the Copilot CLI status line do. | A person works only in VS Code with AIQ home closed: analysis stops and nothing tells them. |
 | P-11 | DC-069 | A log line held while `upgrade-log.txt` was busy comes back with the next line written. When it was a run's last line, it waits in `upgrade-log-held.txt` for the next run. | Someone reads the log right after an update for the run's last line: it is only in the held file. |
-| P-12 | DC-073 | The Right now card (`open_task`) and the analysis queue call a task finished 30 minutes after its last activity, also while its agent still works. Every read view agrees; whether such a task should show as open is the owner's decision. | An agent works longer than 30 minutes on one prompt: the card shows no open task, and the task can be analyzed before the agent has finished. |
 | P-13 | DC-080 | A tip at a task's start is decided before any analysis exists, so it cannot know that the task is a progress check or a release notice. | A task that AIQ later gives no rung of its own opens with a prompt that reads like real work: a tip can show on it. |
 | P-14 | DC-081 | The analysis gate asks that every recorded answer parses (`replay_gate`, `answered == calls` for each case). The label gate pins the count instead. | A new recording holds one answer that does not parse: it cannot pass until the gate pins the count the same way. |
 | P-15 | DC-082 | No gate compares the README screenshots with what AIQ home renders from the test data. | Names or numbers on those screens change: the README pictures go out of date and nothing fails. |
@@ -92,7 +91,6 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-53 | DC-191 | A Copilot sub-agent session already open when AIQ is updated was stored as the person's before rule NOLOG; Home leaves it out once its first turn end reads `no_log`, but until then it can show on the Right now card. | AIQ updates while a `/fleet` run is going: its sub-agents may show as open tasks for one turn. |
 | P-54 | DC-192 | The history readers (`projects::TranscriptTurns`, `copilot_log::LogTurns`) apply what the live core decides from a turn's own record and its words. What only the live core knows is not applied to history: rule AGENT (a session that another session the store holds started), a project message a later session was handed again (counted once live), and rule FAST (a log read whole names each turn's writer, so it never runs there). A session imported before a folder was counted ("Count this folder") is read again only when it was set aside. | A history holds a sub-agent session whose brief names its parent's session, or a project message handed to two sessions: the import counts it as the person's. |
 | P-55 | DC-195 | That a Windows folder listing over Remote Desktop's drive link brings each file's size with it in a few trips is read from Rust's documentation of `DirEntry::metadata` (no extra system call on Windows), not measured on a Devbox. The laptop's file times will show it after the release: the Devbox's files should arrive about a minute apart again. | The drive link answers a listing one file at a time: a pass still grows with the history, though by one trip per file instead of two. |
-| P-56 | DC-197 | The analysis queue closes a task one idle gap after its last prompt or turn end, as Right now did: a turn still running past 30 minutes can be analyzed before its turn end records what the agent did, and a turn end with no new prompt does not send the task back for analysis. | A turn runs longer than 30 minutes and its edits come at the end: the task is analyzed from its earlier turns only. |
 | P-57 | DC-198 | AIQ home's open still does one job the core never does: connecting a tool installed after setup (`connect_new_tools`, `aiq install --new --yes`). A computer whose person never opens Home never connects Copilot or Claude Code installed later. | A person installs a second AI tool after setup and works without opening AIQ home: that tool's prompts are not collected. |
 | P-58 | DC-201 | Not yet seen on the laptop: that a core a Claude desktop app prompt starts through Explorer runs outside the Claude app (its "core started" line says `app_package=none`). AIQ home started from inside an app package still starts the core directly (`autostart::spawn_core`). | The next laptop core started by a Claude app prompt logs a Claude `app_package`, or a Claude app update closes the core again. |
 | P-59 | DC-202 | Two rung rules wait for a prompt change. Directed and Delegated are told apart by the model's F4 and F13, which it answers alike in 87 of 96 recorded answers; 7 of 10 golden cases labelled Directed are placed Delegated. And "not checked" is one answer, so a "no" that only means no check was visible fails a rung at 0.6: the review asks for three answers (shown checked, shown used unchecked, not shown) and to count only "shown used unchecked". Both need new recordings from a signed-in computer. | A person whose work is Directed is shown Delegated and coached toward Orchestrated, or a task is dropped to Assisted for a check AIQ could not see. |
@@ -1495,7 +1493,7 @@ an area, read its rows here: they are what earlier work knew and left.
   on one computer).
   **Not changed here:** `open_task` (the Right now card) and the analysis queue treat a task as finished 30 minutes
   after its last activity, also while its agent still works on it. All read views agree on that, so it is no
-  difference between readers; whether such a task should show as open is the owner's decision. `open(P-12)`
+  difference between readers; whether such a task should show as open is the owner's decision. `closed(DC-197)` (Right now) `closed(DC-204)` (the analysis queue)
   **Class control:** crates/aiq-core/tests/service.rs
   `the_live_task_is_the_read_views_task_through_idle_ticks_and_core_restarts`. After every step of a random history
   of prompts (a third with hash ids), turn ends, waits, idle ticks and core restarts, on two Copilot CLI sessions and
@@ -3573,7 +3571,7 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Sweep:** every reader of the idle gap on live events: `live_trend::open_task` (Home's Right now and the core's
   status-line trend) and Home's `live` session list now share `live_trend::open_window`. The Task list's split rule
   (`split_tasks`) only joins prompts, and a long turn's next prompt counts from its turn end (DC-073), so it is
-  unaffected. The analysis queue (`judge::queue`, `t.last_ms + gap`) has the same shape: `open(P-56)`.
+  unaffected. The analysis queue (`judge::queue`, `t.last_ms + gap`) has the same shape: `closed(DC-204)`.
 - **Control (tests):** `right_now_keeps_a_task_whose_agent_is_still_working_past_the_idle_gap` in
   crates/aiq-home/tests/snapshot.rs seeds a first turn running 50 minutes, a later turn running 45 minutes, a finished
   turn and an abandoned prompt past `RUNNING_TURN_MAX_MS`; it fails on the old code (run red 2026-12-09 at 1680b06).
@@ -3719,3 +3717,21 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Control (tests):** `an_analysis_whose_imported_prompt_moved_is_dropped_and_the_task_analyzed_again`
   (crates/aiq/src/judge.rs), failing without the store rule; `a_second_pass_asks_nothing` keeps the stamp from asking twice.
 - **Rule:** an analysis names what it read by something that cannot move (a time, a hash), not only by a position.
+
+### DC-204 — The analysis queue reads a running turn as finished, and nothing reads it again when it ends
+- **Signature:** whole-product review K (2026-12-01, re-checked on main 2026-12-11; register P-56, P-12). The queue
+  (`judge::queue`) called a task finished one idle gap (30 minutes) after its last prompt, while the agent still
+  worked: the review measured 2 of a turn's 4 tool calls read 40 minutes into a 90-minute run, and nothing queued the
+  task again when the run ended. Right now had the same shape and was fixed by DC-197; the queue kept the old rule.
+- **Why it survives:** the hooks send nothing mid-turn, so a running turn and a finished one look alike by their last
+  event time. DC-197 fixed the reader a person saw and left the queue on its own copy of the rule.
+- **Sweep:** every place that decides a task is finished: the background queue, one task asked by id (`--task`) and
+  Home's count of tasks waiting for analysis now share `TaskRow::closed`, which uses Right now's
+  `live_trend::open_window`. A task whose last live prompt has no turn end waits up to `RUNNING_TURN_MAX_MS` (6 h).
+  A prompt read later from a tool's log has no live turn end and closes on the idle gap as before. A task analyzed
+  while its turn ran (past 6 h) records `turn_open` and the last turn end it saw (`turn_end_ms`, event time); it is
+  analyzed once more when a later turn end arrives (`turn_ended_after`).
+- **Control (tests):** `a_turn_still_running_is_not_analyzed_until_it_ends` and
+  `a_turn_analyzed_while_running_is_analyzed_again_once_when_it_ends` (crates/aiq/src/judge.rs), both failing on the
+  old rule; `a_second_pass_asks_nothing` keeps the rule from asking twice.
+- **Rule:** a rule that decides when work is finished has one function, and every reader calls it.
