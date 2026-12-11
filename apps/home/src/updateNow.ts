@@ -92,6 +92,24 @@ export function minuteAsk(
  * failed again on every Check for updates). A script before 0.1.56 put "so AIQ kept <version>" in the message and
  * gave no reason; that tail is dropped so the kept version is said once (`aiq update` does the same:
  * crates/aiq-core/src/update.rs `failed_lead`). */
+/** Back on the version before: the person went back, or the new version's core did not start and upgrade.ps1 put
+ * the one before back (AIQ-UPDATE-HEALTH: `message` and `reason` say why). */
+export function backLine(u: Pick<Update, "message" | "reason" | "running" | "from">): string {
+  const from = u.from ? ver(u.from) : "That version";
+  const m = (u.message ?? "").trim().replace(/\.+$/, "");
+  const why = u.reason?.trim().replace(/\.+$/, "");
+  const lead = m ? `${m.charAt(0).toUpperCase()}${m.slice(1)}${why ? `: ${why}` : ""}. ` : "";
+  return `${lead}Back on AIQ ${ver(u.running)}. ${from} won't install again by itself.`;
+}
+
+/** Going back was refused: the older version's core did not start (most often it can't read a store a newer AIQ
+ * already updated), so the newer one was put back (AIQ-UPDATE-HEALTH). */
+export function backRefusedLine(u: Pick<Update, "message" | "reason" | "running" | "from">): string {
+  const m = (u.message ?? "").trim().replace(/\.+$/, "") || `AIQ couldn't go back to ${u.from ? ver(u.from) : "the version before"}`;
+  const why = u.reason?.trim().replace(/\.+$/, "");
+  return `${m.charAt(0).toUpperCase()}${m.slice(1)}${why ? `: ${why}` : ""}. AIQ ${ver(u.running)} kept.`;
+}
+
 export function failedLine(u: Pick<Update, "message" | "reason" | "running">): string {
   const m = (u.message ?? "").trim();
   const lead = (m ? m.split(", so AIQ kept ")[0] : "an update didn't install").replace(/\.+$/, "");

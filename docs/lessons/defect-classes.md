@@ -57,7 +57,6 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-16 | DC-092 | Claude Code's history reader has no version key (`import.rs` has `COPILOT_READER` only), so nothing reads past Claude Code sessions again after a fix to that reader. | A fix to how Claude Code transcripts are read: it reaches new sessions only. |
 | P-17 | DC-093 | Only `aiq import` refuses an argument it does not know. Every other command runs: `aiq pause --hlep` paused AIQ and exited 0 (2026-12-05). | A flag is mistyped on a command that writes or spends (`pause`, `resume`, `analyze`, `include`): it runs as if the flag were not there. |
 | P-18 | DC-100 | The guide, the README, the landing page and AIQ home (`format.ts`) say Directed means you "check what it gives you", while the rule assumes the check. No check reopens a spec past its review date (four specs on 2026-12-05). | A person reads what Directed means and expects AIQ to have seen their check; a spec past its date is read as current. |
-| P-19 | DC-101 | Going back to an older AIQ after an update that changed the store's format is not tested. The older build refuses a newer store (`aiq-store`: "newer than this aiq knows"). | An update that changed the store's format is rolled back: the older AIQ cannot open the store. |
 | P-20 | DC-120 | A steering message read from Copilot's log is taken as the hook's copy of a stored prompt when the words match within 10 s (`HOOK_COPY_WINDOW_MS`, an `assume:` in `service.rs`). | A hook's time and the log's time for one message are more than 10 s apart: that message is stored twice. |
 | P-21 | DC-123 | The memory of decided events (`Service::decided`, the newest 4,096 ids) is in the core's process. | A copy of an event that AIQ left out arrives after a core restart: it is decided again as new. |
 | P-22 | DC-130 | On a computer that receives a delete through sync, the core's in-memory detector keeps the deleted words until the core restarts (a local delete rebuilds it at once). Text a provider kept from an analysis call is outside AIQ. | A person deletes a prompt on one computer: on the others its words stay in the core's memory, never on disk or on screen, until the next restart. |
@@ -2073,7 +2072,7 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Sweep:** release.yml steps (all over-itself or stand-in zips); `packaging/windows/tests/*` (network stand-ins);
   `aiq-store` tests migrate stores built by this build's own earlier migrations (`Store::open_with(.., &MIGRATIONS[..n])`
   in tests/store.rs and tests/sync.rs), never a store a released build wrote. Not covered still: going back across
-  a store-format change (finding U, a separate fix). `open(P-19)`
+  a store-format change (finding U, a separate fix). `closed(DC-207)`
 - **Control (CI gate):** the release workflow's `upgrade-from-published` job
   (`packaging/windows/tests/upgrade-from-published.ps1`): installs the newest published release older than the build
   with its own install.ps1, seeds the store through that release's `aiq import`, hooks and settings, updates with that
@@ -3716,3 +3715,25 @@ an area, read its rows here: they are what earlier work knew and left.
   `a_turn_analyzed_while_running_is_analyzed_again_once_when_it_ends` (crates/aiq/src/judge.rs), both failing on the
   old rule; `a_second_pass_asks_nothing` keeps the rule from asking twice.
 - **Rule:** a rule that decides when work is finished has one function, and every reader calls it.
+
+### DC-207 — An update nobody checks after the swap, and a way back that cannot work
+- **Signature:** whole-product review U (2026-12-01, re-checked on main 2026-12-11; register P-19). upgrade.ps1 swapped
+  the exes, started the core and wrote "applied" without looking whether the core came up. A new version whose core
+  failed to start stayed in place until the person noticed. "Go back" swapped in an older version even when the newer
+  one had already changed the store's format, so the older core refused the store ("newer than this aiq knows") and
+  AIQ stayed down. Every store failure in AIQ home said "Close other AIQ windows, then try again", also for a full
+  disk; a core that can never read the store said "It keeps trying".
+- **Why it survives:** the script may not run aiq.exe itself (DC-170), so nothing asked the new version anything after
+  the swap; the release tests install the same build under another number, which always starts.
+- **Sweep:** after the swap in `-Apply` and in `-Rollback`, the script removes `core-error`, starts the core and reads
+  `core-error` for up to 20 s (`Start-Failure`, `AIQ-UPDATE-HEALTH`). Only the core's own line counts: AIQ home's
+  `AIQ-HOME-CORE-START` (Windows refused the exe) says nothing about the version. A failed new version goes back to
+  the one before (state `rolled_back`, `message`, `reason`, `skip`); a failed way back puts the newer version back
+  (state `back_refused`). No core running before the swap, or none seen in the time: nothing is known and nothing is
+  undone. `-Zip` (a manual install through install.ps1) is not checked `accepted(a person runs it by hand and sees the result; install.ps1 starts no core itself)`. Home's banners take their words from the error
+  (`storeTrouble`, `coreTrouble`).
+- **Control (tests):** release.yml Windows smoke: a store set to a format no build knows makes `-Rollback` end in
+  `back_refused` with the running exe unchanged and the `AIQ-UPDATE-HEALTH` line. `a_put_back_and_a_refused_way_back_say_why`
+  (crates/aiq/src/cli.rs), `a_refused_way_back_is_a_note_for_a_day` (crates/aiq-core/src/update.rs), and
+  apps/home/src/updateNow.test.ts and storeTrouble.test.ts, each red before.
+- **Rule:** a step that replaces what runs checks that the replacement runs, and undoes itself when it does not.
