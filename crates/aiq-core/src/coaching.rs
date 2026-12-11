@@ -175,7 +175,11 @@ pub struct Cache {
     pub job_rows: Vec<TypeRow>,
     pub habits: Vec<Habit>,
     /// Every milestone over the whole history (Home's Milestones page reads the same rule), newest first.
+    /// The stored milestone record brought up to date at this build (`coach::record_milestones`), newest first.
     pub milestones: Vec<coach::Milestone>,
+    /// The record to store, when this build is the core's (`Service::coach_cache` writes it; a read-only build such
+    /// as `aiq show` leaves it).
+    pub milestone_record: String,
     /// D10 self-check of word guesses (`type_guess.method = words`) against the later judgment.
     pub check: GuessCheck,
     /// The same self-check of labels (`method = label`), held to the same bar separately, so a weak word guess
@@ -225,6 +229,52 @@ pub fn label_bars(
     label_jobs(store, &by_id, &pack.coach)
 }
 
+/// Where the milestone record is stored: `{"since_ms": <last look>, "entries": [...]}` (review P). One setting, so a
+/// store gains no format and an older AIQ still opens it.
+/// simplify: a JSON setting, not a table; ceiling: a few hundred entries (one per kind and rung). Upgrade trigger: a
+/// record synced between computers, or one that needs a query.
+pub const MILESTONE_RECORD_KEY: &str = "milestone.record";
+
+/// The stored record and when it was last brought up to date, or None before the first.
+pub fn read_milestone_record(store: &Store) -> Result<Option<(Vec<coach::Milestone>, i64)>, StoreError> {
+    let Some(v) = store.setting(MILESTONE_RECORD_KEY)? else { return Ok(None) };
+    let Ok(j) = serde_json::from_str::<serde_json::Value>(&v) else { return Ok(None) };
+    let Some(since) = j["since_ms"].as_i64() else { return Ok(None) };
+    let entries = j["entries"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let (job, ty) = (e["job"].as_str()?, e["task_type"].as_str()?);
+            Some(coach::Milestone {
+                job: job.to_owned(),
+                task_type: ty.to_owned(),
+                label: aiq_contracts::judge::task_type_label(job, ty).unwrap_or("Other"),
+                kind: coach::MilestoneKind::parse(e["kind"].as_str()?)?,
+                rung: e["rung"].as_u64()? as u8,
+                from_rung: e["from_rung"].as_u64().map(|r| r as u8),
+                earned_ms: e["earned_ms"].as_i64()?,
+                first_ms: e["first_ms"].as_i64()?,
+            })
+        })
+        .collect();
+    Ok(Some((entries, since)))
+}
+
+/// The record as stored (`MILESTONE_RECORD_KEY`).
+pub fn milestone_record_json(since_ms: i64, entries: &[coach::Milestone]) -> String {
+    let e: Vec<serde_json::Value> = entries
+        .iter()
+        .map(|m| {
+            serde_json::json!({
+                "job": m.job, "task_type": m.task_type, "kind": m.kind.as_str(), "rung": m.rung,
+                "from_rung": m.from_rung, "earned_ms": m.earned_ms, "first_ms": m.first_ms,
+            })
+        })
+        .collect();
+    serde_json::json!({ "since_ms": since_ms, "entries": e }).to_string()
+}
+
 impl Cache {
     /// `counted`: the ids of the one task list (`TaskList`); analyses of other tasks are left out. None reads every
     /// analysis (a test, or a list that could not be read).
@@ -260,7 +310,10 @@ impl Cache {
         let fl = flags(store)?;
         let moves = pack.coached_moves();
         let habits = coach::habits(&tasks, &moves, now.utc_ms, now.offset_min, p);
-        let milestones = coach::milestones(&tasks, now.utc_ms, p);
+        let (record, looked) = read_milestone_record(store)?.unzip();
+        let (milestones, _) =
+            coach::record_milestones(&tasks, now.utc_ms, p, record.as_deref().unwrap_or_default(), looked);
+        let milestone_record = milestone_record_json(now.utc_ms, &milestones);
         let fb = feedback(store)?;
         let skip = coach::skipped(&habits, &fb, &moves, now.utc_ms, p);
         let rows = coach::type_rows(&tasks, &moves, &fl, &skip, now.utc_ms, p);
@@ -284,6 +337,7 @@ impl Cache {
             job_rows,
             habits,
             milestones,
+            milestone_record,
             check,
             label_check,
             label_jobs,

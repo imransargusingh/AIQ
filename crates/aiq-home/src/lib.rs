@@ -283,9 +283,14 @@ pub struct Coaching {
     pub milestones: Vec<MilestoneRow>,
     /// Kinds partway to their next milestone, closest first (at most `NEAR_MILESTONES`).
     pub milestones_near: Vec<NearMilestoneRow>,
+    /// Typical-rung moves that show today but have not yet held `milestone_hold_days`: "moving up", not milestones.
+    /// Whole record only, like `milestones`.
+    pub milestones_moving: Vec<MovingUpRow>,
     /// Tasks at a rung within `milestone_days` before it counts as reached.
     pub milestone_tasks: u32,
     pub milestone_days: u32,
+    /// Daily checks in a row a typical-rung move must hold before it is a "moved up" milestone.
+    pub milestone_hold_days: u32,
     /// The rung mix's "up N points" and the kind page's chart split: last `shift_days` against the
     /// `shift_days` before, read from `tasks` (the 30-day window), so shorter than `progress_days`.
     pub shift_days: u32,
@@ -299,6 +304,17 @@ pub struct NearMilestoneRow {
     pub rung: u8,
     /// Tasks at `rung` or higher in the last `milestone_days`, fewer than `milestone_tasks`.
     pub have: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MovingUpRow {
+    pub job: String,
+    pub task_type: String,
+    pub label: &'static str,
+    pub rung: u8,
+    pub from_rung: u8,
+    /// Days in a row the move has held, today included; a milestone at `milestone_hold_days`.
+    pub held_days: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1129,6 +1145,7 @@ fn empty(paths: &Paths, pack: &PackV1, now: Now) -> Snapshot {
             habit_change_min: aiq_domain::coach::HABIT_CHANGE_MIN,
             milestone_tasks: aiq_domain::coach::MILESTONE_TASKS,
             milestone_days: aiq_domain::coach::MILESTONE_DAYS,
+            milestone_hold_days: aiq_domain::coach::MOVE_HOLD_DAYS,
             shift_days: SHIFT_DAYS,
             rule: FINISHED_RULE,
             weeks: (0..WEEKS).map(|i| WeekSplit { start_ms: week0 + i * 7 * DAY_MS, tasks: 0, finished: 0 }).collect(),
@@ -2060,10 +2077,26 @@ fn coaching(
     coach_view(pack, now, (&judged, &judged_older), judgments, &feedback, &flags, &mut s.coaching);
     // Milestones are the person's whole record, so they are built once here, never per project.
     let wide: Vec<coach::JudgedTask> = judged.iter().chain(&judged_older).cloned().collect();
-    let ms = coach::milestones(&wide, now.utc_ms, &pack.coach);
+    // The core's stored record (review P): an entry stays once earned and keeps its date. Before the core has stored
+    // one (an older core, or none running yet), the replay as before.
+    let ms = match aiq_core::coaching::read_milestone_record(store).map_err(e)? {
+        Some((entries, _)) => entries,
+        None => coach::milestones(&wide, now.utc_ms, &pack.coach),
+    };
     s.coaching.milestones_near = coach::near_milestones(&wide, &ms, now.utc_ms, NEAR_MILESTONES)
         .into_iter()
         .map(|n| NearMilestoneRow { job: n.job, task_type: n.task_type, label: n.label, rung: n.rung, have: n.have })
+        .collect();
+    s.coaching.milestones_moving = coach::moving_up(&wide, now.utc_ms, &pack.coach, &ms, coach::MOVE_HOLD_DAYS)
+        .into_iter()
+        .map(|m| MovingUpRow {
+            job: m.job,
+            task_type: m.task_type,
+            label: m.label,
+            rung: m.rung,
+            from_rung: m.from_rung,
+            held_days: m.held_days,
+        })
         .collect();
     s.coaching.milestones = ms
         .into_iter()
@@ -2109,6 +2142,7 @@ fn coaching(
             c.habit_change_min = blank.habit_change_min;
             c.shift_days = blank.shift_days;
             (c.milestone_tasks, c.milestone_days) = (blank.milestone_tasks, blank.milestone_days);
+            c.milestone_hold_days = blank.milestone_hold_days;
             c.weeks = blank.weeks.iter().map(|w| WeekSplit { tasks: 0, finished: 0, ..*w }).collect();
             coach_view(pack, now, (&pj, &po), judgments, &feedback, &flags, &mut c);
             let (name, renamed) = names.get(key).cloned().unwrap_or_else(|| (NO_FOLDER.to_owned(), false));

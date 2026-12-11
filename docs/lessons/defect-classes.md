@@ -94,6 +94,8 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-57 | DC-198 | AIQ home's open still does one job the core never does: connecting a tool installed after setup (`connect_new_tools`, `aiq install --new --yes`). A computer whose person never opens Home never connects Copilot or Claude Code installed later. | A person installs a second AI tool after setup and works without opening AIQ home: that tool's prompts are not collected. |
 | P-58 | DC-201 | Not yet seen on the laptop: that a core a Claude desktop app prompt starts through Explorer runs outside the Claude app (its "core started" line says `app_package=none`). AIQ home started from inside an app package still starts the core directly (`autostart::spawn_core`). | The next laptop core started by a Claude app prompt logs a Claude `app_package`, or a Claude app update closes the core again. |
 | P-59 | DC-202 | Two rung rules wait for a prompt change. Directed and Delegated are told apart by the model's F4 and F13, which it answers alike in 87 of 96 recorded answers; 7 of 10 golden cases labelled Directed are placed Delegated. And "not checked" is one answer, so a "no" that only means no check was visible fails a rung at 0.6: the review asks for three answers (shown checked, shown used unchecked, not shown) and to count only "shown used unchecked". Both need new recordings from a signed-in computer. | A person whose work is Directed is shown Delegated and coached toward Orchestrated, or a task is dropped to Assisted for a check AIQ could not see. |
+| P-60 | DC-203 | The milestone replay still compares tasks read under different rules: r4, r5 and j10 were read into the last 60 days only, so a kind whose work never changed can show a move across the line where the re-read stopped. The hold rule and the dated record keep such a move from being backdated or said on one day's luck, but a move that holds 10 days across that line is still awarded. Carrying the rule versions on each task and never comparing across them is not built. | AIQ changes how it reads a kind of task and re-reads only the newest tasks: that kind can show "moved up" with no change in the work. |
+| P-61 | DC-203 | Home's first sentence ("Delegated is growing: up 6 points") has no chance test: with a steady mix it names a growing or shrinking rung on 92% to 99% of looks. A milestone's link opens "Kind of task not found" when that kind has no task in the last 30 days. | A person reads a trend on Home that is noise, or opens an old milestone and gets an error page. |
 
 ---
 
@@ -1504,7 +1506,7 @@ an area, read its rows here: they are what earlier work knew and left.
   property with an idle tick before every event, crates/aiq-core/tests/next_rung.rs
   `a_held_tip_shows_at_a_turn_end_that_comes_hours_after_the_one_before`,
   `a_core_restart_during_a_long_run_keeps_the_task_and_its_held_tip`,
-  `a_core_restart_keeps_a_vs_code_task_that_continued_in_a_new_session`, and service.rs
+  `a_new_vs_code_chat_is_a_new_task_and_a_restart_keeps_both` (rule changed by DC-206), and service.rs
   `a_core_restart_replays_prompts_by_their_time_not_by_their_id`.
   **Rule, added:** a check that two sides agree drives every operation that makes one side forget (a tick, a
   restart), at any moment, and uses ids as real clients mint them.
@@ -2743,7 +2745,7 @@ an area, read its rows here: they are what earlier work knew and left.
   `a_tip_turned_off_while_it_is_held_for_another_task_is_dropped_not_shown`,
   `a_tip_turned_off_while_it_is_ready_for_another_task_is_dropped_not_shown`,
   `a_waiting_tip_the_quiet_time_kept_back_is_recorded_as_held_for_it_when_a_new_task_starts`,
-  `a_tip_held_for_a_vscode_task_is_decided_again_when_the_task_goes_on_in_a_new_session`. Each was run red against the
+  `a_tip_held_for_a_vscode_chat_is_decided_at_its_own_turn_end_when_another_chat_started` (rule changed by DC-206). Each was run red against the
   code without its fix.
 - **Rule:** a tip's record is written when the step it names has happened, by the code that saw it happen. A rule
   that decides a waiting tip reads the person's answers and the budget from the store at that moment, and finds the
@@ -3699,6 +3701,30 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Rule:** the words shown with a merged answer come from the answer whose rung was kept, and a placement change is
   measured on every provider's recording before it ships.
 
+### DC-203 — A success measure replayed from history, so chance and re-reads award and take away what the person saw
+- **Signature:** whole-product review P (2026-12-01, re-checked on main 2026-12-11). Milestones were not stored: the
+  page replayed the whole history on every look and awarded a "moved up" on the first day a 5% chance test passed.
+  With no change in the work for 180 days, up to 67% of kinds got a move (measured 2026-12-11, 200 histories per case,
+  `measure_false_awards`). A later analysis or a re-read could remove an entry the person had seen, or add one dated
+  weeks back. A new move was dated with each rebuild, so its note was said again after refreshes (13 times in 12 hours).
+- **Why it survives:** each look was sound on its own (wrong on 0% to 2% of single looks), and the tests checked single
+  looks. Nothing simulated a long steady history, and nothing stored what the person had been shown.
+- **Sweep:** `milestones` (Home's page, the CLI, the in-tool note) now awards a move only after `MOVE_HOLD_DAYS` daily
+  checks in a row; the record (`MILESTONE_RECORD_KEY`, built by `record_milestones`) keeps every entry once shown,
+  dates a new one no earlier than the last look, and drops an entry only when its tasks are gone (set aside or
+  deleted). The note reads the record, so a move's date no longer moves. Home's page and the CLI read the record too.
+  Two siblings in the same finding wait for the next PR: Home's first sentence names a growing rung on most looks at a
+  steady mix, and a milestone's link opens "not found" for a kind with no task in the last 30 days `open(P-61)`.
+  Comparing across rule versions `open(P-60)`.
+- **Control (tests):** `a_steady_mix_is_rarely_awarded_a_move` (ceiling 15% per case on 100 steady histories),
+  `the_record_keeps_what_was_earned_and_never_backdates_a_new_entry`, `a_new_move_enters_the_record_only_while_it_holds`
+  `a_move_on_a_short_history_is_a_milestone_once_it_has_held_ten_days` and
+  `a_move_still_holding_is_moving_up_with_its_days_held` (a move shows at once as "moving up" while it holds, Imran
+  2026-12-11) (crates/aiq-domain/src/coach.rs);
+  `milestones_read_the_whole_history_and_stay_out_of_projects` (crates/aiq-home/tests/snapshot.rs).
+- **Rule:** a measure that tells a person they changed is stored when it is first shown, and its rule is tested on a
+  simulated history with no change, not only on single looks.
+
 ### DC-205 — An id that is a position, so a reader change moves an analysis onto another task
 - **Signature:** whole-product review K (2026-12-01, re-checked on main 2026-12-11). An imported task's id is its first
   prompt's place in the session (`import:<tool>:<session>:<seq>`). A reader change that stops counting an earlier turn
@@ -3735,6 +3761,28 @@ an area, read its rows here: they are what earlier work knew and left.
   `a_turn_analyzed_while_running_is_analyzed_again_once_when_it_ends` (crates/aiq/src/judge.rs), both failing on the
   old rule; `a_second_pass_asks_nothing` keeps the rule from asking twice.
 - **Rule:** a rule that decides when work is finished has one function, and every reader calls it.
+
+### DC-206 — VS Code put several chats, and several folders, into one task
+- **Signature:** whole-product review K, item c (2026-12-01, measured on the laptop 2026-12-11, 30.7 days, 267 VS Code
+  prompts in 31 chats). The pack's `span_surfaces = ["vscode"]` made all VS Code chats one stream split only at a
+  30-minute gap: 63 tasks, of which 18 held prompts of two or more chats (147 prompts) and 13 of two or more folders
+  (106 prompts). Of 57 chat switches inside 30 minutes, 32 went to another folder and 37 went back to an earlier
+  chat, so two pieces of work were interleaved into one task. The reason given for the rule, that agent mode opens a
+  new chat every turn, held for 2 of 11 one-prompt chats; 244 of 267 prompts had their turn end in their own chat.
+- **Why it survives:** the rule was set from one probe run and never counted on a real store. Analysis, Kinds and
+  tips each took one task per stream as given, so a mixed task read as one piece of work.
+- **Sweep:** `span_surfaces` is empty in the bundled pack (bundled-17), so a VS Code chat is its own task, as on every
+  other surface; split by chat the same store gives 101 tasks (by folder 83). The mechanism stays for a pack that
+  needs it. An analysis that read a prompt the task no longer has is asked again (`members_changed`, which before
+  checked only for a prompt it had not read), so the tasks the old rule merged are analyzed on their own prompts once.
+  The split-off chats are new tasks and are analyzed as such.
+- **Control (tests):** `a_new_vs_code_chat_is_a_new_task_and_a_restart_keeps_both`
+  (crates/aiq-core/tests/next_rung.rs) and the "shrank" case of `a_second_pass_asks_nothing` and
+  `try_now_asks_about_a_task_exactly_when_the_background_pass_would` (crates/aiq/src/judge.rs), each failing on the
+  old pack or rule. `a_tip_held_for_a_vscode_chat_is_decided_at_its_own_turn_end_when_another_chat_started` keeps a
+  held tip found by its own chat's turn end.
+- **Rule:** a rule that groups a person's prompts into tasks is counted on a real store before it ships, and an
+  analysis is current only for the exact prompts it read.
 
 ### DC-209 — A rule the person must meet that no screen states, so the first week reads as broken
 - **Signature:** whole-product review F (2026-12-01, re-checked on main 2026-12-11). Three rules decided what a new

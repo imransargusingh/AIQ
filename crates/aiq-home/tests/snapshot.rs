@@ -37,7 +37,7 @@ fn tasks_follow_the_task_rule_window_and_set_aside() {
     standard(&p, false);
     let s = snap(&p);
     assert!(s.status.error.is_none(), "{:?}", s.status.error);
-    // cc1 (3 prompts), cp1 x2 (gap split), vscode v1+v2 (one), cc2 (deleted text), cp2 = 6. Old and pipeline excluded.
+    // cc1 (3 prompts), cp1 x2 (gap split), vscode v1 (one chat, 2 prompts), cc2 (deleted text), cp2 = 6. Old and pipeline excluded.
     let shape: Vec<(&str, u32)> = s.tasks.iter().map(|t| (t.tool.as_str(), t.prompts)).collect();
     assert_eq!(
         shape,
@@ -442,7 +442,13 @@ fn milestones_read_the_whole_history_and_stay_out_of_projects() {
         .collect();
     assert!(got.contains(&("refactor", "reached", 3, None, 100)), "{got:?}");
     assert!(got.contains(&("tests", "reached", 3, None, 5)), "{got:?}");
-    assert!(got.iter().any(|m| m.0 == "tests" && m.1 == "moved_up" && m.2 == 3 && m.3 == Some(2)), "{got:?}");
+    // tests' first Delegated task is 9 days old, so its move has not held `MOVE_HOLD_DAYS` (10): not a milestone yet.
+    assert!(!got.iter().any(|m| m.0 == "tests" && m.1 == "moved_up"), "{got:?}");
+    // ...so it shows as moving up, with the days it has held (Imran 2026-12-11).
+    let mv: Vec<_> = c.milestones_moving.iter().map(|m| (m.task_type.as_str(), m.from_rung, m.rung)).collect();
+    assert_eq!(mv, vec![("tests", 2, 3)]);
+    assert!((1..c.milestone_hold_days).contains(&c.milestones_moving[0].held_days), "{:?}", c.milestones_moving);
+    assert!(snap.projects.iter().all(|p| p.coaching.milestones_moving.is_empty()), "whole record only");
     assert!(!got.iter().any(|m| m.0 == "feature" && m.2 == 3), "3 Delegated features spread over 33 days: {got:?}");
     let mut sorted = c.milestones.iter().map(|m| m.earned_ms).collect::<Vec<_>>();
     sorted.sort_by(|a, b| b.cmp(a));

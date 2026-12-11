@@ -2,7 +2,7 @@
 // up each kind of task took. The core finds them (aiq-domain coach::milestones); this turns them into what the page
 // shows. Informational, never a prize: no badges, streaks or scores, and each entry says what changed in words.
 import { RUNGS } from "./format";
-import type { Coaching, Milestone } from "./types";
+import type { Coaching, Milestone, MovingUp } from "./types";
 
 const DAY = 86_400_000;
 /** An entry earned this recently carries "New". */
@@ -135,10 +135,19 @@ export function byMonth(entries: Entry[], nowMs: number, offsetMin: number): { l
   return out;
 }
 
-/** Home's one line under the ladder map: the latest milestone, or the closest one before the first. Null when there
- *  is neither (no line rather than an empty promise). */
+/** "A milestone if it holds 4 more days." */
+export function holdsMore(m: MovingUp, c: Coaching): string {
+  const left = Math.max(1, c.milestone_hold_days - m.held_days);
+  return `A milestone if it holds ${left} more ${left === 1 ? "day" : "days"}.`;
+}
+
+/** Home's one line under the ladder map: a move still holding (Imran 2026-12-11: a move you made shows at once), else
+ *  the latest milestone, or the closest one before the first. Null when there is none (no line rather than an empty
+ *  promise). */
 export function homeLine(c: Coaching, nowMs: number, short: (ms: number) => string): { lead: string; rung: number; text: string; link: string } | null {
   const r = record(c, nowMs, short);
+  const mv = c.milestones_moving[0];
+  if (mv) return { lead: "Moving up", rung: mv.rung, text: `${mv.label} to ${name(mv.rung)}. ${holdsMore(mv, c)}`, link: r.entries.length > 0 ? `See all ${r.entries.length} milestones` : "See what counts" };
   const e = r.entries[0];
   if (e) return { lead: "Latest milestone", rung: e.m.rung, text: `${e.title}, ${short(e.m.earned_ms)}.`, link: r.entries.length === 1 ? "See your milestone" : `See all ${r.entries.length} milestones` };
   const n = c.milestones_near[0];
