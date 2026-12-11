@@ -3726,7 +3726,7 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Why it survives:** the script may not run aiq.exe itself (DC-170), so nothing asked the new version anything after
   the swap; the release tests install the same build under another number, which always starts.
 - **Sweep:** after the swap in `-Apply` and in `-Rollback`, the script removes `core-error`, starts the core and reads
-  `core-error` for up to 20 s (`Start-Failure`, `AIQ-UPDATE-HEALTH`). Only the core's own line counts: AIQ home's
+  `core-error` for up to 60 s (`Start-Failure`, `AIQ-UPDATE-HEALTH`). Only the core's own line counts: AIQ home's
   `AIQ-HOME-CORE-START` (Windows refused the exe) says nothing about the version. A failed new version goes back to
   the one before (state `rolled_back`, `message`, `reason`, `skip`); a failed way back puts the newer version back
   (state `back_refused`). No core running before the swap, or none seen in the time: nothing is known and nothing is

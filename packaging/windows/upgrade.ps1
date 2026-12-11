@@ -58,8 +58,10 @@ param(
     [string]$ReasonOf,
     [int]$SparePid = 0,
     [switch]$Handoff,
-    # Test only: how long to wait for the core after a swap (AIQ-UPDATE-HEALTH).
-    [int]$HealthSec = 20
+    # How long to wait for the core after a swap (AIQ-UPDATE-HEALTH). 60 s (Imran 2026-12-11): the laptop's cores
+    # started within 4.4 s of 79 of 85 updates since 2026-11-01, and the slowest seen took 22 to 25 s (11-05 to 11-08;
+    # two outliers of 73 s and 351 s on 11-04). A healthy core ends the wait after 5 s of running. Tests pass less.
+    [int]$HealthSec = 60
 )
 $ErrorActionPreference = 'Stop'
 
