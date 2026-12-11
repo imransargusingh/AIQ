@@ -95,7 +95,6 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-58 | DC-201 | Not yet seen on the laptop: that a core a Claude desktop app prompt starts through Explorer runs outside the Claude app (its "core started" line says `app_package=none`). AIQ home started from inside an app package still starts the core directly (`autostart::spawn_core`). | The next laptop core started by a Claude app prompt logs a Claude `app_package`, or a Claude app update closes the core again. |
 | P-59 | DC-202 | Two rung rules wait for a prompt change. Directed and Delegated are told apart by the model's F4 and F13, which it answers alike in 87 of 96 recorded answers; 7 of 10 golden cases labelled Directed are placed Delegated. And "not checked" is one answer, so a "no" that only means no check was visible fails a rung at 0.6: the review asks for three answers (shown checked, shown used unchecked, not shown) and to count only "shown used unchecked". Both need new recordings from a signed-in computer. | A person whose work is Directed is shown Delegated and coached toward Orchestrated, or a task is dropped to Assisted for a check AIQ could not see. |
 | P-60 | DC-203 | The milestone replay still compares tasks read under different rules: r4, r5 and j10 were read into the last 60 days only, so a kind whose work never changed can show a move across the line where the re-read stopped. The hold rule and the dated record keep such a move from being backdated or said on one day's luck, but a move that holds 10 days across that line is still awarded. Carrying the rule versions on each task and never comparing across them is not built. | AIQ changes how it reads a kind of task and re-reads only the newest tasks: that kind can show "moved up" with no change in the work. |
-| P-61 | DC-203 | Home's first sentence ("Delegated is growing: up 6 points") has no chance test: with a steady mix it names a growing or shrinking rung on 92% to 99% of looks. A milestone's link opens "Kind of task not found" when that kind has no task in the last 30 days. | A person reads a trend on Home that is noise, or opens an old milestone and gets an error page. |
 
 ---
 
@@ -3713,8 +3712,10 @@ an area, read its rows here: they are what earlier work knew and left.
   checks in a row; the record (`MILESTONE_RECORD_KEY`, built by `record_milestones`) keeps every entry once shown,
   dates a new one no earlier than the last look, and drops an entry only when its tasks are gone (set aside or
   deleted). The note reads the record, so a move's date no longer moves. Home's page and the CLI read the record too.
-  Two siblings in the same finding wait for the next PR: Home's first sentence names a growing rung on most looks at a
-  steady mix, and a milestone's link opens "not found" for a kind with no task in the last 30 days `open(P-61)`.
+  Two siblings in the same finding: Home's first sentence named a growing rung on 50% to 96% of looks at a steady mix,
+  and a milestone's link opened "not found" for a kind with no task in the last 30 days. `closed(#415)` (the sentence
+  uses the core's chance test, `fisherP` in apps/home/src/mix.ts, 0.6% to 15% of looks; the Kind page names an older
+  kind and points back to its milestones)
   Comparing across rule versions `open(P-60)`.
 - **Control (tests):** `a_steady_mix_is_rarely_awarded_a_move` (ceiling 15% per case on 100 steady histories),
   `the_record_keeps_what_was_earned_and_never_backdates_a_new_entry`, `a_new_move_enters_the_record_only_while_it_holds`
@@ -3783,6 +3784,22 @@ an area, read its rows here: they are what earlier work knew and left.
   held tip found by its own chat's turn end.
 - **Rule:** a rule that groups a person's prompts into tasks is counted on a real store before it ships, and an
   analysis is current only for the exact prompts it read.
+
+### DC-209 — A rule the person must meet that no screen states, so the first week reads as broken
+- **Signature:** whole-product review F (2026-12-01, re-checked on main 2026-12-11). Three rules decided what a new
+  person saw, and no screen said them. VS Code sends AIQ only Copilot Chat's Agent mode turns, so a person in Ask or
+  Edit mode saw an empty AIQ with no reason. Tips need 3 analyzed tasks of one kind within 30 days (pack
+  `recurring_min`), and Getting started never said so. Factory's step is on hold (`held_steps`), and only the guide
+  said it; Home's ladder showed Factory as "none", like a rung not yet used.
+- **Why it survives:** each rule was written where it is enforced (the hooks, the coaching rows, the pack), and the
+  screens were tested against the snapshot's numbers, not against the rules the numbers depend on.
+- **Sweep:** Getting started (Home's card and the empty Home page) says the Agent mode rule while VS Code is connected
+  and has sent nothing, and gains a "Your first tip" step that names the minimum and the closest kind. Home's ladder
+  says "not coached yet" for a held rung with no task, with the guide's text (`HELD_RUNG`) on hover and for screen
+  readers. Setup already said the Agent mode rule.
+- **Control (tests):** apps/home/src/firstWeek.test.ts (each case fails on the old code); the e2e checks the ladder's
+  held rung and the new step.
+- **Rule:** a threshold or a mode that decides what a person sees is said on the screen where its absence shows.
 
 ### DC-210 — A product that claims to change behaviour with no measure of whether it does
 - **Signature:** whole-product review, Plans (2026-12-01, re-checked on main 2026-12-11). AIQ showed after each tip
