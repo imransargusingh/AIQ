@@ -95,6 +95,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-56 | DC-197 | The analysis queue closes a task one idle gap after its last prompt or turn end, as Right now did: a turn still running past 30 minutes can be analyzed before its turn end records what the agent did, and a turn end with no new prompt does not send the task back for analysis. | A turn runs longer than 30 minutes and its edits come at the end: the task is analyzed from its earlier turns only. |
 | P-57 | DC-198 | AIQ home's open still does one job the core never does: connecting a tool installed after setup (`connect_new_tools`, `aiq install --new --yes`). A computer whose person never opens Home never connects Copilot or Claude Code installed later. | A person installs a second AI tool after setup and works without opening AIQ home: that tool's prompts are not collected. |
 | P-58 | DC-201 | Not yet seen on the laptop: that a core a Claude desktop app prompt starts through Explorer runs outside the Claude app (its "core started" line says `app_package=none`). AIQ home started from inside an app package still starts the core directly (`autostart::spawn_core`). | The next laptop core started by a Claude app prompt logs a Claude `app_package`, or a Claude app update closes the core again. |
+| P-59 | DC-202 | Two rung rules wait for a prompt change. Directed and Delegated are told apart by the model's F4 and F13, which it answers alike in 87 of 96 recorded answers; 7 of 10 golden cases labelled Directed are placed Delegated. And "not checked" is one answer, so a "no" that only means no check was visible fails a rung at 0.6: the review asks for three answers (shown checked, shown used unchecked, not shown) and to count only "shown used unchecked". Both need new recordings from a signed-in computer. | A person whose work is Directed is shown Delegated and coached toward Orchestrated, or a task is dropped to Assisted for a check AIQ could not see. |
 
 ---
 
@@ -3678,3 +3679,24 @@ an area, read its rows here: they are what earlier work knew and left.
   backs off; it fails when the hook marks the shared start time as the old start did.
 - **Rule:** never start a long-running process as the child of a starter that may run inside another app's package:
   start it through the shell, and log which package the process ended up in.
+
+### DC-202 — The words shown with a merged answer come from the run that was dropped
+- **Signature:** whole-product review R (2026-12-01, re-checked on main 2026-12-11). When the two runs named different
+  rungs, the lower rung was kept but the evidence, the next step and the blockers were the first run's: golden case h16
+  was placed Delegated with a next step written for Orchestrated to Factory. Runs three rungs apart read as sure. A task
+  whose second run failed was stored Uncertain at today's versions and never asked again.
+- **Why it survives:** the eval scored the shown rung only, never which run's words were shown or whether a split was
+  shown as sure. Nothing queued a one-answer analysis again, because its versions were current.
+- **Sweep:** `place` takes gap, evidence and blockers from the kept run (`kept`); the kind and job rules already read
+  every run. Two more changes from the review were measured on both recordings (Claude's and Copilot's, 2026-12-11) and
+  left out. "Delegated starts from Directed" moved h08 and m03, labelled Delegated and above, down to Assisted, because
+  the model reads "goal stated" as no where it reads "whole outcome with done criteria" as yes. A 0.8 bar on "not
+  checked" (two answers at 0.59 place a task at Delegated, at 0.60 at Assisted) moved nothing on Claude's answers and
+  lifted Copilot's k14, a short ask used as is, from Assisted to Delegated. Both need a prompt change and recordings
+  from a signed-in computer `open(P-59)`.
+- **Control (tests):** `the_kept_runs_words_are_shown` and `runs_two_rungs_apart_are_not_sure`
+  (crates/aiq-domain/src/rung.rs), both failing on the r5 code; `one_answer_of_two_is_asked_again_once`
+  (crates/aiq/src/judge.rs). `replay_gate` replays both recordings at r6: no case moves on Claude's, and Copilot's h15
+  (a rung miss) is now shown as not sure.
+- **Rule:** the words shown with a merged answer come from the answer whose rung was kept, and a placement change is
+  measured on every provider's recording before it ships.

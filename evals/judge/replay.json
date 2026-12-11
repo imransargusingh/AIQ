@@ -4,7 +4,7 @@
   "versions": {
     "judge": "j11",
     "fact_set": "fs6",
-    "rubric": "r5",
+    "rubric": "r6",
     "golden": "g5"
   },
   "prompt": {

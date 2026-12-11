@@ -4,7 +4,7 @@
   "versions": {
     "judge": "j11",
     "fact_set": "fs6",
-    "rubric": "r5",
+    "rubric": "r6",
     "golden": "g5"
   },
   "prompt": {
@@ -58,8 +58,8 @@
       49
     ],
     "sure_wrong": [
-      15,
-      49
+      14,
+      48
     ]
   },
   "placed": {
@@ -175,7 +175,7 @@
       "job": "write_doc",
       "kind": "research",
       "rung": 1,
-      "state": "judged"
+      "state": "uncertain"
     },
     "h16": {
       "job": "code_change",

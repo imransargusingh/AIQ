@@ -6,6 +6,6 @@
   },
   "copilot-cli": {
     "min": {"job": 49, "kind": 47, "rung_exact": 34, "rung_within_one": 44},
-    "max": {"rung_too_high": 10, "sure_wrong": 15}
+    "max": {"rung_too_high": 10, "sure_wrong": 14}
   }
 }
