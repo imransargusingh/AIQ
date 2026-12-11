@@ -390,7 +390,8 @@ await test("rung numbers are badges, never \"(n)\" beside counts; the Home ladde
   for (let i = 0; i < 5; i++) {
     const v = snap.home.rungs[i];
     const n = `${v} ${v === 1 ? "task" : "tasks"}`;
-    const want = v === 0 ? "none" : on >= snap.coaching.split_min ? `${n} · ${Math.round((100 * v) / on)}%` : n;
+    // Factory's step is on hold (pack held_steps): its empty count says AIQ doesn't coach it yet (review F).
+    const want = v === 0 ? (i === 4 ? "not coached yet" : "none") : on >= snap.coaching.split_min ? `${n} · ${Math.round((100 * v) / on)}%` : n;
     assert.equal((await steps.nth(i).locator(".step-n").innerText()).trim(), want, `rung ${i + 1}`);
     assert.equal((await steps.nth(i).locator(".rung-no").innerText()).trim(), String(i + 1));
   }
@@ -437,13 +438,14 @@ await test("Getting started ticks itself from the snapshot (item 7)", async () =
   const page = await open("empty");
   assert.equal(await page.locator("main h1").innerText(), "AIQ is getting to know your work");
   const items = await page.locator("ul.cklist li").allInnerTexts();
-  assert.equal(items.length, 4, items.join("|"));
+  assert.equal(items.length, 5, items.join("|"));
   assert.match(items[0], /Claude Code connected[\s\S]*GitHub Copilot is on this computer but not connected\. Connect/);
   assert.match(items[1], /No prompt yet/);
   assert.match(items[2], /Analysis is off[\s\S]*Turn on in Settings/);
-  assert.match(items[3], /Your first numbers[\s\S]*0 of 10 analyzed tasks/);
+  assert.match(items[3], /Your first tip[\s\S]*Tips start once 3 tasks of one kind are analyzed within 30 days\./);
+  assert.match(items[4], /Your first numbers[\s\S]*0 of 10 analyzed tasks/);
   assert.equal(await page.locator("ul.cklist .mark.on").count(), 1);
-  assert.deepEqual(await page.locator("ul.cklist .sr").allInnerTexts(), ["Done: ", "Not yet: ", "Not yet: ", "Not yet: "].map((x) => x.trim()));
+  assert.deepEqual(await page.locator("ul.cklist .sr").allInnerTexts(), ["Done: ", "Not yet: ", "Not yet: ", "Not yet: ", "Not yet: "].map((x) => x.trim()));
   assert.deepEqual(await axe(page), []);
   if (shots) await page.screenshot({ path: join(shots, "home-getting-started.png") });
   await page.getByRole("button", { name: "Turn on in Settings" }).click();
@@ -451,7 +453,7 @@ await test("Getting started ticks itself from the snapshot (item 7)", async () =
   await page.context().close();
   const full = await open("full");
   const card = full.locator("section[aria-labelledby=gs]");
-  assert.match(await card.innerText(), /Getting started\s+2 of 4 done[\s\S]*Prompts arriving[\s\S]*11 prompts and 7 tasks so far, from Copilot CLI, Claude Code and VS Code\. Last one [\s\S]*Analysis is off[\s\S]*2 of 10 analyzed tasks/);
+  assert.match(await card.innerText(), /Getting started\s+2 of 5 done[\s\S]*Prompts arriving[\s\S]*11 prompts and 7 tasks so far, from Copilot CLI, Claude Code and VS Code\. Last one [\s\S]*Analysis is off[\s\S]*Your first tip[\s\S]*2 of 10 analyzed tasks/);
   assert.deepEqual(await axe(full), []);
   assert.deepEqual(full.errors, []);
   await full.context().close();

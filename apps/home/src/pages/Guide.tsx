@@ -43,6 +43,12 @@ export function guideRows(g: GuideMove[]): GuideRow[] {
   });
 }
 
+/** Said wherever a step on hold shows (the guide, Home's ladder): one text (review F, 2026-12-01). */
+export const HELD_RUNG = "AIQ can't analyze this rung yet, so it doesn't coach toward it.";
+
+/** Whether the step up to `RUNGS[step]` (step 4 = Factory) is on hold. */
+export const heldStep = (g: GuideMove[], step: number) => guideRows(g).some((r) => r.step === step && r.held);
+
 /** Habits that apply to `job` at `step`: its own and the shared ones, never a held one. */
 const fits = (g: GuideMove[], job: string, step: number) =>
   g.filter((m) => !m.held && m.step === step && (m.job === job || m.job === ANY));
@@ -167,7 +173,7 @@ export function Guide(ctx: Ctx) {
                         <b>{RUNGS[s].name}:</b> {RUNGS[s].means}
                       </span>
                       <span className="meta">
-                        AIQ can't analyze this rung yet, so it doesn't coach toward it. Its habits come in a later version.
+                        {HELD_RUNG} Its habits come in a later version.
                       </span>
                       {here.length > 0 && <span className="gd-here meta">You're here for {here.map((j) => lower(jobName(j))).join(", ")}</span>}
                       {tools.map((t) => <TeamToolLine key={t.move_id} t={t} />)}
