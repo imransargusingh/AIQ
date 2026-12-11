@@ -155,6 +155,9 @@ within one 36, higher than the label 8 of 40.
   (`aiq-evals/labelling-set.md` in the project files); confirmed cases move to `label_source: human`.
 - **Copilot on the golden set.** The cloud has no Copilot sign-in. The judge thread runs
   `aiq judge --eval --provider copilot-cli` on the laptop (one premium request per call: 42 × runs).
-- **No gate on live scores.** A live score has no pass bar yet; bars set before a second run would be
-  guesses. Set them once two live runs per provider give the spread.
+- **Floors on the recorded scores (2026-12-11).** Each provider's recording has floors (job, Kind, rung
+  exact, within one) and ceilings (rung too high, shown as sure but wrong) in `evals/judge/floors.json`.
+  `replay_gate` fails below them, also under a bless, so a lower number needs an edit to that file in the
+  diff. The eval reports the two new measures: "Rung too high" (above every accepted rung) and "Shown as
+  sure but wrong", counted over the cases AIQ shows as sure. A live run still has no pass bar of its own.
 - **Synthetic tasks.** Real-work accuracy remains `aiq judge --check`'s job.

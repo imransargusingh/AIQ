@@ -49,9 +49,17 @@
       37,
       49
     ],
+    "rung_too_high": [
+      9,
+      49
+    ],
     "rung_within_one": [
       47,
       49
+    ],
+    "sure_wrong": [
+      12,
+      45
     ]
   },
   "placed": {
