@@ -72,8 +72,8 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <h2>Gaps that stay open</h2>
 <ul><li><strong>Human labels.</strong> The expected values are the case author&#x27;s. A 15-case labelling set is with Imran</li></ul>
 <p>(<code>aiq-evals/labelling-set.md</code> in the project files); confirmed cases move to <code>label_source: human</code>.</p>
-<ul><li><strong>Copilot on the golden set.</strong> The cloud has no Copilot sign-in. The judge thread runs</li></ul>
-<p><code>aiq judge --eval --provider copilot-cli</code> on the laptop (one premium request per call: 42 × runs).</p>
-<ul><li><strong>No gate on live scores.</strong> A live score has no pass bar yet; bars set before a second run would be</li></ul>
-<p>guesses. Set them once two live runs per provider give the spread.</p>
+<ul><li><strong>Copilot on the golden set (recorded 2026-12-11).</strong> The cloud has no Copilot sign-in, so the answers were</li></ul>
+<p>recorded on a signed-in laptop: <code>aiq analyze --eval --provider copilot-cli --runs 2 --record ...</code> (gpt-6.1-sol, 102 premium requests, today&#x27;s prompt pins). CI replays them as <code>evals/judge/replay-copilot.json</code> beside Claude&#x27;s recording. On today&#x27;s rules: job 49/51, Kind 47/49, rung exact 34/49, within one 44/49, too high 10/49, shown as sure but wrong 15/49. A new Copilot model or prompt needs a new recording the same way.</p>
+<ul><li><strong>Floors on the recorded scores (2026-12-11).</strong> Each provider&#x27;s recording has floors (job, Kind, rung</li></ul>
+<p>exact, within one) and ceilings (rung too high, shown as sure but wrong) in <code>evals/judge/floors.json</code>. <code>replay_gate</code> fails below them, also under a bless, so a lower number needs an edit to that file in the diff. The eval reports the two new measures: &quot;Rung too high&quot; (above every accepted rung) and &quot;Shown as sure but wrong&quot;, counted over the cases AIQ shows as sure. A live run still has no pass bar of its own.</p>
 <ul><li><strong>Synthetic tasks.</strong> Real-work accuracy remains <code>aiq judge --check</code>&#x27;s job.</li></ul></main></body></html>

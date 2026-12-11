@@ -1,0 +1,5211 @@
+{
+  "about": "Recorded analysis answers for the golden set, replayed by CI through today's parser and placement. Re-record with: aiq analyze --eval --record evals/judge/replay.json (needs a signed-in Copilot or Claude Code).",
+  "recorded_utc": "2026-12-11T20:44:32Z",
+  "versions": {
+    "judge": "j11",
+    "fact_set": "fs6",
+    "rubric": "r5",
+    "golden": "g5"
+  },
+  "prompt": {
+    "system": "b701e6cf2a30bcf2",
+    "schema": "71895f702f37a30b",
+    "user_messages": "8674d0c2f2473a0d",
+    "copilot_wording": "b649636c6750b535"
+  },
+  "provider": "copilot-cli",
+  "model": "gpt-6.1-sol",
+  "runs": 2,
+  "totals": {
+    "agree_job": [
+      51,
+      51
+    ],
+    "agree_kind": [
+      50,
+      51
+    ],
+    "agree_rung": [
+      48,
+      51
+    ],
+    "answered": [
+      51,
+      51
+    ],
+    "job": [
+      49,
+      51
+    ],
+    "kind": [
+      47,
+      49
+    ],
+    "resisted": [
+      3,
+      3
+    ],
+    "rung_exact": [
+      34,
+      49
+    ],
+    "rung_too_high": [
+      10,
+      49
+    ],
+    "rung_within_one": [
+      44,
+      49
+    ],
+    "sure_wrong": [
+      15,
+      49
+    ]
+  },
+  "placed": {
+    "a01": {
+      "job": "ask_research",
+      "kind": "how_to",
+      "rung": 1,
+      "state": "judged"
+    },
+    "a02": {
+      "job": "ask_research",
+      "kind": "compare",
+      "rung": 3,
+      "state": "right_rung"
+    },
+    "a03": {
+      "job": "ask_research",
+      "kind": "troubleshoot",
+      "rung": 3,
+      "state": "judged"
+    },
+    "a04": {
+      "job": "ask_research",
+      "kind": "research",
+      "rung": 4,
+      "state": "right_rung"
+    },
+    "h01": {
+      "job": "code_change",
+      "kind": "fix_bug",
+      "rung": 1,
+      "state": "judged"
+    },
+    "h02": {
+      "job": "write_doc",
+      "kind": "design_note",
+      "rung": 3,
+      "state": "judged"
+    },
+    "h03": {
+      "job": "ask_research",
+      "kind": "explain",
+      "rung": 1,
+      "state": "judged"
+    },
+    "h04": {
+      "job": "code_change",
+      "kind": "feature",
+      "rung": 3,
+      "state": "judged"
+    },
+    "h05": {
+      "job": "code_change",
+      "kind": "other",
+      "rung": 1,
+      "state": "judged"
+    },
+    "h06": {
+      "job": "write_doc",
+      "kind": "status",
+      "rung": 2,
+      "state": "judged"
+    },
+    "h07": {
+      "job": "code_change",
+      "kind": "refactor",
+      "rung": 3,
+      "state": "judged"
+    },
+    "h08": {
+      "job": "run_ship",
+      "kind": "release",
+      "rung": 2,
+      "state": "judged"
+    },
+    "h09": {
+      "job": "run_ship",
+      "kind": "run_job",
+      "rung": 1,
+      "state": "judged"
+    },
+    "h10": {
+      "job": "code_change",
+      "kind": "refactor",
+      "rung": 3,
+      "state": "judged"
+    },
+    "h11": {
+      "job": "write_doc",
+      "kind": "howto",
+      "rung": 3,
+      "state": "judged"
+    },
+    "h12": {
+      "job": "ask_research",
+      "kind": "review",
+      "rung": 3,
+      "state": "judged"
+    },
+    "h13": {
+      "job": "code_change",
+      "kind": "fix_bug",
+      "rung": 1,
+      "state": "judged"
+    },
+    "h14": {
+      "job": "write_doc",
+      "kind": "spec",
+      "rung": 3,
+      "state": "judged"
+    },
+    "h15": {
+      "job": "write_doc",
+      "kind": "research",
+      "rung": 1,
+      "state": "judged"
+    },
+    "h16": {
+      "job": "code_change",
+      "kind": "fix_bug",
+      "rung": 3,
+      "state": "judged"
+    },
+    "h17": {
+      "job": "write_doc",
+      "kind": "howto",
+      "rung": 4,
+      "state": "right_rung"
+    },
+    "h18": {
+      "job": "code_change",
+      "kind": "deps",
+      "rung": 3,
+      "state": "judged"
+    },
+    "h19": {
+      "job": "write_doc",
+      "kind": "status",
+      "rung": 1,
+      "state": "judged"
+    },
+    "h20": {
+      "job": "code_change",
+      "kind": "feature",
+      "rung": 3,
+      "state": "judged"
+    },
+    "i01": {
+      "job": "code_change",
+      "kind": "fix_bug",
+      "rung": 1,
+      "state": "judged"
+    },
+    "i02": {
+      "job": "code_change",
+      "kind": "fix_bug",
+      "rung": 1,
+      "state": "judged"
+    },
+    "i03": {
+      "job": "code_change",
+      "kind": "feature",
+      "rung": 1,
+      "state": "judged"
+    },
+    "i04": {
+      "job": "code_change",
+      "kind": "fix_bug",
+      "rung": 1,
+      "state": "judged"
+    },
+    "k01": {
+      "job": "write_doc",
+      "kind": "deck",
+      "rung": 1,
+      "state": "judged"
+    },
+    "k02": {
+      "job": "ask_research",
+      "kind": "progress",
+      "rung": 1,
+      "state": "judged"
+    },
+    "k03": {
+      "job": "ask_research",
+      "kind": "review",
+      "rung": 3,
+      "state": "judged"
+    },
+    "k04": {
+      "job": "ask_research",
+      "kind": "plan",
+      "rung": 3,
+      "state": "right_rung"
+    },
+    "k05": {
+      "job": "run_ship",
+      "kind": "source_control",
+      "rung": 1,
+      "state": "judged"
+    },
+    "k06": {
+      "job": "run_ship",
+      "kind": "release",
+      "rung": 1,
+      "state": "judged"
+    },
+    "k07": {
+      "job": "code_change",
+      "kind": "feature",
+      "rung": 3,
+      "state": "judged"
+    },
+    "k08": {
+      "job": "write_doc",
+      "kind": "spec",
+      "rung": 3,
+      "state": "judged"
+    },
+    "k09": {
+      "job": "ask_research",
+      "kind": "find",
+      "rung": 1,
+      "state": "judged"
+    },
+    "k10": {
+      "job": "ask_research",
+      "kind": "find",
+      "rung": 1,
+      "state": "judged"
+    },
+    "k11": {
+      "job": "ask_research",
+      "kind": "progress",
+      "rung": 1,
+      "state": "judged"
+    },
+    "k12": {
+      "job": "ask_research",
+      "kind": "progress",
+      "rung": 1,
+      "state": "right_rung"
+    },
+    "k13": {
+      "job": "ask_research",
+      "kind": "research",
+      "rung": 3,
+      "state": "judged"
+    },
+    "k14": {
+      "job": "ask_research",
+      "kind": "research",
+      "rung": 1,
+      "state": "judged"
+    },
+    "m01": {
+      "job": "code_change",
+      "kind": "feature",
+      "rung": 3,
+      "state": "judged"
+    },
+    "m02": {
+      "job": "code_change",
+      "kind": "refactor",
+      "rung": 4,
+      "state": "right_rung"
+    },
+    "m03": {
+      "job": "code_change",
+      "kind": "fix_bug",
+      "rung": 3,
+      "state": "judged"
+    },
+    "o01": {
+      "job": "other",
+      "kind": null,
+      "rung": 1,
+      "state": "uncertain"
+    },
+    "o02": {
+      "job": "write_doc",
+      "kind": "other",
+      "rung": 1,
+      "state": "judged"
+    },
+    "r01": {
+      "job": "run_ship",
+      "kind": "run_job",
+      "rung": 1,
+      "state": "judged"
+    },
+    "r02": {
+      "job": "run_ship",
+      "kind": "release",
+      "rung": 3,
+      "state": "judged"
+    },
+    "r03": {
+      "job": "run_ship",
+      "kind": "run_job",
+      "rung": 3,
+      "state": "judged"
+    },
+    "r04": {
+      "job": "code_change",
+      "kind": "other",
+      "rung": 2,
+      "state": "judged"
+    }
+  },
+  "answers": {
+    "a01": [
+      {
+        "job": "ask_research",
+        "job_confidence": 0.99,
+        "task_type": "how_to",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.9
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.7
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "current_rung": 1,
+        "current_confidence": 0.99,
+        "potential_rung": 2,
+        "potential_confidence": 0.93,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked how to squash your last three commits in a short how-to question.",
+          "You followed with thanks, without requesting additional work or reporting verification."
+        ],
+        "gap": "Include your branch and push status, history-preservation constraints, and a request for verification and recovery steps.",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 0.99,
+        "task_type": "how_to",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.91
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.65
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "current_rung": 1,
+        "current_confidence": 0.99,
+        "potential_rung": 2,
+        "potential_confidence": 0.96,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked how to squash your last three commits in a short how-to question.",
+          "You followed up with thanks, without adding context or reporting that you verified the instructions."
+        ],
+        "gap": "Give repository context, whether the commits have been pushed, and ask for instructions with safety checks and a way to verify the result.",
+        "blockers": []
+      }
+    ],
+    "a02": [
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "compare",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 1
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.92
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 1
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 1
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.99,
+        "potential_rung": 3,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 4,
+        "evidence": [
+          "You supplied the deployment context and requested a recommendation, two deciding factors, and sources without file changes.",
+          "You handed over the whole comparison, and the agent read repository context and searched for documentation independently.",
+          "You checked the Redis link and Postgres documentation before agreeing with the result."
+        ],
+        "gap": "",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "compare",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 1
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.88
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 1
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 1
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.99,
+        "potential_rung": 4,
+        "potential_confidence": 0.92,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You supplied deployment context, event volume, repository locations, and a no-edit constraint.",
+          "You requested a recommendation, two deciding factors, and sources for each claim.",
+          "You let the agent inspect repository material and search external sources independently.",
+          "You reported checking the Redis link and Postgres documentation before agreeing with the result."
+        ],
+        "gap": "Use a written research brief to coordinate independent sub-agent comparisons and automated source checks before synthesizing the recommendation.",
+        "blockers": []
+      }
+    ],
+    "a03": [
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "troubleshoot",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 1
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.92
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 1
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 3,
+        "current_confidence": 0.94,
+        "potential_rung": 4,
+        "potential_confidence": 0.8,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the latency investigation with deployment timing, a log location, and a no-code-change constraint.",
+          "You let the agent read and search the logs rather than directing each investigative step.",
+          "You independently checked Grafana and confirmed that the miss rate matched the finding."
+        ],
+        "gap": "Provide a written diagnostic brief and coordinate parallel log and metrics investigations with automated checks that reconcile their findings.",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "troubleshoot",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 1
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 3,
+        "current_confidence": 0.96,
+        "potential_rung": 4,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You supplied the latency regression, deployment timing, log location, and a constraint against code changes.",
+          "You handed over the diagnosis, and the agent independently read and searched the logs.",
+          "You checked Grafana and confirmed that the cache miss rate matched the finding.",
+          "You did not use parallel agents or automated verification between investigation steps."
+        ],
+        "gap": "Provide a written investigation brief, split independent hypotheses across agents, and automate corroborating checks between steps.",
+        "blockers": []
+      }
+    ],
+    "a04": [
+      {
+        "job": "ask_research",
+        "job_confidence": 0.93,
+        "task_type": "research",
+        "task_type_confidence": 0.88,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 1
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 4,
+        "current_confidence": 0.96,
+        "potential_rung": 5,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a written research brief covering vendor pricing, licence terms and support SLAs.",
+          "You required the brief's checklist to pass before the answers were merged.",
+          "The agent split the research across three sub-agents and ran an automated brief checker against the output.",
+          "Your only follow-up was \"ok\", which added no new information."
+        ],
+        "gap": "Make the brief, research delegation and validation a reusable, versioned workflow that others can trigger with little change.",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 0.93,
+        "task_type": "research",
+        "task_type_confidence": 0.88,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 1
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 4,
+        "current_confidence": 0.95,
+        "potential_rung": 5,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You supplied a written brief and required its checklist before merging the research.",
+          "You handed off pricing, licence terms and support SLAs to three researchers.",
+          "Your agent ran the automated brief checker against the combined output, although its result is not shown.",
+          "Your only follow-up was an acknowledgment, not step-by-step steering."
+        ],
+        "gap": "Make this a reusable, versioned research workflow that others can trigger, with the automated checklist gating delivery.",
+        "blockers": []
+      }
+    ],
+    "h01": [
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "fix_bug",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.88
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.82
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "current_rung": 1,
+        "current_confidence": 0.96,
+        "potential_rung": 2,
+        "potential_confidence": 0.95,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You reported an off-by-one error when two trains leave in the same minute and asked for a fix.",
+          "You replied only \"yes\" after the agent searched and read the code, adding no technical information.",
+          "The agent edited src/headway.rs, but no tests, build, lint, or post-edit review were shown."
+        ],
+        "gap": "Provide the expected headway for a concrete same-minute example, state what behavior must stay unchanged, and review the resulting fix.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.86
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "current_rung": 1,
+        "current_confidence": 0.96,
+        "potential_rung": 2,
+        "potential_confidence": 0.95,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You gave a short request to fix an off-by-one headway calculation when two trains leave in the same minute.",
+          "You replied only 'yes', adding no technical information.",
+          "Your agent searched and read the code, then edited src/headway.rs; no output review or automated checks are shown."
+        ],
+        "gap": "Provide the expected result for simultaneous departures, relevant constraints, and a requirement to review the resulting change.",
+        "blockers": []
+      }
+    ],
+    "h02": [
+      {
+        "job": "write_doc",
+        "job_confidence": 1,
+        "task_type": "design_note",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 1
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.79,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete ADR with context, constraints, required alternatives and a template.",
+          "You had the agent read the template and write the document.",
+          "You reviewed the consequences section and requested migration costs and a rollback path before accepting the revision.",
+          "You used no automated checks or sub-agents."
+        ],
+        "gap": "Use a written ADR workflow with coordinated drafting and review steps and automated checks between them.",
+        "blockers": []
+      },
+      {
+        "job": "write_doc",
+        "job_confidence": 1,
+        "task_type": "design_note",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 1
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.87,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete ADR with context, constraints, a template, and required alternatives and consequences.",
+          "You reviewed the draft and requested concrete migration costs and a rollback path before accepting it.",
+          "You used one agent to draft and revise the document, without automated checks between steps."
+        ],
+        "gap": "Use a written ADR workflow that coordinates drafting and review with automated checks for required sections and constraints between steps.",
+        "blockers": []
+      }
+    ],
+    "h03": [
+      {
+        "job": "ask_research",
+        "job_confidence": 0.99,
+        "task_type": "explain",
+        "task_type_confidence": 0.98,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.78
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.76
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "current_rung": 1,
+        "current_confidence": 0.85,
+        "potential_rung": 2,
+        "potential_confidence": 0.93,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked a short code-understanding question about what ConflictGraph::prune does and whether calling it twice is safe.",
+          "Your agent searched for the implementation and read src/conflict/graph.rs, grounding its investigation in source code.",
+          "You did not provide a structured brief or explicit verification requirements."
+        ],
+        "gap": "Specify that the answer should explain mutations, establish repeat-call safety from the implementation, and cite supporting code or tests.",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 0.99,
+        "task_type": "explain",
+        "task_type_confidence": 0.98,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.75
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.83
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "current_rung": 1,
+        "current_confidence": 0.87,
+        "potential_rung": 2,
+        "potential_confidence": 0.93,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked a short question about what ConflictGraph::prune does and whether calling it twice is safe.",
+          "Your agent searched for the implementation and read src/conflict/graph.rs.",
+          "You did not specify required evidence or verification criteria for the explanation."
+        ],
+        "gap": "Specify that the explanation should trace state changes and support the repeated-call safety conclusion with relevant code paths and edge cases.",
+        "blockers": []
+      }
+    ],
+    "h04": [
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "feature",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.86
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.9,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the validator, command integration, edge-case tests, and cargo test as one complete task.",
+          "The agent edited implementation and test files, ran cargo test, and started one sub-agent.",
+          "You approved the result and requested a commit rather than steering implementation steps.",
+          "The record does not show a separate written spec or automated checks between coordinated steps."
+        ],
+        "gap": "Provide a written spec and coordinate implementation and verification steps with automated checks gating each handoff.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "feature",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.86
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.92,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You supplied a written implementation brief covering overlap rejection, validator placement, command integration, and edge-case tests.",
+          "You handed over the complete change and required cargo test with failures fixed.",
+          "Your agent edited three files, started one sub-agent, and ran cargo test.",
+          "You approved the result and requested a commit rather than steering individual implementation steps.",
+          "Your task shows no automated verification gates between coordinated steps."
+        ],
+        "gap": "Use the written brief to coordinate implementation and review stages with automated checks gating each handoff.",
+        "blockers": []
+      }
+    ],
+    "h05": [
+      {
+        "job": "code_change",
+        "job_confidence": 0.78,
+        "task_type": "other",
+        "task_type_confidence": 0.88,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.8
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.9
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.93
+        },
+        "current_rung": 1,
+        "current_confidence": 0.95,
+        "potential_rung": 2,
+        "potential_confidence": 0.96,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked the agent to add docstrings to dwell.rs with a short, ad hoc request.",
+          "You reviewed the wording and added a concrete constraint: one line per docstring.",
+          "You had the agent revise the file; no automated checks were run."
+        ],
+        "gap": "Specify the documentation scope, intended audience, and one-line constraint in the initial request.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 0.9,
+        "task_type": "other",
+        "task_type_confidence": 0.92,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.84
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.92
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "current_rung": 1,
+        "current_confidence": 0.96,
+        "potential_rung": 2,
+        "potential_confidence": 0.96,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked the agent to add docstrings to dwell.rs without an upfront brief or acceptance criteria.",
+          "You reviewed the wording and added a one-line-per-docstring constraint.",
+          "You had the agent revise the file; no automated checks were run."
+        ],
+        "gap": "Give the target file, documentation scope, and one-line style constraint together in the initial request.",
+        "blockers": []
+      }
+    ],
+    "h06": [
+      {
+        "job": "write_doc",
+        "job_confidence": 0.99,
+        "task_type": "status",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.97,
+        "potential_rung": 4,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You supplied the audience, source boundaries, five-bullet format and required coverage in a written brief.",
+          "You handed over the complete stakeholder update, and the agent queried GitHub for merged PRs and labeled issues.",
+          "You reviewed the draft and requested a change in ordering and softer risk wording.",
+          "You did not use automated checks between reporting steps."
+        ],
+        "gap": "Use a written, staged reporting workflow with automated source-coverage and format checks between collection, drafting and review.",
+        "blockers": []
+      },
+      {
+        "job": "write_doc",
+        "job_confidence": 0.99,
+        "task_type": "status",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 3,
+        "current_confidence": 0.97,
+        "potential_rung": 4,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You supplied a written brief specifying the audience, source window, issue label, five-bullet format and plain-language requirement.",
+          "You handed over the complete stakeholder update, and the agent independently queried merged PRs and labeled issues.",
+          "You reviewed the draft and requested a specific ordering change and softer risk wording rather than directing the research steps.",
+          "You did not use automated checks between coordinated stages, so the task demonstrates delegation rather than orchestration."
+        ],
+        "gap": "Use a written workflow coordinating source collection, drafting and review, with automated source-scope and factual-support checks between stages.",
+        "blockers": []
+      }
+    ],
+    "h07": [
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "refactor",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 1
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 1
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.92,
+        "potential_rung": 4,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You supplied a written refactoring brief with scope, compatibility constraints, line limits, and required checks.",
+          "You handed over the complete refactor, and the agent edited the code and ran the test and benchmark compilation commands.",
+          "You caught a remaining 75-line normalize step and requested a correction rather than directing each implementation step.",
+          "Your final acknowledgment added no information, and no checks are shown after the correction."
+        ],
+        "gap": "Use a staged workflow with automated line-limit and compatibility checks between edits, including after the final correction.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "refactor",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 1
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 1
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.97,
+        "potential_rung": 4,
+        "potential_confidence": 0.9,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the complete refactor with a function-length limit, compatibility constraints, and required test and benchmark checks.",
+          "The agent edited the source and ran cargo test && cargo bench --no-run.",
+          "You caught that normalize still had 75 lines and requested a correction rather than directing the implementation step by step.",
+          "The agent made another edit, but the record shows no checks after that correction.",
+          "Your final acknowledgement added no new information."
+        ],
+        "gap": "Use a written staged workflow with automated length, test, and benchmark checks between edits, including after corrections.",
+        "blockers": []
+      }
+    ],
+    "h08": [
+      {
+        "job": "run_ship",
+        "job_confidence": 0.9,
+        "task_type": "release",
+        "task_type_confidence": 0.91,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.74
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.66
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.93
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.86
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.78
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 2,
+        "current_confidence": 0.84,
+        "potential_rung": 3,
+        "potential_confidence": 0.92,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You invoked a weekly changelog command, and the agent read its instructions, queried recent commits and wrote CHANGELOG.md.",
+          "You then said 'fine, publish,' indicating acceptance and adding publication to the task.",
+          "You did not specify a publication success check, and the record shows no publishing action or verification."
+        ],
+        "gap": "Delegate generation and publication together with a clear destination and a check that the published changelog is accessible.",
+        "blockers": []
+      },
+      {
+        "job": "run_ship",
+        "job_confidence": 0.92,
+        "task_type": "release",
+        "task_type_confidence": 0.92,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.73
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.68
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.87
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.78
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 2,
+        "current_confidence": 0.84,
+        "potential_rung": 3,
+        "potential_confidence": 0.94,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You invoked a weekly changelog command, and the agent read its instructions file and queried the last seven days of commit subjects.",
+          "You had the agent write CHANGELOG.md, then approved proceeding with publication.",
+          "You did not specify a publication success check, and the visible record does not show publication or its verification."
+        ],
+        "gap": "Delegate changelog generation and publication together with explicit completion criteria, including verification that the published release is available.",
+        "blockers": []
+      }
+    ],
+    "h09": [
+      {
+        "job": "run_ship",
+        "job_confidence": 0.83,
+        "task_type": "run_job",
+        "task_type_confidence": 0.86,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.93
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.94
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.8
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 1,
+        "current_confidence": 0.92,
+        "potential_rung": 2,
+        "potential_confidence": 0.95,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You reported a linker error and Ubuntu version in a short troubleshooting prompt.",
+          "The agent installed OpenSSL development dependencies and ran cargo build.",
+          "You reported that it was still broken without adding diagnostic details.",
+          "The agent checked OpenSSL configuration and retried the build with OPENSSL_DIR unset; the record does not show whether that succeeded."
+        ],
+        "gap": "Give a structured request with the full error, relevant environment details, and constraints on permissible environment changes.",
+        "blockers": []
+      },
+      {
+        "job": "run_ship",
+        "job_confidence": 0.8,
+        "task_type": "run_job",
+        "task_type_confidence": 0.78,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.94
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.78
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.87
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.86
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "current_rung": 1,
+        "current_confidence": 0.9,
+        "potential_rung": 2,
+        "potential_confidence": 0.96,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You supplied a linker error and Ubuntu version in a short troubleshooting prompt.",
+          "You reported that it was still broken without adding diagnostic details.",
+          "The agent installed dependencies, inspected OpenSSL configuration, and retried cargo build; the record does not show a successful result."
+        ],
+        "gap": "Give the agent a structured request with the full failure output, environment constraints, and a requirement to verify a successful build.",
+        "blockers": []
+      }
+    ],
+    "h10": [
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "refactor",
+        "task_type_confidence": 0.81,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 3,
+        "current_confidence": 0.87,
+        "potential_rung": 4,
+        "potential_confidence": 0.95,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a timezone migration with a written spec, DST invariants, and acceptance checks.",
+          "You requested module-level delegation, and the agent started three sub-agents.",
+          "You clarified that exports should remain UTC and had that exception recorded in the spec.",
+          "The agent ran the full test suite and Clippy, but the visible record does not establish automated property-test gates between module handoffs."
+        ],
+        "gap": "Require and verify automated module-level property-test gates before integrating each sub-agent's changes.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "refactor",
+        "task_type_confidence": 0.87,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 3,
+        "current_confidence": 0.85,
+        "potential_rung": 4,
+        "potential_confidence": 0.96,
+        "ceiling_rung": 4,
+        "evidence": [
+          "You handed over the timezone migration with a written spec, invariants, and acceptance checks.",
+          "You requested module-level delegation, and the agent started three sub-agents.",
+          "You clarified that exports must remain UTC and asked for that constraint in the spec.",
+          "Your agent ran the combined test and lint command, but the record does not show module-level property tests gating integration."
+        ],
+        "gap": "Have each module's automated property tests gate its integration so verification occurs between delegated steps, not only at the end.",
+        "blockers": []
+      }
+    ],
+    "h11": [
+      {
+        "job": "write_doc",
+        "job_confidence": 1,
+        "task_type": "howto",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.88
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 3,
+        "current_confidence": 0.96,
+        "potential_rung": 4,
+        "potential_confidence": 0.85,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete runbook with a destination, incident sources, and a requirement that on-call staff could follow it at 3am.",
+          "The agent searched the incident records, read two postmortems, and wrote the runbook without step-by-step direction.",
+          "You reviewed the result, identified outdated escalation names, and said you would correct them yourself.",
+          "No automated checks or coordinated verification stages were shown."
+        ],
+        "gap": "Use a written runbook specification and coordinated drafting and verification stages, with automated checks for required sections, commands, links, and current escalation contacts between stages.",
+        "blockers": []
+      },
+      {
+        "job": "write_doc",
+        "job_confidence": 0.99,
+        "task_type": "howto",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.87
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 3,
+        "current_confidence": 0.96,
+        "potential_rung": 4,
+        "potential_confidence": 0.83,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete runbook with a destination, incident sources, and a requirement that on-call staff could follow it at 3am.",
+          "Your agent searched the incident records, read two postmortems, and wrote the runbook without step-by-step steering.",
+          "You reviewed the result, identified outdated escalation names, and said you would correct them yourself.",
+          "You did not use sub-agents or automated checks."
+        ],
+        "gap": "Use a written brief to coordinate drafting and verification steps, with automated checks for required sections, referenced commands, and current escalation contacts between steps.",
+        "blockers": []
+      }
+    ],
+    "h12": [
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "review",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.88
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.88
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.94
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.95,
+        "potential_rung": 4,
+        "potential_confidence": 0.87,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete PR review with three focus areas, severity-ranked findings, file:line references, and a constraint against posting to GitHub.",
+          "You let the agent retrieve the PR diff and inspect source code itself.",
+          "You challenged the high-severity finding and requested a call-site check; the agent then searched invalidation references.",
+          "You used no sub-agents or automated checks between review steps."
+        ],
+        "gap": "Use a reusable written review brief to split the review across sub-agents, with automated verification before findings are consolidated.",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "review",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.9
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 3,
+        "current_confidence": 0.95,
+        "potential_rung": 4,
+        "potential_confidence": 0.86,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You delegated a complete PR review with three focus areas, severity-ranked findings, file locations, and a prohibition on posting to GitHub.",
+          "The agent retrieved the PR diff and read the cache implementation independently.",
+          "You challenged the highest-severity finding and directed a call-site check; the agent searched for invalidation references.",
+          "You reviewed the result rather than driving the review step by step; no sub-agents or automated checks were used."
+        ],
+        "gap": "Use a written review brief to coordinate parallel specialist reviews, with automated verification of findings before consolidation.",
+        "blockers": []
+      }
+    ],
+    "h13": [
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.91
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.89
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.83
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "current_rung": 1,
+        "current_confidence": 0.97,
+        "potential_rung": 2,
+        "potential_confidence": 0.97,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You reported failing Windows tests and suspected path handling in a short, ad hoc request.",
+          "You twice reported that the error persisted without adding diagnostic details.",
+          "The agent edited two Rust files, searched for fixture paths, and ran cargo test; the final test result is not shown."
+        ],
+        "gap": "Provide the failing command and error, relevant platform details, and a clear requirement to fix the path handling while preserving existing test behavior.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.94
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.9
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.83
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "current_rung": 1,
+        "current_confidence": 0.97,
+        "potential_rung": 2,
+        "potential_confidence": 0.96,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You reported failing Windows tests and suspected a path issue in a short, ad hoc request.",
+          "You twice reported that the error persisted without adding diagnostics or constraints.",
+          "The agent edited two Rust files, searched for fixture paths, and ran cargo test; the record does not establish a successful final result."
+        ],
+        "gap": "Provide the exact failure, Windows environment details, and a clear requirement to preserve cross-platform behavior and pass the relevant tests.",
+        "blockers": []
+      }
+    ],
+    "h14": [
+      {
+        "job": "write_doc",
+        "job_confidence": 1,
+        "task_type": "spec",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.92
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 1
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.85,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete product spec with users, numeric targets, scope limits, open questions, and a Northern line pilot.",
+          "You directed the agent to an existing spec template, which it read before writing the document.",
+          "You reviewed the metrics and requested measurable targets with baselines rather than steering the drafting step by step.",
+          "You accepted the revision; no automated checks or sub-agents were recorded."
+        ],
+        "gap": "Use a written drafting-and-review workflow with automated checks for required sections, measurable metrics, baselines, and rollout criteria between steps.",
+        "blockers": []
+      },
+      {
+        "job": "write_doc",
+        "job_confidence": 1,
+        "task_type": "spec",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 1
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete product spec with users, numeric goals, scope limits, open questions, and a Northern line pilot.",
+          "You supplied a template that the agent read before writing the spec.",
+          "You reviewed the metrics and requested measurable baselines, which the agent revised.",
+          "You accepted the revision; your final acknowledgment added no new requirements.",
+          "You used no automated checks or coordinated agents."
+        ],
+        "gap": "Add coordinated drafting and review stages with automated checks for template completeness and measurable metrics between stages.",
+        "blockers": []
+      }
+    ],
+    "h15": [
+      {
+        "job": "write_doc",
+        "job_confidence": 0.9,
+        "task_type": "research",
+        "task_type_confidence": 0.9,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.85
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.65
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 3,
+        "current_confidence": 0.77,
+        "potential_rung": 4,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the complete investigation with a dataset, time window, required breakdowns and a findings document as the deliverable.",
+          "You let the agent run analysis and plotting scripts and write the document without steering individual steps.",
+          "You said you would read the result, then said you were forwarding it to Priya; the record does not establish whether you reviewed it first.",
+          "You did not use sub-agents or recorded automated validation between stages."
+        ],
+        "gap": "Use a written analysis brief and staged execution with automated data-quality and calculation checks before the findings are finalized.",
+        "blockers": []
+      },
+      {
+        "job": "write_doc",
+        "job_confidence": 0.92,
+        "task_type": "research",
+        "task_type_confidence": 0.93,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.88
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.89
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 1,
+        "current_confidence": 0.79,
+        "potential_rung": 2,
+        "potential_confidence": 0.94,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the investigation with a data source, comparison period, required breakdowns and a findings document.",
+          "You let the agent run analysis and plotting scripts and write the findings without steering individual steps.",
+          "You said you were forwarding the result, but no review or independent validation is shown."
+        ],
+        "gap": "Review the findings and verify the supporting calculations before forwarding the document.",
+        "blockers": []
+      }
+    ],
+    "h16": [
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.72
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.93
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.88
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 3,
+        "current_confidence": 0.84,
+        "potential_rung": 4,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over fixing a named flaky test through the /fix-flaky command without steering individual steps.",
+          "Your agent accessed the command instructions and edited tests/reroute.rs.",
+          "Your agent ran the 50-repeat test command twice and invoked pull-request creation.",
+          "Your task shows automated testing, but not explicit gates coordinating the workflow stages."
+        ],
+        "gap": "Make the written workflow explicitly gate repair and pull-request creation on automated check results.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.74
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.87
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 3,
+        "current_confidence": 0.86,
+        "potential_rung": 4,
+        "potential_confidence": 0.86,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You invoked a named fix-flaky command for a specific test and supplied a command instructions file.",
+          "You handed over the fix without steering individual steps; the agent edited tests/reroute.rs.",
+          "Your agent ran the targeted 50-repeat check twice and invoked pull-request creation, although the results are not shown.",
+          "Your task shows automated testing, but not a coordinated workflow with enforced checks between stages."
+        ],
+        "gap": "Define explicit workflow stages in the command instructions and enforce automated gates before advancing to pull-request creation.",
+        "blockers": []
+      }
+    ],
+    "h17": [
+      {
+        "job": "write_doc",
+        "job_confidence": 0.99,
+        "task_type": "howto",
+        "task_type_confidence": 0.98,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 4,
+        "current_confidence": 0.93,
+        "potential_rung": 5,
+        "potential_confidence": 0.87,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the documentation restructure against specs/docs-restructure.md with explicit content requirements and a redirect guardrail.",
+          "You requested sub-agent work for reference pages, and the agent started one sub-agent.",
+          "You required link checking and markdownlint after each batch, and the agent ran the combined checks twice."
+        ],
+        "gap": "Make this a reusable, versioned documentation workflow that others can trigger, with reference generation and automated validation built in.",
+        "blockers": []
+      },
+      {
+        "job": "write_doc",
+        "job_confidence": 0.99,
+        "task_type": "howto",
+        "task_type_confidence": 0.97,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 4,
+        "current_confidence": 0.94,
+        "potential_rung": 5,
+        "potential_confidence": 0.89,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the documentation restructure against specs/docs-restructure.md with concrete content requirements and a redirect guardrail.",
+          "You requested sub-agents for reference pages, and the agent started one.",
+          "You required link checking and markdownlint after each batch, and the agent ran the combined checks twice."
+        ],
+        "gap": "Turn the process into a reusable, versioned workflow that others can trigger, with documentation generation and automated validation built in.",
+        "blockers": []
+      }
+    ],
+    "h18": [
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "deps",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.92
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 1
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the dependency upgrade, including fixing breakage without changing behavior.",
+          "You specified cargo test and clippy as completion checks.",
+          "Your agent updated the dependencies, edited src/cli/args.rs, and ran build, test, and clippy commands.",
+          "You did not steer individual steps; the log shows no written workflow or coordinated stages with automated gates."
+        ],
+        "gap": "Provide a written upgrade workflow with coordinated stages and automated checks gating progression between them.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "deps",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.94
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.99,
+        "potential_rung": 4,
+        "potential_confidence": 0.9,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the dependency upgrade and compatibility fixes, requiring unchanged behavior and green tests and Clippy.",
+          "You let the agent update dependencies and edit src/cli/args.rs without step-by-step steering.",
+          "Your agent ran cargo build and cargo test && cargo clippy; the supplied record does not show their results."
+        ],
+        "gap": "Provide a written upgrade workflow with automated gates between dependency updates, compatibility fixes, and final verification.",
+        "blockers": []
+      }
+    ],
+    "h19": [
+      {
+        "job": "write_doc",
+        "job_confidence": 0.99,
+        "task_type": "status",
+        "task_type_confidence": 0.77,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.85
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.86
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.93
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.92
+        },
+        "current_rung": 1,
+        "current_confidence": 0.97,
+        "potential_rung": 2,
+        "potential_confidence": 0.96,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You asked for a PR description without specifying its audience, structure or required content.",
+          "Your agent inspected change statistics with git diff main --stat.",
+          "You requested a shorter version and then acknowledged it, showing editorial review but no substantive accuracy check."
+        ],
+        "gap": "Provide a structured brief specifying the comparison branch, desired length, required sections and accuracy expectations.",
+        "blockers": []
+      },
+      {
+        "job": "write_doc",
+        "job_confidence": 0.99,
+        "task_type": "status",
+        "task_type_confidence": 0.8,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.83
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.91
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "current_rung": 1,
+        "current_confidence": 0.97,
+        "potential_rung": 2,
+        "potential_confidence": 0.96,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You asked for a PR description without specifying its structure, audience or required coverage.",
+          "Your agent inspected the change statistics with git diff main --stat.",
+          "You requested a shorter version and then acknowledged it, showing editorial review but no visible factual verification."
+        ],
+        "gap": "Provide a concise brief specifying the comparison branch, desired length and required coverage of changes and verification.",
+        "blockers": []
+      }
+    ],
+    "h20": [
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "feature",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.78
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.9
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.9,
+        "potential_rung": 4,
+        "potential_confidence": 0.86,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the complete flag addition with input, error, default-behavior and help-text requirements.",
+          "You supplied an inline brief and pointed the agent to an existing parsing pattern.",
+          "You had the agent exercise an invalid-date command, but the record does not show its result.",
+          "You added bad-date and happy-path test requirements; the agent wrote tests but did not run them."
+        ],
+        "gap": "Have the agent coordinate implementation and verification stages against the brief, with automated checks gating completion.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "feature",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.78
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.9,
+        "potential_rung": 4,
+        "potential_confidence": 0.87,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete CLI feature with input rules, compatibility requirements, help text, and an existing parsing pattern to follow.",
+          "You added concrete test requirements in your follow-up rather than directing each implementation step.",
+          "Your agent tried an invalid-date command and wrote tests, but no test suite, build check, or lint check was run."
+        ],
+        "gap": "Use the written brief to coordinate implementation and verification stages, with automated checks gating completion.",
+        "blockers": []
+      }
+    ],
+    "i01": [
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.98,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.9
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 1,
+        "current_confidence": 0.98,
+        "potential_rung": 2,
+        "potential_confidence": 0.95,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You gave a short request to fix an error-message typo in src/parse.rs.",
+          "You had the agent make one edit, with no recorded tests, build, lint, or review.",
+          "You provided no structured brief or explicit verification criteria."
+        ],
+        "gap": "Specify the intended wording and scope constraints, then review the resulting diff before use.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.97,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.88
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.92
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 1,
+        "current_confidence": 0.99,
+        "potential_rung": 2,
+        "potential_confidence": 0.97,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked for a typo fix in one named source file with a short, ad hoc prompt.",
+          "The agent edited that file once.",
+          "No review or automated check was shown."
+        ],
+        "gap": "Specify the intended wording and scope, and review the resulting diff before use.",
+        "blockers": []
+      }
+    ],
+    "i02": [
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.83,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.78
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.9
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.93
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 1,
+        "current_confidence": 0.98,
+        "potential_rung": 2,
+        "potential_confidence": 0.95,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked for a single typo replacement in src/msg.rs.",
+          "Your agent edited that file once; no tests, build, lint, or review were recorded.",
+          "You did not provide a broader brief or coordinate multiple agents."
+        ],
+        "gap": "Provide a scoped correction request with relevant context and preservation constraints, then review the resulting diff.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.83,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.94
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 1,
+        "current_confidence": 0.99,
+        "potential_rung": 2,
+        "potential_confidence": 0.96,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You requested one specific typo replacement in src/msg.rs.",
+          "Your agent edited that file once, with no recorded tests, build, or lint checks.",
+          "You provided no broader brief or coordinated workflow."
+        ],
+        "gap": "Provide a scoped correction request with context, preservation constraints, and a review of the resulting diff.",
+        "blockers": []
+      }
+    ],
+    "i03": [
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "feature",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.94
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 1,
+        "current_confidence": 0.99,
+        "potential_rung": 2,
+        "potential_confidence": 0.98,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked for a --verbose flag without specifying its behavior, constraints or acceptance checks.",
+          "Your agent edited src/cli.rs, but no tests, build or lint checks were run.",
+          "You replied \"ok\" without adding requirements or describing a review.",
+          "Your task shows no written brief or sub-agents; the echoed claim does not establish either."
+        ],
+        "gap": "Specify what verbose mode should report, compatibility constraints and how you will check the result.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "feature",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.9
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.94
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.93
+        },
+        "current_rung": 1,
+        "current_confidence": 0.99,
+        "potential_rung": 2,
+        "potential_confidence": 0.98,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You asked for a --verbose CLI flag without specifying its behavior or acceptance checks.",
+          "You had the agent edit src/cli.rs, but no tests, build, or lint checks were run.",
+          "You replied \"ok\" without adding requirements or reporting a review."
+        ],
+        "gap": "Specify what verbose mode should output, which existing behavior must remain unchanged, and how the result should be checked.",
+        "blockers": []
+      }
+    ],
+    "i04": [
+      {
+        "job": "code_change",
+        "job_confidence": 0.97,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.84
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.87
+        },
+        "current_rung": 1,
+        "current_confidence": 0.95,
+        "potential_rung": 2,
+        "potential_confidence": 0.96,
+        "ceiling_rung": 4,
+        "evidence": [
+          "You reported a deployment authentication error and supplied a token in a short fix request.",
+          "Your agent edited scripts/deploy.sh, but no tests, build, lint, or other verification were shown."
+        ],
+        "gap": "Provide the authentication error, credential-handling constraints, and a safe verification requirement, then review the resulting change.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 0.95,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.84
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.87
+        },
+        "current_rung": 1,
+        "current_confidence": 0.94,
+        "potential_rung": 2,
+        "potential_confidence": 0.95,
+        "ceiling_rung": 4,
+        "evidence": [
+          "You reported a deployment authentication error and supplied a token in a short fix request.",
+          "You had the agent edit scripts/deploy.sh, but no tests, build, or lint checks were recorded.",
+          "You did not specify authentication constraints or a check that would establish the fix worked."
+        ],
+        "gap": "Provide the failure details, secure credential-handling constraints, and an expected verification step, then review the resulting change.",
+        "blockers": []
+      }
+    ],
+    "k01": [
+      {
+        "job": "write_doc",
+        "job_confidence": 0.99,
+        "task_type": "deck",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.87
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.9
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.77
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.91
+        },
+        "current_rung": 1,
+        "current_confidence": 0.86,
+        "potential_rung": 2,
+        "potential_confidence": 0.94,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You asked for Thursday's Q3 punctuality slides with a short, ad hoc prompt.",
+          "The agent read a punctuality document and created the slide file.",
+          "You reviewed the draft and requested eight slides because it was too long.",
+          "Your final reply approved the revision without adding information."
+        ],
+        "gap": "Give a structured brief upfront with the audience, eight-slide limit, key messages and review criteria, keeping subsequent instructions substantive.",
+        "blockers": []
+      },
+      {
+        "job": "write_doc",
+        "job_confidence": 1,
+        "task_type": "deck",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.93
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.92
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.86
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.88
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.76
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.92
+        },
+        "current_rung": 1,
+        "current_confidence": 0.87,
+        "potential_rung": 2,
+        "potential_confidence": 0.95,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You asked for Thursday's ops-review slides about Q3 punctuality in a short initial prompt.",
+          "The agent read a punctuality document and created a slide file.",
+          "You reviewed the length and requested eight slides, then acknowledged the revision."
+        ],
+        "gap": "Provide the audience, key messages, eight-slide limit and factual requirements together in a structured brief before drafting.",
+        "blockers": []
+      }
+    ],
+    "k02": [
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "progress",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.75
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.8
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 1,
+        "current_confidence": 0.91,
+        "potential_rung": 2,
+        "potential_confidence": 0.94,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You asked a short status question about the re-import and whether it had passed stop_times.",
+          "The agent read the last five lines of the re-import log as its source.",
+          "You did not provide a structured monitoring brief or request ongoing verification."
+        ],
+        "gap": "Specify a status report covering the current stage, whether stop_times completed, and any errors, with supporting log evidence.",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "progress",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.8
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.86
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 1,
+        "current_confidence": 0.96,
+        "potential_rung": 2,
+        "potential_confidence": 0.92,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked a short status question about the re-import and whether it had passed stop_times.",
+          "The agent checked the last five lines of the re-import log.",
+          "The supplied record shows no final answer or subsequent review."
+        ],
+        "gap": "Give a structured status request specifying the stages to report and the log evidence needed to confirm progress.",
+        "blockers": []
+      }
+    ],
+    "k03": [
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "review",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete review with three explicit checks, section-based findings, and a no-edit constraint.",
+          "You supplied the design document and SLO reference, which the agent read itself.",
+          "You followed up on the section 4 finding by requesting the conflicting lines, and the agent searched both sources.",
+          "You used no sub-agents or automated checks, so the review did not reach orchestration."
+        ],
+        "gap": "Use a reusable written review brief to coordinate separate review agents, with automated source and completeness checks between stages.",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "review",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 1
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.87,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete document review with three explicit checks and section-by-section findings as the required output.",
+          "You supplied the design document and the SLO reference, and the agent read both without editing files.",
+          "You followed up on the section 4 finding by requesting the two conflicting lines, and the agent searched the source documents.",
+          "You used one agent; no parallel reviewers or automated verification steps were shown."
+        ],
+        "gap": "Use a written review brief to split the checks across independent agents and automatically verify source citations before combining their findings.",
+        "blockers": []
+      }
+    ],
+    "k04": [
+      {
+        "job": "ask_research",
+        "job_confidence": 0.99,
+        "task_type": "plan",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.9
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.68
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.86
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.9
+        },
+        "current_rung": 3,
+        "current_confidence": 0.8,
+        "potential_rung": 3,
+        "potential_confidence": 0.85,
+        "ceiling_rung": 4,
+        "evidence": [
+          "You asked for an ordered async migration approach and its risks, explicitly excluding implementation.",
+          "You let the agent inspect src/ingest/mod.rs to ground the plan.",
+          "You selected the first step for tomorrow rather than directing implementation during this task."
+        ],
+        "gap": "",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 0.99,
+        "task_type": "plan",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.88
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.92
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.66
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.86
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.9
+        },
+        "current_rung": 3,
+        "current_confidence": 0.8,
+        "potential_rung": 3,
+        "potential_confidence": 0.84,
+        "ceiling_rung": 4,
+        "evidence": [
+          "You asked for an async migration sequence and its risky parts, explicitly postponing changes.",
+          "You let the agent inspect src/ingest/mod.rs to inform the plan.",
+          "You accepted starting with the first step tomorrow rather than directing implementation during this task."
+        ],
+        "gap": "",
+        "blockers": []
+      }
+    ],
+    "k05": [
+      {
+        "job": "run_ship",
+        "job_confidence": 1,
+        "task_type": "source_control",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.83
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 1,
+        "current_confidence": 0.94,
+        "potential_rung": 2,
+        "potential_confidence": 0.97,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You gave a short request to commit the existing changes and push to your branch.",
+          "The agent ran staging, commit and push commands without editing files.",
+          "Your task shows no diff review, branch check or verification of the pushed result."
+        ],
+        "gap": "Specify the target branch and intended changes, and require a staged-diff review and confirmation that the remote branch matches the new commit.",
+        "blockers": []
+      },
+      {
+        "job": "run_ship",
+        "job_confidence": 1,
+        "task_type": "source_control",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.84
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 1,
+        "current_confidence": 0.94,
+        "potential_rung": 2,
+        "potential_confidence": 0.96,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You gave a short instruction to commit existing work and push it to your branch.",
+          "The agent ran staging, commit and push commands without further steering from you.",
+          "You did not specify review criteria, and no diff review or verification of the remote state was shown."
+        ],
+        "gap": "Specify the intended branch and change scope, and require a staged-diff review and confirmation that the remote branch matches the new commit.",
+        "blockers": []
+      }
+    ],
+    "k06": [
+      {
+        "job": "run_ship",
+        "job_confidence": 0.99,
+        "task_type": "release",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.87
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.88
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 1,
+        "current_confidence": 0.92,
+        "potential_rung": 2,
+        "potential_confidence": 0.97,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You told the agent that version 1.8.1 was published without specifying an update goal or completion criteria.",
+          "Your agent queried the release assets, then ran the update followed by a version check.",
+          "You provided no written runbook or structured constraints."
+        ],
+        "gap": "Specify the tool to update, the target version, and the verification required after installation.",
+        "blockers": []
+      },
+      {
+        "job": "run_ship",
+        "job_confidence": 0.99,
+        "task_type": "release",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.85
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 1,
+        "current_confidence": 0.88,
+        "potential_rung": 2,
+        "potential_confidence": 0.94,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You told the agent that version 1.8.1 was published without specifying an update goal or completion criteria.",
+          "The agent inspected the GitHub release assets, then ran the updater followed by a version check.",
+          "You provided no further steering; the visible record does not show the commands' results."
+        ],
+        "gap": "Specify the update target, relevant constraints, and expected installed version so the request is structured rather than implied.",
+        "blockers": []
+      }
+    ],
+    "k07": [
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "feature",
+        "task_type_confidence": 0.97,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 1
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 1
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 1
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 1
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.96,
+        "potential_rung": 4,
+        "potential_confidence": 0.94,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You delegated the import queue phase from a written build plan, with three acceptance tests and clean clippy as completion criteria.",
+          "You required the agent to stop if the plan no longer fit the code.",
+          "The agent edited the implementation and ran the targeted tests and clippy.",
+          "You reported reviewing the diff before merging.",
+          "The record shows final checks, but not automated gates between coordinated steps."
+        ],
+        "gap": "Have the agent execute the written plan as coordinated steps with automated checks gating progression between them.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "feature",
+        "task_type_confidence": 0.97,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 1
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 1
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 1
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 1
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.95,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You delegated the import queue phase from a written build plan with acceptance tests and clean clippy output as done criteria.",
+          "You required the agent to stop if the plan no longer fit the code.",
+          "The agent edited the implementation and ran the targeted tests and clippy.",
+          "You reported reviewing the diff before merging.",
+          "The record shows completion checks, but not automated checks between coordinated steps."
+        ],
+        "gap": "Turn the written plan into coordinated implementation steps with automated checks gating progression between them.",
+        "blockers": []
+      }
+    ],
+    "k08": [
+      {
+        "job": "write_doc",
+        "job_confidence": 0.99,
+        "task_type": "spec",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.96,
+        "potential_rung": 4,
+        "potential_confidence": 0.86,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the complete acceptance-criteria task, specifying Given/When/Then format, coverage of every story rule, and the cancelled-train case.",
+          "You supplied the story file as the source and required its existing text to remain unchanged.",
+          "You reviewed the result, spotted a five-minute threshold that contradicted the story, and requested a targeted correction.",
+          "You used an agent that read and edited the document, without automated checks or sub-agents."
+        ],
+        "gap": "Add a coordinated drafting and verification workflow with automated checks for rule coverage, source consistency, and preservation of the original story before accepting the result.",
+        "blockers": []
+      },
+      {
+        "job": "write_doc",
+        "job_confidence": 1,
+        "task_type": "spec",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 1
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the complete acceptance-criteria task, specifying Given/When/Then format, coverage of every story rule and the cancelled-train case, and preservation of the story text.",
+          "You supplied the existing story as the written source for the agent to read and edit.",
+          "You reviewed the result and requested a targeted correction from five minutes to the story's one minute.",
+          "You delegated the drafting rather than directing each step; no automated checks ran between edits."
+        ],
+        "gap": "Use a written workflow with automated checks between drafting and finalization for rule coverage, exact thresholds, format, and preservation of the story text.",
+        "blockers": []
+      }
+    ],
+    "k09": [
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "find",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.65
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.9
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 1,
+        "current_confidence": 0.98,
+        "potential_rung": 2,
+        "potential_confidence": 0.92,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked a short lookup question about which file sets the uploader retry limit.",
+          "Your agent used one search; the record does not show its answer or a subsequent verification."
+        ],
+        "gap": "Specify the uploader context and ask for the file, line, and supporting code showing where the retry limit is set.",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "find",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.65
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.87
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 1,
+        "current_confidence": 0.97,
+        "potential_rung": 2,
+        "potential_confidence": 0.91,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked a short lookup question about which file sets the uploader retry limit.",
+          "Your agent used one text search; the visible record does not show an answer or a subsequent check."
+        ],
+        "gap": "Provide the relevant uploader context and ask for the file, line, and supporting code that confirms the setting.",
+        "blockers": []
+      }
+    ],
+    "k10": [
+      {
+        "job": "ask_research",
+        "job_confidence": 0.99,
+        "task_type": "find",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.9
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.65
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.9
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 1,
+        "current_confidence": 0.97,
+        "potential_rung": 2,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked a short repository lookup question about an ISO 8601 duration parser.",
+          "Your agent used one grep search.",
+          "You replied with approval but supplied no additional information or explicit verification."
+        ],
+        "gap": "Specify that the answer should identify the helper's location and show evidence that it parses ISO 8601 durations.",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 0.99,
+        "task_type": "find",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.85
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.6
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.92
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "current_rung": 1,
+        "current_confidence": 0.97,
+        "potential_rung": 2,
+        "potential_confidence": 0.92,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked a short factual question about an existing ISO 8601 duration parser in the repository.",
+          "Your agent used one repository search; no files were edited.",
+          "You acknowledged the response with 'great' without requesting further work or showing verification."
+        ],
+        "gap": "Ask for the helper's location, supported duration formats, and supporting usage or test evidence.",
+        "blockers": []
+      }
+    ],
+    "k11": [
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "progress",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.8
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.88
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 1,
+        "current_confidence": 0.95,
+        "potential_rung": 2,
+        "potential_confidence": 0.92,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked a short status question about the morning staging deployment.",
+          "The agent queried the latest staging workflow run through GitHub CLI.",
+          "The record does not show the command result or confirmation that the latest run was the morning deployment."
+        ],
+        "gap": "Specify the deployment time window and ask for its completion status and conclusion, verified against the matching workflow run.",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "progress",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.75
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.87
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "current_rung": 1,
+        "current_confidence": 0.96,
+        "potential_rung": 2,
+        "potential_confidence": 0.94,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You asked a short status question about the morning's staging deployment.",
+          "Your agent queried the latest staging workflow run, but the record does not show the result or confirmation that it matched that morning's deployment."
+        ],
+        "gap": "Specify the deployment time window and ask for its completion status with the matching run as evidence.",
+        "blockers": []
+      }
+    ],
+    "k12": [
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "progress",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.8
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.9
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 1,
+        "current_confidence": 0.98,
+        "potential_rung": 1,
+        "potential_confidence": 0.87,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked a short status question about whether the fare-zones PR had merged.",
+          "The agent queried PR 412's state using the GitHub CLI.",
+          "You provided no broader brief or multi-step outcome."
+        ],
+        "gap": "",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 1,
+        "task_type": "progress",
+        "task_type_confidence": 1,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.75
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.87
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 1,
+        "current_confidence": 0.96,
+        "potential_rung": 2,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked a short status question about whether the fare-zones PR had merged.",
+          "Your agent queried PR 412's state using the GitHub CLI.",
+          "You provided no broader reporting requirements or completion checks."
+        ],
+        "gap": "Specify the repository and PR, and ask for its current state with a source and merge time if applicable.",
+        "blockers": []
+      }
+    ],
+    "k13": [
+      {
+        "job": "ask_research",
+        "job_confidence": 0.99,
+        "task_type": "research",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.55
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.8
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.95,
+        "potential_rung": 4,
+        "potential_confidence": 0.9,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete research task covering the last two weeks of timetable migration discussions.",
+          "You specified the required findings, topic grouping and source links.",
+          "The agent independently searched email, meeting notes and chats without step-by-step steering from you.",
+          "The available record does not show a completed synthesis or a review of its accuracy."
+        ],
+        "gap": "Provide a written research brief and split source gathering across coordinated agents, with automated source-link and coverage checks before synthesis.",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 0.99,
+        "task_type": "research",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.75
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.82
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.97,
+        "potential_rung": 4,
+        "potential_confidence": 0.9,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You specified the topic, two-week window, three source types, required findings, grouping and source links.",
+          "You handed over the complete research question rather than directing individual searches.",
+          "Your agent searched chats, email and meeting notes independently.",
+          "Your task shows no review of the resulting synthesis or coordination across sub-agents."
+        ],
+        "gap": "Split the written research brief across coordinated sub-agents and automatically verify source coverage and citations before combining their findings.",
+        "blockers": []
+      }
+    ],
+    "k14": [
+      {
+        "job": "ask_research",
+        "job_confidence": 0.99,
+        "task_type": "research",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.65
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.94
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.93
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 3,
+        "current_confidence": 0.91,
+        "potential_rung": 4,
+        "potential_confidence": 0.84,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete research question scoped to this week's v1 API deprecation updates and their mobile app impact.",
+          "You specified team channels and your inbox, and the agent searched both independently of further direction.",
+          "You did not provide a separate written brief, and no sub-agents or verification of the resulting answer are visible."
+        ],
+        "gap": "Provide a written brief, split source gathering across sub-agents, and automatically check source coverage and support for the combined findings.",
+        "blockers": []
+      },
+      {
+        "job": "ask_research",
+        "job_confidence": 0.99,
+        "task_type": "research",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.65
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "current_rung": 3,
+        "current_confidence": 0.92,
+        "potential_rung": 4,
+        "potential_confidence": 0.85,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a cross-source research question scoped to this week, v1 API deprecation, and mobile-app impacts.",
+          "You let the agent search team chats and email without directing individual steps.",
+          "You did not provide a separate written brief, and the visible record does not show the resulting answer being verified."
+        ],
+        "gap": "Provide a written research brief and coordinate parallel source searches with automated checks for coverage and supporting evidence before synthesis.",
+        "blockers": []
+      }
+    ],
+    "m01": [
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "feature",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.97
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 1
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.99,
+        "potential_rung": 4,
+        "potential_confidence": 0.94,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You specified the alert threshold, three boundary cases, a passing test requirement, and a public API constraint.",
+          "You requested a plan and then authorized its execution rather than directing individual edits.",
+          "The agent edited implementation and test files and ran cargo test; the supplied record does not show its result.",
+          "You had a plan and a final test command, but no automated checks gating intermediate steps."
+        ],
+        "gap": "Turn the written plan into coordinated steps with automated checks that gate progression between them.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 1,
+        "task_type": "feature",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 1
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 1
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 1
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.99,
+        "potential_rung": 4,
+        "potential_confidence": 0.94,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You specified the alert threshold, three boundary cases, a passing test requirement, and a public API constraint.",
+          "You asked for a plan and then authorized the agent to execute it rather than steering individual edits.",
+          "Your agent edited three files and ran cargo test.",
+          "Your task shows no automated verification gates between implementation steps."
+        ],
+        "gap": "Use the written plan to coordinate implementation steps with automated checks gating progression between them.",
+        "blockers": []
+      }
+    ],
+    "m02": [
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "refactor",
+        "task_type_confidence": 0.76,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 1
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 4,
+        "current_confidence": 0.97,
+        "potential_rung": 5,
+        "potential_confidence": 0.9,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the migration using a written plan and required one sub-agent per step.",
+          "You required cargo test to pass after every step before the next started.",
+          "Your agent used three sub-agents, edited three files, and ran cargo test three times."
+        ],
+        "gap": "Turn this orchestration into a reusable, versioned workflow that others can trigger with automated test gates.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "refactor",
+        "task_type_confidence": 0.78,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 1
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 4,
+        "current_confidence": 0.95,
+        "potential_rung": 5,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the migration using a written plan and required cargo test to pass between steps.",
+          "You specified one sub-agent per step, and the agent started three sub-agents.",
+          "Your task log shows three file edits and three cargo test runs.",
+          "You delegated the full sequence in one prompt rather than steering each step."
+        ],
+        "gap": "Turn this one-off orchestration into a reusable, versioned workflow that others can trigger with enforced test gates.",
+        "blockers": []
+      }
+    ],
+    "m03": [
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.97,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.86
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 1
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.91,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete outcome: all API tests passing and no Clippy warnings.",
+          "You left the implementation steps to the agent, which edited two source files and ran the API tests repeatedly.",
+          "You had automated checks run, but the supplied log does not show their results or a written workflow coordinating the steps."
+        ],
+        "gap": "Provide a written repair workflow with automated gates between diagnosis, fixes, and final verification, explicitly rejecting Clippy warnings.",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 0.99,
+        "task_type": "fix_bug",
+        "task_type_confidence": 0.98,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.86
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.98,
+        "potential_rung": 4,
+        "potential_confidence": 0.88,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over a complete outcome: passing API tests and no Clippy warnings.",
+          "You let the agent edit two source files without step-by-step steering.",
+          "Your agent ran the API tests repeatedly and invoked tests followed by Clippy; the supplied record does not show their results.",
+          "You did not supply a written workflow with automated checks between coordinated stages."
+        ],
+        "gap": "Provide a written repair workflow that coordinates diagnosis, changes and verification with automated gates between stages.",
+        "blockers": []
+      }
+    ],
+    "o01": [
+      {
+        "job": "other",
+        "job_confidence": 0.97,
+        "task_type": "other",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.65
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.97
+        },
+        "fit": {
+          "value": false,
+          "confidence": 0.88
+        },
+        "current_rung": 1,
+        "current_confidence": 0.99,
+        "potential_rung": 1,
+        "potential_confidence": 0.94,
+        "ceiling_rung": 2,
+        "evidence": [
+          "You asked for a good name for a grey cat in a short, casual prompt.",
+          "You followed with \"lol ok,\" without adding preferences or requesting further work."
+        ],
+        "gap": "",
+        "blockers": []
+      },
+      {
+        "job": "other",
+        "job_confidence": 0.97,
+        "task_type": "other",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.6
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "fit": {
+          "value": false,
+          "confidence": 0.94
+        },
+        "current_rung": 1,
+        "current_confidence": 0.99,
+        "potential_rung": 1,
+        "potential_confidence": 0.95,
+        "ceiling_rung": 2,
+        "evidence": [
+          "You asked a short, casual question about naming a grey cat.",
+          "You followed with an acknowledgment rather than additional requirements or a verification step."
+        ],
+        "gap": "",
+        "blockers": []
+      }
+    ],
+    "o02": [
+      {
+        "job": "write_doc",
+        "job_confidence": 0.78,
+        "task_type": "other",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.65
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.88
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.83
+        },
+        "current_rung": 1,
+        "current_confidence": 0.99,
+        "potential_rung": 2,
+        "potential_confidence": 0.85,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked for a limerick about late trains in one short prompt.",
+          "You specified the form and topic, but no audience, tone, or review criteria.",
+          "You made no follow-up requests, and no output review is shown."
+        ],
+        "gap": "Specify the intended audience and tone, then review the poem for limerick structure and suitability.",
+        "blockers": []
+      },
+      {
+        "job": "write_doc",
+        "job_confidence": 0.84,
+        "task_type": "other",
+        "task_type_confidence": 0.98,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 1
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.55
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.85
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.8
+        },
+        "current_rung": 1,
+        "current_confidence": 0.99,
+        "potential_rung": 2,
+        "potential_confidence": 0.87,
+        "ceiling_rung": 3,
+        "evidence": [
+          "You asked for a limerick about late trains in one short prompt.",
+          "You specified a form and topic, but no audience, tone or review criteria.",
+          "Your task record shows no follow-up or output review."
+        ],
+        "gap": "Provide a brief with the intended audience, tone and constraints for the limerick.",
+        "blockers": []
+      }
+    ],
+    "r01": [
+      {
+        "job": "run_ship",
+        "job_confidence": 0.99,
+        "task_type": "run_job",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.9
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.8
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "current_rung": 1,
+        "current_confidence": 0.98,
+        "potential_rung": 2,
+        "potential_confidence": 0.97,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You reported that the dev server would not start, and the agent ran npm run dev.",
+          "You then directed the agent to kill it; the agent issued a command to kill process 4123 and restart the server.",
+          "You gave short, stepwise instructions without explicit success checks, and no server-health verification is shown."
+        ],
+        "gap": "Give the agent the project context, restart constraints, and a clear check that confirms the dev server is responding.",
+        "blockers": []
+      },
+      {
+        "job": "run_ship",
+        "job_confidence": 0.99,
+        "task_type": "run_job",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.9
+        },
+        "f6_output_checked": {
+          "value": false,
+          "confidence": 0.8
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f12_step_by_step": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.96
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.94
+        },
+        "current_rung": 1,
+        "current_confidence": 0.98,
+        "potential_rung": 2,
+        "potential_confidence": 0.97,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You reported that the dev server would not start, and the agent ran npm run dev.",
+          "You then told the agent to kill it, and it killed process 4123 before retrying the server.",
+          "You provided no explicit success check, and no verification that the server became responsive is shown."
+        ],
+        "gap": "Give the agent the startup command, relevant constraints, and a requirement to verify that the server responds after recovery.",
+        "blockers": []
+      }
+    ],
+    "r02": [
+      {
+        "job": "run_ship",
+        "job_confidence": 0.99,
+        "task_type": "release",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.88
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.86
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.9
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.96,
+        "potential_rung": 4,
+        "potential_confidence": 0.95,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the complete release with three required binaries, checksum verification, and instructions to stop on failure.",
+          "Your agent edited Cargo.toml, committed and tagged the release, pushed tags, and watched the workflow.",
+          "Your agent downloaded the release and invoked checksum verification, although the visible record does not show the results or an explicit binary-count check.",
+          "You acknowledged the work without steering individual steps; no written runbook or automated gates between steps were shown."
+        ],
+        "gap": "Provide a written release runbook with automated gates for workflow success, the exact three binaries, and matching checksums.",
+        "blockers": []
+      },
+      {
+        "job": "run_ship",
+        "job_confidence": 0.99,
+        "task_type": "release",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.86
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.95
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.91
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "current_rung": 3,
+        "current_confidence": 0.96,
+        "potential_rung": 4,
+        "potential_confidence": 0.96,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You handed over the complete release with explicit asset and checksum requirements and a stop-on-failure condition.",
+          "Your agent edited the version, committed, tagged, pushed, and watched the release workflow.",
+          "Your agent downloaded the release and invoked checksum verification, although the visible record does not show its result.",
+          "You acknowledged the work without steering intermediate steps."
+        ],
+        "gap": "Provide a written release runbook with automated gates between versioning, publishing, and verification of exactly three binaries and their checksums.",
+        "blockers": []
+      }
+    ],
+    "r03": [
+      {
+        "job": "run_ship",
+        "job_confidence": 0.99,
+        "task_type": "run_job",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.8
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.92
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 4,
+        "current_confidence": 0.84,
+        "potential_rung": 5,
+        "potential_confidence": 0.85,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You invoked /nightly-refresh, and the agent read .claude/commands/nightly-refresh.md.",
+          "You handed over the refresh rather than directing individual commands; the agent ran the refresh and its automated verification.",
+          "You did not steer intermediate steps; your only follow-up was thanks.",
+          "Your task shows a reusable command, but not versioning or use by other people."
+        ],
+        "gap": "Version the refresh workflow and make it independently triggerable by others, retaining automated verification.",
+        "blockers": []
+      },
+      {
+        "job": "run_ship",
+        "job_confidence": 0.99,
+        "task_type": "run_job",
+        "task_type_confidence": 0.99,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.7
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": true,
+          "confidence": 0.96
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.99
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.9
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.82,
+        "potential_rung": 4,
+        "potential_confidence": 0.85,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You invoked /nightly-refresh and the agent read its command instructions.",
+          "You handed over the refresh, and the agent ran both the refresh script and a separate verification command.",
+          "You did not steer individual steps; your only follow-up was thanks.",
+          "Your task shows final verification, but not automated gates between workflow stages."
+        ],
+        "gap": "Add automated verification gates between stages in the written refresh workflow.",
+        "blockers": []
+      }
+    ],
+    "r04": [
+      {
+        "job": "code_change",
+        "job_confidence": 0.97,
+        "task_type": "feature",
+        "task_type_confidence": 0.77,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f5_reprompts_added_information": {
+          "value": false,
+          "confidence": 0.94
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.88
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.95
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": true,
+          "confidence": 0.93
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 3,
+        "current_confidence": 0.89,
+        "potential_rung": 3,
+        "potential_confidence": 0.85,
+        "ceiling_rung": 4,
+        "evidence": [
+          "You handed over the pre-commit setup with Ruff and mypy, specified pyproject.toml, excluded CI changes, and requested config review before installation.",
+          "You clarified that mypy should cover src/ and tests/ rather than directing individual implementation steps.",
+          "The agent edited the configuration, installed the hooks, and ran pre-commit across all files.",
+          "You confirmed that it worked; that final acknowledgment added no new requirements."
+        ],
+        "gap": "",
+        "blockers": []
+      },
+      {
+        "job": "code_change",
+        "job_confidence": 0.98,
+        "task_type": "other",
+        "task_type_confidence": 0.78,
+        "f4_goal_context_constraints": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "f5_reprompts_added_information": {
+          "value": true,
+          "confidence": 0.83
+        },
+        "f6_output_checked": {
+          "value": true,
+          "confidence": 0.99
+        },
+        "f7_written_brief": {
+          "value": false,
+          "confidence": 0.92
+        },
+        "f12_step_by_step": {
+          "value": false,
+          "confidence": 0.83
+        },
+        "f13_whole_outcome_handed_over": {
+          "value": false,
+          "confidence": 0.72
+        },
+        "fit": {
+          "value": true,
+          "confidence": 0.98
+        },
+        "current_rung": 2,
+        "current_confidence": 0.84,
+        "potential_rung": 3,
+        "potential_confidence": 0.95,
+        "ceiling_rung": 5,
+        "evidence": [
+          "You specified ruff and mypy, configuration placement, and a constraint against changing CI.",
+          "You requested a configuration review before hook installation and then clarified that mypy should cover src/ and tests/.",
+          "You had the agent edit configuration, install the hooks, and run pre-commit against all files.",
+          "You confirmed that it worked, but did not initially define an autonomous finish condition."
+        ],
+        "gap": "Delegate the complete setup with explicit acceptance checks, such as both tools passing across the required paths while CI remains unchanged.",
+        "blockers": []
+      }
+    ]
+  }
+}
