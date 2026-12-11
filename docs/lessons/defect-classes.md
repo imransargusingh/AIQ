@@ -82,8 +82,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-40 | DC-178 | No test derives the path lists of `home.yml` and `site.yml`: they were read by hand on 2026-12-05. The search behind the Rust list does not see a path built from one-word pieces, or a walk of the whole repository: the test names those by hand. | A Home or site check starts to read a file outside its list, or a Rust test reads a file in a way the search does not see: the check skips the pull request that breaks it. |
 | P-41 | DC-182 | The build tools (Rust `stable`, `windows-latest`, Node 22) can move between a pull request's run and the release run. The draft now waits for the same commit's rust and home runs on main, but the release run builds the zip again with the tools of its own day. Pinning them needs the owner to choose how often they move. | A tool update between the push to main and the release run changes the built exe: the zip's own smoke jobs are then the only test of it. |
 | P-42 | DC-179 | The code's own `assume:` lines (57 on 2026-12-05) and `simplify:` lines (35) are promises of the same kind, and the register check does not read them. | An assumption written beside the code stops being true: nothing fails. |
-| P-43 | DC-180 | The recorded scores have no floor (review R5-1, part 2): a bless (`AIQ_EVAL_BLESS`) takes any drop in rung, job or Kind agreement on the recorded answers. | A rule change lowers the agreement on the recorded answers and is blessed: the gate is green on the lower numbers. |
-| P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. Copilot has no recording on today's prompt: its last numbers on the golden set are from 2026-11-05, and both recordings are Claude's. | A model name starts to mean a newer model, or Copilot reads today's prompt differently: rungs and Kinds move for people and no check says so. A Copilot recording needs a signed-in computer and about 100 premium requests. |
+| P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. (Copilot's recording on today's prompt, `evals/judge/replay-copilot.json`, landed with #412.) | A model name starts to mean a newer model: rungs and Kinds move for people and no check says so. |
 | P-45 | DC-180, DC-171 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
 | P-46 | DC-183 | The hard store (`seed::hard`) does not hold: a Kind whose tips AIQ paused after an accuracy check, a team tool, a tool that keeps failing (it holds a signed-out one), a store that cannot be read, a refresh that fails. The loop draws light at 1280 px and dark at 720 px, not high contrast. The UI still runs on the TypeScript stand-in for the shell (review R9-3). | One of these states meets a screen nobody drew it on: the person is the first to see it, as with DC-083 to DC-086. |
 | P-47 | DC-184 | The old-store fixtures hold no analyses, labels, tips, deleted prompts or rows from a second computer, so an update step that loses only those passes. AIQ home reading a store before the core has updated it fails on formats before 13 (it shows an error until the core is up; how long was not measured). | A release changes a step that touches those rows, or a person opens AIQ home on an old store while the core cannot start. |
@@ -96,6 +95,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-56 | DC-197 | The analysis queue closes a task one idle gap after its last prompt or turn end, as Right now did: a turn still running past 30 minutes can be analyzed before its turn end records what the agent did, and a turn end with no new prompt does not send the task back for analysis. | A turn runs longer than 30 minutes and its edits come at the end: the task is analyzed from its earlier turns only. |
 | P-57 | DC-198 | AIQ home's open still does one job the core never does: connecting a tool installed after setup (`connect_new_tools`, `aiq install --new --yes`). A computer whose person never opens Home never connects Copilot or Claude Code installed later. | A person installs a second AI tool after setup and works without opening AIQ home: that tool's prompts are not collected. |
 | P-58 | DC-201 | Not yet seen on the laptop: that a core a Claude desktop app prompt starts through Explorer runs outside the Claude app (its "core started" line says `app_package=none`). AIQ home started from inside an app package still starts the core directly (`autostart::spawn_core`). | The next laptop core started by a Claude app prompt logs a Claude `app_package`, or a Claude app update closes the core again. |
+| P-59 | DC-202 | Two rung rules wait for a prompt change. Directed and Delegated are told apart by the model's F4 and F13, which it answers alike in 87 of 96 recorded answers; 7 of 10 golden cases labelled Directed are placed Delegated. And "not checked" is one answer, so a "no" that only means no check was visible fails a rung at 0.6: the review asks for three answers (shown checked, shown used unchecked, not shown) and to count only "shown used unchecked". Both need new recordings from a signed-in computer. | A person whose work is Directed is shown Delegated and coached toward Orchestrated, or a task is dropped to Assisted for a check AIQ could not see. |
 | P-60 | DC-203 | The milestone replay still compares tasks read under different rules: r4, r5 and j10 were read into the last 60 days only, so a kind whose work never changed can show a move across the line where the re-read stopped. The hold rule and the dated record keep such a move from being backdated or said on one day's luck, but a move that holds 10 days across that line is still awarded. Carrying the rule versions on each task and never comparing across them is not built. | AIQ changes how it reads a kind of task and re-reads only the newest tasks: that kind can show "moved up" with no change in the work. |
 | P-61 | DC-203 | Home's first sentence ("Delegated is growing: up 6 points") has no chance test: with a steady mix it names a growing or shrinking rung on 92% to 99% of looks. A milestone's link opens "Kind of task not found" when that kind has no task in the last 30 days. | A person reads a trend on Home that is noise, or opens an old milestone and gets an error page. |
 
@@ -3065,8 +3065,9 @@ an area, read its rows here: they are what earlier work knew and left.
   from the label-1 prompt and says so; the tests on it check the acceptance rule and tie the start bar to the
   file, and nothing ties the file to today's prompt. `open(P-45)`
 - **Not covered:** the pin holds the text. It does not hold the numbers or the model. A bless still takes any
-  drop on the recorded answers. `open(P-43)` Nothing compares the model that answers on a person's computer
-  with the recording's, and Copilot has no recording on today's prompt. `open(P-44)`
+  drop on the recorded answers. `closed(#412)` (each provider's floors and ceilings in `evals/judge/floors.json`, which a bless never writes, checked by `replay_gate` through `floor_breaches`) Copilot's answers on today's prompt are recorded too
+  (`evals/judge/replay-copilot.json`, gpt-6.1-sol, 2026-12-11, its own floors). `closed(#412)` Nothing compares the model that answers on a person's computer
+  with the recording's. `open(P-44)`
 - **Control (tests):** `prompt_pin` in `crates/aiq/src/judge_eval.rs` hashes the system text, the answer
   schema, every golden case's user message (built with the fixed fence `PIN_FENCE`) and the Copilot wording.
   `evals/judge/replay.json` carries the four hashes, and `replay_gate` compares them with today's before it
@@ -3680,6 +3681,27 @@ an area, read its rows here: they are what earlier work knew and left.
   backs off; it fails when the hook marks the shared start time as the old start did.
 - **Rule:** never start a long-running process as the child of a starter that may run inside another app's package:
   start it through the shell, and log which package the process ended up in.
+
+### DC-202 — The words shown with a merged answer come from the run that was dropped
+- **Signature:** whole-product review R (2026-12-01, re-checked on main 2026-12-11). When the two runs named different
+  rungs, the lower rung was kept but the evidence, the next step and the blockers were the first run's: golden case h16
+  was placed Delegated with a next step written for Orchestrated to Factory. Runs three rungs apart read as sure. A task
+  whose second run failed was stored Uncertain at today's versions and never asked again.
+- **Why it survives:** the eval scored the shown rung only, never which run's words were shown or whether a split was
+  shown as sure. Nothing queued a one-answer analysis again, because its versions were current.
+- **Sweep:** `place` takes gap, evidence and blockers from the kept run (`kept`); the kind and job rules already read
+  every run. Two more changes from the review were measured on both recordings (Claude's and Copilot's, 2026-12-11) and
+  left out. "Delegated starts from Directed" moved h08 and m03, labelled Delegated and above, down to Assisted, because
+  the model reads "goal stated" as no where it reads "whole outcome with done criteria" as yes. A 0.8 bar on "not
+  checked" (two answers at 0.59 place a task at Delegated, at 0.60 at Assisted) moved nothing on Claude's answers and
+  lifted Copilot's k14, a short ask used as is, from Assisted to Delegated. Both need a prompt change and recordings
+  from a signed-in computer `open(P-59)`.
+- **Control (tests):** `the_kept_runs_words_are_shown` and `runs_two_rungs_apart_are_not_sure`
+  (crates/aiq-domain/src/rung.rs), both failing on the r5 code; `one_answer_of_two_is_asked_again_once`
+  (crates/aiq/src/judge.rs). `replay_gate` replays both recordings at r6: no case moves on Claude's, and Copilot's h15
+  (a rung miss) is now shown as not sure.
+- **Rule:** the words shown with a merged answer come from the answer whose rung was kept, and a placement change is
+  measured on every provider's recording before it ships.
 
 ### DC-203 — A success measure replayed from history, so chance and re-reads award and take away what the person saw
 - **Signature:** whole-product review P (2026-12-01, re-checked on main 2026-12-11). Milestones were not stored: the
