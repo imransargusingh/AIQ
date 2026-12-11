@@ -2,7 +2,7 @@
 //!
 //! Task (Phase 1 rule): the prompts of one surface session, split when consecutive prompts are more
 //! than the pack's idle gap apart. Task id = event id of its first prompt. On a surface in the pack's
-//! `span_surfaces` (VS Code), all sessions are one stream, so a reword loop that spans sessions counts.
+//! `span_surfaces` (none in the bundled pack since DC-206), all sessions are one stream.
 // simplify: one session = one Task within the idle gap. Ceiling: a topic switch inside 30 minutes stays
 // one Task. Upgrade trigger: real-data week shows grouping F1 < 0.9, or Phase 2 needs cross-surface Tasks.
 use crate::text::{Features, features, jaccard};

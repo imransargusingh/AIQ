@@ -757,13 +757,17 @@ fn read_app_blocks(t: &TaskRow, j: &JudgmentRow) -> bool {
     t.client.as_deref() == Some(aiq_core::copilot_log::APP_CLIENT) && j.judged_utc_ms < APP_WORDS_FROM_MS
 }
 
-/// The task has a prompt its analysis did not read: it grew after it was analyzed (DC-073, a turn end now keeps a
-/// task open, so a continuation joins the task it continues). A judgment with no `keys` (none stored today) is kept.
-fn grew(t: &TaskRow, j: &JudgmentRow) -> bool {
+/// The task's prompts are not the ones its analysis read: it grew after it was analyzed (DC-073, a turn end now keeps
+/// a task open, so a continuation joins the task it continues), or the task rule now splits off prompts it read
+/// (DC-206, a VS Code chat is its own task). A judgment with no `keys` (none stored today) is kept.
+fn members_changed(t: &TaskRow, j: &JudgmentRow) -> bool {
     let v: serde_json::Value = serde_json::from_str(&j.read).unwrap_or_default();
     let Some(keys) = v.get("keys").and_then(serde_json::Value::as_array) else { return false };
     let read: HashSet<&str> = keys.iter().filter_map(serde_json::Value::as_str).collect();
-    t.members.iter().any(|(k, _)| !read.contains(k.as_str()))
+    let now: HashSet<&str> = t.members.iter().map(|(k, _)| k.as_str()).collect();
+    // Either way: a prompt the analysis did not read, or one it read that is no longer the task's (the task rule
+    // split it off, DC-206). The analysis described other prompts than the task has.
+    read != now
 }
 
 /// The task was analyzed while its agent was still on the last prompt's turn (read record `turn_open`, P-56: a turn past
@@ -782,7 +786,7 @@ fn turn_ended_after(t: &TaskRow, j: &JudgmentRow) -> bool {
 /// (DC-175).
 fn analyzed_again(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
     !current_version(j)
-        || grew(t, j)
+        || members_changed(t, j)
         || check_assumed(t, j, now_ms)
         || read_app_blocks(t, j)
         || one_run(j, now_ms)
@@ -841,7 +845,7 @@ pub fn queue_here<'a>(
     let elsewhere = store.analyzed_elsewhere(now_ms - ELSEWHERE_HEARD_WITHIN_MS).unwrap_or_default();
     queue(tasks, judged, calls, now_ms, idle_gap_ms, only)
         .into_iter()
-        .filter(|t| !elsewhere.contains(&t.task_id) || judged.get(&t.task_id).is_some_and(|j| grew(t, j)))
+        .filter(|t| !elsewhere.contains(&t.task_id) || judged.get(&t.task_id).is_some_and(|j| members_changed(t, j)))
         .collect()
 }
 
@@ -3955,6 +3959,14 @@ mod tests {
                 "grew",
                 "claude-code",
                 JudgmentRow { read: r#"{"keys":["an-earlier-prompt"]}"#.into(), ..stored("grew") },
+                true,
+            ),
+            // DC-206: the analysis read a prompt the task rule now gives another task (a VS Code chat is its own
+            // task): it described more than the task has, so it is asked again.
+            (
+                "shrank",
+                "claude-code",
+                JudgmentRow { read: r#"{"keys":["shrank","a-prompt-of-another-chat"]}"#.into(), ..stored("shrank") },
                 true,
             ),
             // Stamped before `APP_WORDS_FROM_MS`, like every stored row here; only this task ran in the app.

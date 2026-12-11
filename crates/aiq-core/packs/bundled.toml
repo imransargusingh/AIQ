@@ -2,7 +2,7 @@
 # Every number here is uncalibrated pack data; the real-data week tunes it (design: assume: lines).
 schema = "aiq.pack.v1"
 pack_id = "aiq.core"
-version = "bundled-16"
+version = "bundled-17"
 idle_gap_min = 30
 
 [reprompt]
@@ -24,8 +24,10 @@ stop_words = [
   "how", "why", "when", "which", "there", "here", "all", "any", "one", "into", "out", "up", "don't", "dont",
   "its", "it's", "been", "was", "were", "has", "have", "had", "them", "they", "he", "she",
 ]
-# VS Code agent mode can start a new Copilot session every turn: treat its sessions as one stream.
-span_surfaces = ["vscode"]
+# No surface spans sessions: each VS Code chat is its own stream, as on every other surface. One stream for all of
+# VS Code (the old rule, for agent mode opening a new session every turn) put 18 of 63 tasks on one computer across
+# 2+ chats and 13 across 2+ folders; a new chat right after another prompt was 2 of 11 one-prompt chats (DC-206).
+span_surfaces = []
 cues = [
   "try again", "again", "still not working", "still doesn't work", "still does not work", "still broken",
   "still wrong", "that's wrong", "that is wrong", "that's not it", "not what i asked", "no, i meant",

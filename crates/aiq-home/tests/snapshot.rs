@@ -37,7 +37,7 @@ fn tasks_follow_the_task_rule_window_and_set_aside() {
     standard(&p, false);
     let s = snap(&p);
     assert!(s.status.error.is_none(), "{:?}", s.status.error);
-    // cc1 (3 prompts), cp1 x2 (gap split), vscode v1+v2 (one), cc2 (deleted text), cp2 = 6. Old and pipeline excluded.
+    // cc1 (3 prompts), cp1 x2 (gap split), vscode v1 (one chat, 2 prompts), cc2 (deleted text), cp2 = 6. Old and pipeline excluded.
     let shape: Vec<(&str, u32)> = s.tasks.iter().map(|t| (t.tool.as_str(), t.prompts)).collect();
     assert_eq!(
         shape,
