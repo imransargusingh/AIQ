@@ -400,6 +400,24 @@ fn from_store(
         }),
     );
 
+    // Does coaching work (whole-product review, Plans): per habit, its use in the tasks before and after each tip
+    // shown, against tips the daily limit held. Whole history, counts only, so each computer's file can be added up.
+    let effect = crate::coaching_measure(store, pack)?;
+    root.insert(
+        "coaching_measure".into(),
+        json!({
+            "tasks_each_side": aiq_domain::coach::EFFECT_TASKS,
+            "habits": effect.iter().map(|e| {
+                let arm = |a: &aiq_domain::coach::EffectArm| json!({
+                    "tips": a.tips,
+                    "before": {"seen": a.before_seen, "checked": a.before_checked},
+                    "after": {"seen": a.after_seen, "checked": a.after_checked},
+                });
+                json!({"move": e.move_id, "habit": e.habit, "shown": arm(&e.shown), "held_by_daily_limit": arm(&e.held)})
+            }).collect::<Vec<_>>(),
+        }),
+    );
+
     // Tip path: every step per task, and how many tasks ended at each.
     let steps = if has(store, "tip_path")? { store.tip_steps_since(since).map_err(|e| e.to_string())? } else { vec![] };
     let mut path_of: BTreeMap<String, Vec<Value>> = BTreeMap::new();
