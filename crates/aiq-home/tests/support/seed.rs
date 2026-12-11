@@ -788,7 +788,8 @@ pub fn tour(paths: &Paths) {
     tip_paths(&mut s, NOW);
     // Found for you shows a skill and an instructions-file line on the example, not only best examples.
     s.n = 60_000;
-    found_repeats(&mut s);
+    // In the AIQ folder, which the shipped example renames shop-api, so it stays one project.
+    found_repeats(&mut s, AIQ);
     open_task(paths);
 }
 
@@ -1102,7 +1103,7 @@ pub const SHOP: &str = r"c:\users\you\source\repos\shop-api";
 /// tests until they pass, then "commit your changes"), one repeated reminder (5 times on 5 days) and one kind with a
 /// task handed over whole among lower ones. Example data only.
 /// Steps repeated across six sessions (a skill) and one follow-up typed in five (an instructions-file line).
-fn found_repeats(s: &mut Seed) {
+fn found_repeats(s: &mut Seed, folder: &str) {
     let fix = r#"{"tools":{"Read":2,"Edit":1,"Bash":3},"commands":["git status","dotnet test","dotnet test"],"steps":"rrxefep"}"#;
     let commit = r#"{"tools":{"Bash":1},"commands":["git commit -m \"Fix checkout\""],"steps":"x"}"#;
     for i in 0..6i64 {
@@ -1111,7 +1112,7 @@ fn found_repeats(s: &mut Seed) {
         s.imported_session_with_actions(
             "claude-code",
             &sid,
-            SHOP,
+            folder,
             "imported",
             &[(at, "Fix the failing checkout test"), (at + 10 * MIN, "commit your changes")],
             &[fix, commit],
@@ -1122,7 +1123,7 @@ fn found_repeats(s: &mut Seed) {
         s.imported_session(
             "copilot-cli",
             &format!("found-edge-{i}"),
-            SHOP,
+            folder,
             "imported",
             &[(at, "Show the order page"), (at + 5 * MIN, "Use Edge, not the browser in VS Code")],
         );
@@ -1131,7 +1132,7 @@ fn found_repeats(s: &mut Seed) {
 
 pub fn found(paths: &Paths) {
     let mut s = Seed::new(paths);
-    found_repeats(&mut s);
+    found_repeats(&mut s, SHOP);
     let judged = |s: &mut Seed, sid: &str, at: i64, rung: u8, facts: &str, corrections: u32| {
         let id = s.id();
         s.store
