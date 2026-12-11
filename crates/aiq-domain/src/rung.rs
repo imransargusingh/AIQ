@@ -53,13 +53,14 @@ pub fn brief_may_change(fact_set_version: &str, facts_json: &str, reprompts: u32
 /// r5: an F6 the runs disagree on counts as checked as well. A kept judgment the split held down is analyzed again
 /// inside `CHECK_ASSUMED_WINDOW_MS` (`split_check_may_change`); the stored facts can't re-place it without a call,
 /// because the model's own potential rung and gap are not stored.
-/// r6 (whole-product review R, 2026-12-11): a "not checked" fails a rung only at `F6_NO_THRESHOLD` (every recorded
-/// "no" was under 0.7 and gave only the absence of a visible check, against Imran's rule to assume the check); the
-/// evidence, gap and blockers come from the run whose rung was kept; runs two or more rungs apart are not sure. The
-/// review's "Delegated starts from Directed" was measured on the recorded answers and left out: it moved h08 and m03
-/// (Delegated and above by their labels) down to Assisted, because the model reads "goal stated" as no where it reads
-/// "whole outcome with done criteria" as yes. A kept r5 judgment with a weak "no" is analyzed again inside
-/// `CHECK_ASSUMED_WINDOW_MS` (`r6_may_change`), as r5 did.
+/// r6 (whole-product review R, 2026-12-11): the evidence, gap and blockers come from the run whose rung was kept;
+/// runs two or more rungs apart are not sure. Neither needs a re-analysis: both read the runs' own answers, which are
+/// not stored, so they reach a task when it is next analyzed. Two of the review's changes were measured on both
+/// recordings and left out. "Delegated starts from Directed" moved h08 and m03 (Delegated and above by their labels)
+/// down to Assisted, because the model reads "goal stated" as no where it reads "whole outcome with done criteria" as
+/// yes. A 0.8 bar on "not checked" moved nothing on Claude's answers and lifted Copilot's k14 (a short ask used as
+/// is, Assisted by its label, "no" at 0.65 from both runs) to Delegated: exact 34 to 33 of 49. Both wait for the prompt
+/// change in the register's open row P-59.
 pub const RUBRIC_VERSION: &str = "r6";
 /// Judgments of these rubric versions stay current unless `rubric_changes`.
 pub const RUBRIC_VERSIONS_KEPT: [&str; 5] = ["r1", "r2", "r3", "r4", "r5"];
@@ -75,16 +76,6 @@ pub fn rubric_changes(version: &str, facts_json: &str, reprompts: Option<u32>, p
             && f6.is_some_and(|f| f.value.is_none() && !f.disputed && !f.log && f.confidence >= F6_HEDGED_THRESHOLD)
     };
     (version == "r1" && r1_to_r2()) || unknown_twice(placement_json)
-}
-
-/// Whether a kept judgment from before r6 could place differently under r6, from what it stored: a model "not checked"
-/// under `F6_NO_THRESHOLD`, which r6 counts as checked. The evidence and split rules need the runs' own answers, which
-/// are not stored, so they reach a task only when it is analyzed again for another reason.
-pub fn r6_may_change(rubric_version: &str, facts_json: &str) -> bool {
-    version_before(rubric_version, "r6")
-        && aiq_contracts::judge::parse_stored_facts(facts_json)
-            .remove("F6")
-            .is_some_and(|f| f.value == Some(false) && !f.log && f.confidence < F6_NO_THRESHOLD)
 }
 
 /// The placement notes name one fact AIQ couldn't tell at two rungs (`place` before r3).
@@ -197,10 +188,6 @@ pub const FACT_THRESHOLD: f64 = 0.6;
 /// golden g1 h02, h11, h20 said yes at 0.5 to 0.55 in every run and the author's label needs F6 yes in each.
 /// Below this, or with no re-prompt, F6 stays unknown and the guardrails lower the rung as before.
 pub const F6_HEDGED_THRESHOLD: f64 = 0.5;
-/// r6: the confidence a "not checked" needs before it fails a rung. Below it the check is assumed (Imran 2026-12-01:
-/// "assume the user checked - unless there is clear evidence to the contrary"). On the recorded answers no "no" was
-/// above 0.7, and two at 0.59 against two at 0.60 moved a task from Delegated to Assisted (review R).
-pub const F6_NO_THRESHOLD: f64 = 0.8;
 /// Job below this confidence is Unclassified (spike: 100% precision at 0.7).
 pub const JOB_THRESHOLD: f64 = 0.7;
 /// Task type below this confidence, or runs that disagree, is `other` within the job (same bar as the job).
@@ -1068,9 +1055,8 @@ fn hedged_review(f6: Merged, runs: &[Response], log: &LogFacts) -> Merged {
 /// 30 days to 2026-12-01. r5: runs that disagree count as checked too (Imran 2026-12-01: "assume the user checked -
 /// unless there is clear evidence to the contrary"); after the j10 re-analysis the two Copilot runs split on F6 for
 /// 80 of 243 tasks, the two Claude runs for 2 of 63. Only a confident "no" from every run fails.
-/// r6: that "no" must also reach `F6_NO_THRESHOLD`.
 fn checked(f: &Facts) -> Option<Gate> {
-    (f.f6.no() && f.f6.confidence >= F6_NO_THRESHOLD).then_some(Gate::Fails("F6"))
+    f.f6.no().then_some(Gate::Fails("F6"))
 }
 
 pub fn directed(f: &Facts) -> Gate {
@@ -1719,14 +1705,8 @@ mod tests {
     #[test]
     fn brief_may_change_only_where_the_brief_is_the_last_need() {
         let y = |id: &str| format!(r#""{id}":{{"value":true,"confidence":0.9,"source":"model"}}"#);
-        let base = [
-            y("F1"),
-            y("F4"),
-            y("F6"),
-            y("F8"),
-            y("F13"),
-            r#""F12":{"value":false,"confidence":0.9,"source":"model"}"#.into(),
-        ];
+        let base =
+            [y("F1"), y("F6"), y("F8"), y("F13"), r#""F12":{"value":false,"confidence":0.9,"source":"model"}"#.into()];
         let with = |f7: &str, f3: &str| {
             format!("{{{},{f7},\"F3\":{{\"value\":\"{f3}\",\"source\":\"log\"}}}}", base.join(","))
         };
@@ -1939,7 +1919,7 @@ mod tests {
         assert_eq!(p.current, 2);
         assert!(p.notes[0].contains("looked things up itself"));
         // Coaching reads the stored facts with the task's job, so it names the same missing fact.
-        let stored = r#"{"F14":{"value":false,"confidence":1.0,"source":"log"},"F13":{"value":true,"confidence":0.9},"F4":{"value":true,"confidence":0.9},"F6":{"value":true,"confidence":0.9},"F12":{"value":false,"confidence":0.9}}"#;
+        let stored = r#"{"F14":{"value":false,"confidence":1.0,"source":"log"},"F13":{"value":true,"confidence":0.9},"F6":{"value":true,"confidence":0.9},"F12":{"value":false,"confidence":0.9}}"#;
         assert_eq!(missing(&facts_from_json(stored, 0, "ask_research"), 3), vec![Gate::Fails("F14")]);
         assert_eq!(missing(&facts_from_json(stored, 0, "code_change"), 3), vec![Gate::Unknown("F1")]);
     }
@@ -1970,7 +1950,7 @@ mod tests {
         assert_eq!(p.current, 3);
         assert!(missing(&f, 4).contains(&Gate::Fails("F8")), "{:?}", missing(&f, 4));
         // Coaching reads the stored facts with the task's job.
-        let stored = r#"{"F14":{"value":false,"confidence":1.0,"source":"log"},"F13":{"value":true,"confidence":0.9},"F4":{"value":true,"confidence":0.9},"F6":{"value":true,"confidence":0.9},"F12":{"value":false,"confidence":0.9}}"#;
+        let stored = r#"{"F14":{"value":false,"confidence":1.0,"source":"log"},"F13":{"value":true,"confidence":0.9},"F6":{"value":true,"confidence":0.9},"F12":{"value":false,"confidence":0.9}}"#;
         assert_eq!(missing(&facts_from_json(stored, 0, "run_ship"), 3), vec![Gate::Fails("F14")]);
     }
 
@@ -2190,23 +2170,6 @@ mod tests {
         assert!(check_system().contains(line));
     }
 
-    /// r6 (review R): a "not checked" under 0.8 no longer fails a rung; two "no" at 0.59 against two at 0.60 put a
-    /// task at Delegated or at Assisted before. At 0.8 it still fails.
-    #[test]
-    fn a_weak_not_checked_is_assumed_checked_and_a_sure_one_still_fails() {
-        let at = |c: f64| {
-            let mut r = run(3);
-            r.f6_output_checked = no(c);
-            place(&[r.clone(), r], &agent_edit_log(), 0).1
-        };
-        for c in [0.59, 0.6, 0.79] {
-            assert_eq!(at(c).current, 3, "a no at {c} is not clear evidence");
-        }
-        let sure = at(0.8);
-        assert_eq!(sure.current, 1, "{:?}", sure.notes);
-        assert!(sure.notes.iter().any(|n| n.contains("the output was checked")), "{:?}", sure.notes);
-    }
-
     /// r6: the evidence, gap and blockers come from the run whose rung was kept, not from the first run. Case h16 showed
     /// a next step written for Orchestrated to Factory on a task placed at Delegated.
     #[test]
@@ -2230,19 +2193,6 @@ mod tests {
         assert_eq!(p.state, State::Uncertain);
         assert!(!p.coachable);
         assert!(p.notes.iter().any(|n| n.contains("Assisted and Delegated")), "{:?}", p.notes);
-    }
-
-    /// r6's re-analysis reads only what a stored judgment holds: a weak model "no" on F6. A sure "no", a log F6, a "yes"
-    /// or a judgment at r6 stays.
-    #[test]
-    fn only_judgments_with_a_weak_not_checked_are_read_again_for_r6() {
-        let f6 = |v: &str, c: f64, src: &str| format!(r#"{{"F6":{{"value":{v},"confidence":{c},"source":"{src}"}}}}"#);
-        assert!(r6_may_change("r5", &f6("false", 0.65, "model")));
-        assert!(r6_may_change("r4", &f6("false", 0.79, "model")));
-        assert!(!r6_may_change("r5", &f6("false", 0.85, "model")));
-        assert!(!r6_may_change("r5", &f6("false", 1.0, "log")));
-        assert!(!r6_may_change("r5", &f6("true", 0.65, "model")));
-        assert!(!r6_may_change(RUBRIC_VERSION, &f6("false", 0.65, "model")));
     }
 
     /// r5: a kept judgment held down by a split F6 is read again; a split that did not lower the rung, a told F6 or a

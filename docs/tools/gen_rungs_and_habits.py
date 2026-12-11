@@ -171,7 +171,7 @@ def build() -> str:
     w("- **Directed (2).** The request stated a goal, the context and the limits. AIQ assumes you checked the "
       "output before using it, even when the task doesn't show the check. Only a task that clearly shows the output "
       "was used unchecked fails this need: every analysis run must answer that it was not checked, each at least "
-      "80% sure. When the two runs disagree, AIQ still counts the output as checked. If you re-prompted two or more times, the re-prompts must add new information, not "
+      "60% sure. When the two runs disagree, AIQ still counts the output as checked. If you re-prompted two or more times, the re-prompts must add new information, not "
       "only reword.")
     w("- **Delegated (3).** The whole outcome was handed over with done criteria; the agent did the work itself; "
       "you didn't drive it one small step at a time; and the output was not clearly used unchecked (the same check "
@@ -208,7 +208,7 @@ def build() -> str:
       "already at Orchestrated gets no next-rung tip.")
     w("6. **Your answers win, and coaching goes on.** A habit you said doesn't fit a Kind of task is not coached for it, and a tip you turned off or snoozed is not shown. AIQ coaches the Kind's next habit instead, so one answer never stops a Kind's tips.\n")
     w("Habits that ask you to check the output are coached only on tasks where every analysis run answers that the "
-      "output was not checked, each at least 80% sure. The same answer drops the task to Assisted. A run can give "
+      "output was not checked, each at least 60% sure. The same answer drops the task to Assisted. A run can give "
       "that answer because it saw no check, so a check you did outside the transcript can still count against "
       "you.\n")
     w("Habits that ask for the goal and limits up front are only coached when the analysis is at least 80% sure "

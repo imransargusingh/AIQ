@@ -723,12 +723,10 @@ pub fn restamp(j: &JudgmentRow, log: &rung::LogFacts) -> Option<JudgmentRow> {
 
 /// j10 and r4 assume the person checked (Imran's card 2026-12-01): a recent task whose analysis couldn't tell is
 /// analyzed again, once. Older tasks keep their analysis, so the re-analysis stays inside the daily cap.
-/// r6 (review R) is analyzed again the same way: a weak "not checked".
 fn check_assumed(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
     now_ms - t.first_ms <= rung::CHECK_ASSUMED_WINDOW_MS
         && (rung::check_assumed_may_change(&j.judge_version, &j.facts)
-            || rung::split_check_may_change(&j.rubric_version, &j.facts, &j.placement)
-            || rung::r6_may_change(&j.rubric_version, &j.facts))
+            || rung::split_check_may_change(&j.rubric_version, &j.facts, &j.placement))
 }
 
 /// The note `judge_task` stores when only one of two analysis runs answered.
@@ -3725,7 +3723,7 @@ mod tests {
     fn only_the_brief_missing() -> String {
         let yes = |id: &str| format!(r#""{id}":{{"value":true,"confidence":0.9,"source":"model"}}"#);
         let no = |id: &str| format!(r#""{id}":{{"value":false,"confidence":0.9,"source":"model"}}"#);
-        let facts = [yes("F1"), yes("F4"), yes("F6"), yes("F8"), yes("F13"), no("F12"), no("F7")];
+        let facts = [yes("F1"), yes("F6"), yes("F8"), yes("F13"), no("F12"), no("F7")];
         format!("{{{},\"F3\":{{\"value\":\"agent\",\"source\":\"log\"}}}}", facts.join(","))
     }
 
@@ -3961,35 +3959,6 @@ mod tests {
         assert!(!analyzed_again(&t, &retried, NOW + 10 * ONE_RUN_RETRY_MS), "asked once, not every six hours");
         let both = JudgmentRow { judged_utc_ms: NOW, ..stored("t") };
         assert!(!analyzed_again(&t, &both, NOW + 10 * ONE_RUN_RETRY_MS), "two answers: kept");
-    }
-
-    /// r6: a kept r5 judgment whose "not checked" was under `F6_NO_THRESHOLD` goes back inside the 60-day window.
-    #[test]
-    fn a_weak_not_checked_from_r5_is_analyzed_again_inside_the_window() {
-        let t = |first: i64| TaskRow {
-            task_id: "t".into(),
-            tool: "copilot-cli".into(),
-            folder: None,
-            first_ms: first,
-            last_ms: first,
-            prompts: 1,
-            origin: "live",
-            job: None,
-            rung: None,
-            judgment: None,
-            session: "s".into(),
-            members: vec![],
-            computer: None,
-            client: None,
-            so_far: None,
-        };
-        let weak = JudgmentRow {
-            rubric_version: "r5".into(),
-            facts: r#"{"F6":{"value":false,"confidence":0.65,"source":"model"}}"#.into(),
-            ..stored("t")
-        };
-        assert!(analyzed_again(&t(NOW - DAY_MS), &weak, NOW));
-        assert!(!analyzed_again(&t(NOW - 61 * DAY_MS), &weak, NOW), "outside the window: kept");
     }
 
     /// DC-055: a try is two calls, and the first failed try waits 1 hour (the call count skipped to 6 hours). A
