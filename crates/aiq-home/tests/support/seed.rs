@@ -474,9 +474,9 @@ pub fn standard(paths: &Paths, with_import: bool) -> String {
     );
     s.stop("copilot-cli", "cp1", now - 9 * DAY + MIN);
     s.prompt("copilot-cli", "cp1", now - 9 * DAY + 46 * MIN, Some(FORESIGHT), "<img src=x onerror=alert(1)> add tests");
-    // VS Code: each turn is its own session, but they are one task (span_surfaces).
+    // VS Code: one chat, two prompts, one task (a second chat would be a task of its own, DC-206).
     s.prompt("vscode", "v1", now - 16 * DAY, None, "explain this stack trace");
-    s.prompt("vscode", "v2", now - 16 * DAY + 3 * MIN, None, "now fix it");
+    s.prompt("vscode", "v1", now - 16 * DAY + 3 * MIN, None, "now fix it");
     // A task 20 days ago whose text the person deleted. Still a task; Your data says deleted.
     let d = s.prompt("claude-code", "cc2", now - 20 * DAY, Some(AIQ), "secret project notes");
     s.delete_text(&d);

@@ -323,19 +323,23 @@ fn a_core_restart_during_a_long_run_keeps_the_task_and_its_held_tip() {
     the_run_ends_and_the_person_follows_up(&mut h, &task, live);
 }
 
-/// VS Code can start a new session in the middle of a task, and the task is one across its sessions. After a
-/// restart the core replayed only the newer session, so the task had another id and its held tip was not found.
+/// DC-206: a VS Code chat is its own task, as on every other surface. One stream for all of VS Code put 18 of 63
+/// tasks on one computer across two or more chats (13 across two or more folders); 244 of 267 prompts had their turn
+/// end in their own chat. A restart keeps each chat's task.
 #[test]
-fn a_core_restart_keeps_a_vs_code_task_that_continued_in_a_new_session() {
+fn a_new_vs_code_chat_is_a_new_task_and_a_restart_keeps_both() {
     let mut h = H::new();
     h.seed();
-    let task = h.prompt("vscode", "v1", NEW);
+    let first = h.prompt("vscode", "v1", NEW);
     h.advance(20 * MIN);
-    h.prompt("vscode", "v2", "also cover unicode input");
-    assert_eq!(h.svc.engine().task_id("vscode", "v2"), Some(task.as_str()));
+    let second = h.prompt("vscode", "v2", "also cover unicode input");
+    assert_ne!(first, second, "another chat, another task");
+    assert_eq!(h.svc.engine().task_id("vscode", "v1"), Some(first.as_str()));
+    assert_eq!(h.svc.engine().task_id("vscode", "v2"), Some(second.as_str()));
     h.advance(25 * MIN);
     h.restart();
-    assert_eq!(h.svc.engine().task_id("vscode", "v2"), Some(task.as_str()), "one task across its sessions, as before");
+    assert_eq!(h.svc.engine().task_id("vscode", "v1"), Some(first.as_str()), "the first chat's task after a restart");
+    assert_eq!(h.svc.engine().task_id("vscode", "v2"), Some(second.as_str()), "the second chat's task after a restart");
 }
 
 /// Review T (2026-12-02): in Claude Code a label that came back after a short first turn left the tip waiting; it
@@ -1340,10 +1344,10 @@ fn a_waiting_tip_the_quiet_time_kept_back_is_recorded_as_held_for_it_when_a_new_
     assert!(h.decisions().iter().all(|(_, r, _)| r != "expired"), "{:?}", h.decisions());
 }
 
-/// VS Code can start a new session in the middle of a task. A tip held under the first session was looked up by the
-/// session of the turn that ended, never found, and never decided again.
+/// DC-206: a tip held for a VS Code chat's task is decided at that chat's turn end, though another chat started in
+/// between (no tip waits on a turn end that comes in another chat).
 #[test]
-fn a_tip_held_for_a_vscode_task_is_decided_again_when_the_task_goes_on_in_a_new_session() {
+fn a_tip_held_for_a_vscode_chat_is_decided_at_its_own_turn_end_when_another_chat_started() {
     let mut h = H::new();
     h.seed();
     h.prompt("copilot-cli", "a", NEW);
@@ -1352,10 +1356,10 @@ fn a_tip_held_for_a_vscode_task_is_decided_again_when_the_task_goes_on_in_a_new_
     h.prompt("vscode", "v1", NEW); // held by the quiet time
     assert!(h.decisions().contains(&("hold".into(), "quiet_period".into(), 1)), "{:?}", h.decisions());
     h.advance(15 * MIN); // the quiet time is over
-    h.prompt("vscode", "v2", "also cover unicode input"); // the same task, a new session
-    let stop = h.ev("vscode", "v2", EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None }));
+    h.prompt("vscode", "v2", "what does this regex match"); // another chat
+    let stop = h.ev("vscode", "v1", EventBody::Stop(StopPayload { stop_hook_active: false, prompt_id: None }));
     h.svc.ingest(&stop, None);
-    assert!(h.svc.offer_card_any("vscode").is_some(), "the held tip is offered at the task's turn end");
+    assert!(h.svc.offer_card_any("vscode").is_some(), "the held tip is offered at its own chat's turn end");
 }
 
 /// Found by the random histories (tests/tip_conservation.rs), 2026-12-05. A label that comes back after its turn has
