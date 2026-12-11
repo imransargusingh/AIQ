@@ -1,9 +1,25 @@
 //! Start `aiq core` (or the background judge) fully detached, so it survives the parent's process tree
 //! ending (spike S3b).
+use aiq_core::autostart::{self, CoreStart};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 pub fn core_detached() -> std::io::Result<()> {
     detached(&["core"])
+}
+
+/// How this process should start the core: through Explorer from inside an app package (DC-201), else directly.
+pub fn core_way() -> CoreStart {
+    let shortcut = std::env::current_exe().map(|e| e.with_file_name(autostart::START_CORE_SHORTCUT));
+    autostart::core_start_way(autostart::app_package().as_deref(), shortcut.as_deref().unwrap_or(Path::new("")))
+}
+
+/// Start the core the given way.
+pub fn start_core(way: &CoreStart) -> std::io::Result<()> {
+    match way {
+        CoreStart::Direct => core_detached(),
+        CoreStart::ThroughExplorer(shortcut) => autostart::start_through_explorer(shortcut),
+    }
 }
 
 pub fn detached(args: &[&str]) -> std::io::Result<()> {

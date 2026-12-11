@@ -118,6 +118,75 @@ pub fn spawn_core(exe: &Path) -> std::io::Result<()> {
     }
 }
 
+/// The shortcut install.ps1 and upgrade.ps1 write beside the exes: AIQ home's windowless start-only mode
+/// (`aiq-home.exe --start-core`). Explorer passes no arguments, so a start through Explorer opens this.
+pub const START_CORE_SHORTCUT: &str = "aiq-start-core.lnk";
+
+/// How a starter starts the core.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CoreStart {
+    /// The starter's own detached child (`spawn_core`, `aiq` hook path).
+    Direct,
+    /// Explorer opens [`START_CORE_SHORTCUT`]; the shell starts it, outside the starter's app package (DC-201).
+    ThroughExplorer(std::path::PathBuf),
+}
+
+/// A starter inside an app package (a Claude Code hook in the Claude desktop app, an MSIX app) would start a core that
+/// Windows counts as part of that app: it closes the core when the app updates (laptop, 2026-12-11 03:24Z, event 1002
+/// "Quiesce" during a Claude app update) and redirects its %LOCALAPPDATA% writes (2026-11-01). Such a starter asks
+/// Explorer instead, as the updater does. Without the shortcut (a copy not installed by install.ps1) it starts directly.
+pub fn core_start_way(app_package: Option<&str>, shortcut: &Path) -> CoreStart {
+    match app_package {
+        Some(_) if shortcut.is_file() => CoreStart::ThroughExplorer(shortcut.to_owned()),
+        _ => CoreStart::Direct,
+    }
+}
+
+/// The app package this process runs inside (its full name, such as the Claude desktop app's), or None for a plain
+/// desktop process. Windows only; None elsewhere.
+pub fn app_package() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+        use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFullName;
+        let mut len: u32 = 0;
+        // SAFETY: a zero length with a null buffer asks only for the length (ERROR_INSUFFICIENT_BUFFER when packaged,
+        // APPMODEL_ERROR_NO_PACKAGE when not).
+        unsafe { GetCurrentPackageFullName(&mut len, std::ptr::null_mut()) };
+        if len == 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize];
+        // SAFETY: buf holds `len` UTF-16 units, NUL included, as Windows asked.
+        if unsafe { GetCurrentPackageFullName(&mut len, buf.as_mut_ptr()) } != ERROR_SUCCESS {
+            return None;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..end]))
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// Ask Explorer to open `shortcut`. Returns once explorer.exe started; it reports nothing back, so the caller's next
+/// look (or the core's lock) says whether a core came up.
+// assume: explorer.exe started from inside an app package hands the open to the running shell, which starts the
+// target outside the package (the shell is not packaged; the updater has started the core this way since 11-08).
+// Confirm: after a Claude desktop app prompt starts the core, its "core started" line logs no app_package and
+// hook-errors.log counts AIQ-CORE-START-EXPLORER. If false, the core is still part of the Claude app, as before.
+pub fn start_through_explorer(shortcut: &Path) -> std::io::Result<()> {
+    let explorer = std::env::var_os("SystemRoot")
+        .map(|r| std::path::PathBuf::from(r).join("explorer.exe"))
+        .unwrap_or_else(|| "explorer.exe".into());
+    std::process::Command::new(explorer)
+        .arg(shortcut)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map(|_| ())
+}
+
 /// While AIQ is quit, a hook starts the core again once the spool holds this much: half its size, so the prompts
 /// typed meanwhile are never the oldest frames the spool drops (`spool::append_frame`).
 pub const QUIT_SPOOL_LIMIT: u64 = crate::spool::MAX_SPOOL_BYTES / 2;
@@ -263,6 +332,26 @@ mod reg {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// DC-201: laptop 2026-12-11 03:24Z, a core started by a Claude Code hook inside the Claude desktop app was closed
+    /// by Windows when that app updated (event 1002, hang type Quiesce). A starter inside an app package goes through
+    /// Explorer; every other starter, or one without the shortcut, starts the core directly as before.
+    #[test]
+    fn a_starter_inside_an_app_package_starts_the_core_through_explorer() {
+        let d = tempfile::tempdir().unwrap();
+        let lnk = d.path().join(START_CORE_SHORTCUT);
+        let claude = Some("Claude_1.0.0.0_x64__pzs8sxrjxfjjc");
+        assert_eq!(core_start_way(claude, &lnk), CoreStart::Direct, "no shortcut yet: a core beats no core");
+        std::fs::write(&lnk, b"").unwrap();
+        assert_eq!(core_start_way(claude, &lnk), CoreStart::ThroughExplorer(lnk.clone()));
+        assert_eq!(core_start_way(None, &lnk), CoreStart::Direct, "a terminal's hook starts it itself");
+    }
+
+    #[test]
+    fn a_plain_process_has_no_app_package() {
+        // The test runner is a plain desktop process on every CI runner.
+        assert_eq!(app_package(), None);
+    }
 
     #[test]
     fn quit_holds_the_core_until_cleared_or_the_spool_reaches_half_its_size() {
