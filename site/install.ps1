@@ -144,7 +144,7 @@ $aiqInstallCode = & {
         $sumsPath = Join-Path $tmp 'SHA256SUMS'
         foreach ($d in @(@{ url = $rel.zip; to = $zipPath; name = $rel.zipName }, @{ url = $rel.sums; to = $sumsPath; name = 'SHA256SUMS' })) {
             if ($d.url -notmatch '^https://' -and $Site -match '^https://') { return (Stop-With 1 "refusing a download that is not HTTPS: $($d.url)") }
-            try { Invoke-WebRequest -UseBasicParsing -Headers @{ 'User-Agent' = 'aiq-install' } -Uri $d.url -OutFile $d.to } catch {
+            try { Invoke-WebRequest -UseBasicParsing -Headers @{ 'User-Agent' = 'aiq-install' } -Uri $d.url -OutFile $d.to -TimeoutSec 300 } catch {
                 return (Stop-With 1 "could not download $($d.name) from $($d.url): $($_.Exception.Message)")
             }
         }
@@ -176,6 +176,11 @@ $aiqInstallCode = & {
         Say "running the installer from $($rel.tag)."
         & $ps @argv | Out-Host
         $code = $LASTEXITCODE
+        if ($code -eq 3) {
+            # install.ps1: installed, but a tool didn't connect (review M). Not a stopped install.
+            Write-Host 'AIQ is installed. One of your AI tools did not connect: the lines above say which. Open AIQ home, Setup, to connect it.' -ForegroundColor Yellow
+            return 3
+        }
         if ($code -ne 0) { return (Stop-With $code "the installer ended with code $code. The lines above say why.") }
         Write-Host 'AIQ is installed.' -ForegroundColor Green
         return 0

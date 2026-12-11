@@ -534,7 +534,7 @@ function Latest-Release {
     return @{ tag = $rel.tag_name; zip = $za.browser_download_url; sums = $sa.browser_download_url; zipName = $za.name; local = $false; via = 'api' }
 }
 function Fetch($from, [string]$to, [bool]$local) {
-    if ($local) { Copy-Item -Force $from $to } else { Invoke-WebRequest -UseBasicParsing $from -OutFile $to }
+    if ($local) { Copy-Item -Force $from $to } else { Invoke-WebRequest -UseBasicParsing $from -OutFile $to -TimeoutSec 300 }
 }
 
 # One update run at a time: an exclusive handle on update.lock, released when this process ends.
