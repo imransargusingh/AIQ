@@ -723,10 +723,28 @@ pub fn restamp(j: &JudgmentRow, log: &rung::LogFacts) -> Option<JudgmentRow> {
 
 /// j10 and r4 assume the person checked (Imran's card 2026-12-01): a recent task whose analysis couldn't tell is
 /// analyzed again, once. Older tasks keep their analysis, so the re-analysis stays inside the daily cap.
+/// r6 (review R) is analyzed again the same way: a weak "not checked".
 fn check_assumed(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
     now_ms - t.first_ms <= rung::CHECK_ASSUMED_WINDOW_MS
         && (rung::check_assumed_may_change(&j.judge_version, &j.facts)
-            || rung::split_check_may_change(&j.rubric_version, &j.facts, &j.placement))
+            || rung::split_check_may_change(&j.rubric_version, &j.facts, &j.placement)
+            || rung::r6_may_change(&j.rubric_version, &j.facts))
+}
+
+/// The note `judge_task` stores when only one of two analysis runs answered.
+pub const ONE_RUN_NOTE: &str = "Only one of the two analysis runs answered, so AIQ marks this uncertain.";
+/// How long a task with one answer of two waits before AIQ asks again (review R: it stayed Uncertain for good).
+pub const ONE_RUN_RETRY_MS: i64 = 6 * 60 * 60 * 1000;
+
+/// One of the two runs answered: asked again once, after `ONE_RUN_RETRY_MS`. A judgment that was itself that
+/// second try says so in its read record (`one_run_retried`) and is kept, so a tool that keeps failing one call
+/// costs two more calls per task, not two a day.
+fn one_run(j: &JudgmentRow, now_ms: i64) -> bool {
+    let retried = serde_json::from_str::<serde_json::Value>(&j.read)
+        .ok()
+        .and_then(|v| v.get("one_run_retried").and_then(serde_json::Value::as_bool))
+        .unwrap_or(false);
+    !retried && j.placement.contains(ONE_RUN_NOTE) && now_ms - j.judged_utc_ms >= ONE_RUN_RETRY_MS
 }
 
 /// When AIQ began reading the GitHub Copilot app's prompts as the person's words (DC-168, 2026-12-05 00:00 UTC).
@@ -754,7 +772,7 @@ fn grew(t: &TaskRow, j: &JudgmentRow) -> bool {
 /// asked by id (`--task`): each spelled the four parts out for itself, and the second lacked `read_app_blocks`
 /// (DC-175).
 fn analyzed_again(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
-    !current_version(j) || grew(t, j) || check_assumed(t, j, now_ms) || read_app_blocks(t, j)
+    !current_version(j) || grew(t, j) || check_assumed(t, j, now_ms) || read_app_blocks(t, j) || one_run(j, now_ms)
 }
 
 /// Tasks to judge now, best first: closed, not judged at the current versions, not waiting out a retry,
@@ -1111,7 +1129,7 @@ pub fn judge_task(
         p.uncertain = true;
         p.coachable = false;
         p.state = rung::State::Uncertain;
-        p.notes.push("Only one of the two analysis runs answered, so AIQ marks this uncertain.".into());
+        p.notes.push(ONE_RUN_NOTE.into());
         p.evidence.push(p.notes.last().cloned().unwrap_or_default());
     }
     let facts_json: serde_json::Map<String, Value> = facts
@@ -1126,7 +1144,11 @@ pub fn judge_task(
         .chain([("F3".to_owned(), json!({"value": facts.f3.map(|c| c.as_str()), "source": "log"}))])
         .collect();
     let chars: usize = turns.iter().map(|t| t.prompt.len()).sum();
+    // The second try of a task whose earlier analysis had one answer of two (`one_run`): not asked a third time.
+    let one_run_retried =
+        runs.len() < calls as usize && judged.get(&t.task_id).is_some_and(|j| j.placement.contains(ONE_RUN_NOTE));
     let read = json!({
+        "one_run_retried": one_run_retried,
         "schema": SCHEMA,
         "account": provider_name,
         "prompts": turns.len(),
@@ -3703,7 +3725,7 @@ mod tests {
     fn only_the_brief_missing() -> String {
         let yes = |id: &str| format!(r#""{id}":{{"value":true,"confidence":0.9,"source":"model"}}"#);
         let no = |id: &str| format!(r#""{id}":{{"value":false,"confidence":0.9,"source":"model"}}"#);
-        let facts = [yes("F1"), yes("F6"), yes("F8"), yes("F13"), no("F12"), no("F7")];
+        let facts = [yes("F1"), yes("F4"), yes("F6"), yes("F8"), yes("F13"), no("F12"), no("F7")];
         format!("{{{},\"F3\":{{\"value\":\"agent\",\"source\":\"log\"}}}}", facts.join(","))
     }
 
@@ -3901,6 +3923,73 @@ mod tests {
             .unwrap();
             assert_eq!(c.calls() + p.calls() > 0, asked, "{task}: asked through Try now");
         }
+    }
+
+    /// Review R: a task whose analysis had one answer of two stayed Uncertain for good. It is asked again once, after
+    /// `ONE_RUN_RETRY_MS`; a second one-answer analysis (`one_run_retried`) is kept.
+    #[test]
+    fn one_answer_of_two_is_asked_again_once() {
+        let t = TaskRow {
+            task_id: "t".into(),
+            tool: "copilot-cli".into(),
+            folder: None,
+            first_ms: NOW - 100 * DAY_MS,
+            last_ms: NOW - 100 * DAY_MS,
+            prompts: 1,
+            origin: "live",
+            job: None,
+            rung: None,
+            judgment: None,
+            session: "s".into(),
+            members: vec![],
+            computer: None,
+            client: None,
+            so_far: None,
+        };
+        let j = |read: &str| JudgmentRow {
+            judged_utc_ms: NOW,
+            placement: json!([ONE_RUN_NOTE]).to_string(),
+            read: read.into(),
+            ..stored("t")
+        };
+        let first = j(r#"{"prompts":1,"reprompts":0,"one_run_retried":false}"#);
+        assert!(!analyzed_again(&t, &first, NOW + ONE_RUN_RETRY_MS - 1), "waits");
+        assert!(analyzed_again(&t, &first, NOW + ONE_RUN_RETRY_MS), "asked again");
+        let old_read = j(r#"{"prompts":1,"reprompts":0}"#);
+        assert!(analyzed_again(&t, &old_read, NOW + ONE_RUN_RETRY_MS), "a judgment from before the field");
+        let retried = j(r#"{"prompts":1,"reprompts":0,"one_run_retried":true}"#);
+        assert!(!analyzed_again(&t, &retried, NOW + 10 * ONE_RUN_RETRY_MS), "asked once, not every six hours");
+        let both = JudgmentRow { judged_utc_ms: NOW, ..stored("t") };
+        assert!(!analyzed_again(&t, &both, NOW + 10 * ONE_RUN_RETRY_MS), "two answers: kept");
+    }
+
+    /// r6: a kept r5 judgment whose "not checked" was under `F6_NO_THRESHOLD` goes back inside the 60-day window.
+    #[test]
+    fn a_weak_not_checked_from_r5_is_analyzed_again_inside_the_window() {
+        let t = |first: i64| TaskRow {
+            task_id: "t".into(),
+            tool: "copilot-cli".into(),
+            folder: None,
+            first_ms: first,
+            last_ms: first,
+            prompts: 1,
+            origin: "live",
+            job: None,
+            rung: None,
+            judgment: None,
+            session: "s".into(),
+            members: vec![],
+            computer: None,
+            client: None,
+            so_far: None,
+        };
+        let weak = JudgmentRow {
+            rubric_version: "r5".into(),
+            facts: r#"{"F6":{"value":false,"confidence":0.65,"source":"model"}}"#.into(),
+            ..stored("t")
+        };
+        assert!(analyzed_again(&t(NOW - DAY_MS), &weak, NOW));
+        assert!(!analyzed_again(&t(NOW - 61 * DAY_MS), &weak, NOW), "outside the window: kept");
     }
 
     /// DC-055: a try is two calls, and the first failed try waits 1 hour (the call count skipped to 6 hours). A
