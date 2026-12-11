@@ -94,6 +94,8 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-57 | DC-198 | AIQ home's open still does one job the core never does: connecting a tool installed after setup (`connect_new_tools`, `aiq install --new --yes`). A computer whose person never opens Home never connects Copilot or Claude Code installed later. | A person installs a second AI tool after setup and works without opening AIQ home: that tool's prompts are not collected. |
 | P-58 | DC-201 | Not yet seen on the laptop: that a core a Claude desktop app prompt starts through Explorer runs outside the Claude app (its "core started" line says `app_package=none`). AIQ home started from inside an app package still starts the core directly (`autostart::spawn_core`). | The next laptop core started by a Claude app prompt logs a Claude `app_package`, or a Claude app update closes the core again. |
 | P-59 | DC-202 | Two rung rules wait for a prompt change. Directed and Delegated are told apart by the model's F4 and F13, which it answers alike in 87 of 96 recorded answers; 7 of 10 golden cases labelled Directed are placed Delegated. And "not checked" is one answer, so a "no" that only means no check was visible fails a rung at 0.6: the review asks for three answers (shown checked, shown used unchecked, not shown) and to count only "shown used unchecked". Both need new recordings from a signed-in computer. | A person whose work is Directed is shown Delegated and coached toward Orchestrated, or a task is dropped to Assisted for a check AIQ could not see. |
+| P-60 | DC-203 | The milestone replay still compares tasks read under different rules: r4, r5 and j10 were read into the last 60 days only, so a kind whose work never changed can show a move across the line where the re-read stopped. The hold rule and the dated record keep such a move from being backdated or said on one day's luck, but a move that holds 10 days across that line is still awarded. Carrying the rule versions on each task and never comparing across them is not built. | AIQ changes how it reads a kind of task and re-reads only the newest tasks: that kind can show "moved up" with no change in the work. |
+| P-61 | DC-203 | Home's first sentence ("Delegated is growing: up 6 points") has no chance test: with a steady mix it names a growing or shrinking rung on 92% to 99% of looks. A milestone's link opens "Kind of task not found" when that kind has no task in the last 30 days. | A person reads a trend on Home that is noise, or opens an old milestone and gets an error page. |
 
 ---
 
@@ -3698,6 +3700,30 @@ an area, read its rows here: they are what earlier work knew and left.
   (a rung miss) is now shown as not sure.
 - **Rule:** the words shown with a merged answer come from the answer whose rung was kept, and a placement change is
   measured on every provider's recording before it ships.
+
+### DC-203 — A success measure replayed from history, so chance and re-reads award and take away what the person saw
+- **Signature:** whole-product review P (2026-12-01, re-checked on main 2026-12-11). Milestones were not stored: the
+  page replayed the whole history on every look and awarded a "moved up" on the first day a 5% chance test passed.
+  With no change in the work for 180 days, up to 67% of kinds got a move (measured 2026-12-11, 200 histories per case,
+  `measure_false_awards`). A later analysis or a re-read could remove an entry the person had seen, or add one dated
+  weeks back. A new move was dated with each rebuild, so its note was said again after refreshes (13 times in 12 hours).
+- **Why it survives:** each look was sound on its own (wrong on 0% to 2% of single looks), and the tests checked single
+  looks. Nothing simulated a long steady history, and nothing stored what the person had been shown.
+- **Sweep:** `milestones` (Home's page, the CLI, the in-tool note) now awards a move only after `MOVE_HOLD_DAYS` daily
+  checks in a row; the record (`MILESTONE_RECORD_KEY`, built by `record_milestones`) keeps every entry once shown,
+  dates a new one no earlier than the last look, and drops an entry only when its tasks are gone (set aside or
+  deleted). The note reads the record, so a move's date no longer moves. Home's page and the CLI read the record too.
+  Two siblings in the same finding wait for the next PR: Home's first sentence names a growing rung on most looks at a
+  steady mix, and a milestone's link opens "not found" for a kind with no task in the last 30 days `open(P-61)`.
+  Comparing across rule versions `open(P-60)`.
+- **Control (tests):** `a_steady_mix_is_rarely_awarded_a_move` (ceiling 15% per case on 100 steady histories),
+  `the_record_keeps_what_was_earned_and_never_backdates_a_new_entry`, `a_new_move_enters_the_record_only_while_it_holds`
+  `a_move_on_a_short_history_is_a_milestone_once_it_has_held_ten_days` and
+  `a_move_still_holding_is_moving_up_with_its_days_held` (a move shows at once as "moving up" while it holds, Imran
+  2026-12-11) (crates/aiq-domain/src/coach.rs);
+  `milestones_read_the_whole_history_and_stay_out_of_projects` (crates/aiq-home/tests/snapshot.rs).
+- **Rule:** a measure that tells a person they changed is stored when it is first shown, and its rule is tested on a
+  simulated history with no change, not only on single looks.
 
 ### DC-205 — An id that is a position, so a reader change moves an analysis onto another task
 - **Signature:** whole-product review K (2026-12-01, re-checked on main 2026-12-11). An imported task's id is its first

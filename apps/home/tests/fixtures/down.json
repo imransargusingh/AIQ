@@ -679,8 +679,10 @@
     "habit_change_min": 5,
     "milestones": [],
     "milestones_near": [],
+    "milestones_moving": [],
     "milestone_tasks": 3,
     "milestone_days": 30,
+    "milestone_hold_days": 10,
     "shift_days": 14
   },
   "update": {
@@ -795,8 +797,10 @@
         "habit_change_min": 5,
         "milestones": [],
         "milestones_near": [],
+        "milestones_moving": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     },
@@ -895,8 +899,10 @@
         "habit_change_min": 5,
         "milestones": [],
         "milestones_near": [],
+        "milestones_moving": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     },
@@ -995,8 +1001,10 @@
         "habit_change_min": 5,
         "milestones": [],
         "milestones_near": [],
+        "milestones_moving": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     }

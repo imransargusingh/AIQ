@@ -7999,9 +7999,9 @@
     }
   ],
   "data": {
-    "events": 873,
-    "prompts": 562,
-    "turn_ends": 311,
+    "events": 897,
+    "prompts": 574,
+    "turn_ends": 323,
     "imported_sessions": 11,
     "imported_events": 44,
     "store_bytes": 2400000,
@@ -13056,16 +13056,6 @@
     "milestones": [
       {
         "job": "code_change",
-        "task_type": "tests",
-        "label": "Writing tests",
-        "kind": "moved_up",
-        "rung": 3,
-        "from_rung": 2,
-        "earned_ms": 1793447460000,
-        "first_ms": 1791109440000
-      },
-      {
-        "job": "code_change",
         "task_type": "refactor",
         "label": "Refactoring or cleaning up",
         "kind": "reached",
@@ -13113,6 +13103,26 @@
         "from_rung": null,
         "earned_ms": 1789991700000,
         "first_ms": 1789645860000
+      },
+      {
+        "job": "ask_research",
+        "task_type": "compare",
+        "label": "Comparing options",
+        "kind": "moved_up",
+        "rung": 2,
+        "from_rung": 1,
+        "earned_ms": 1785758400000,
+        "first_ms": 1783339200000
+      },
+      {
+        "job": "ask_research",
+        "task_type": "compare",
+        "label": "Comparing options",
+        "kind": "reached",
+        "rung": 2,
+        "from_rung": null,
+        "earned_ms": 1784203200000,
+        "first_ms": 1783339200000
       }
     ],
     "milestones_near": [
@@ -13124,8 +13134,10 @@
         "have": 2
       }
     ],
+    "milestones_moving": [],
     "milestone_tasks": 3,
     "milestone_days": 30,
+    "milestone_hold_days": 10,
     "shift_days": 14
   },
   "update": {
@@ -13825,8 +13837,10 @@
         "habit_change_min": 5,
         "milestones": [],
         "milestones_near": [],
+        "milestones_moving": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     },
@@ -14258,8 +14272,10 @@
         "habit_change_min": 5,
         "milestones": [],
         "milestones_near": [],
+        "milestones_moving": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     },
@@ -14851,8 +14867,10 @@
         "habit_change_min": 5,
         "milestones": [],
         "milestones_near": [],
+        "milestones_moving": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     },
@@ -15114,8 +15132,10 @@
         "habit_change_min": 5,
         "milestones": [],
         "milestones_near": [],
+        "milestones_moving": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     }
