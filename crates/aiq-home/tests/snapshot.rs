@@ -1416,3 +1416,45 @@ fn a_copilot_app_task_shows_the_request_and_names_its_client() {
     let texts: Vec<Option<&str>> = det.prompts.iter().map(|p| p.text.as_deref()).collect();
     assert_eq!(texts, vec![Some("Install and open the latest tools")]);
 }
+
+#[test]
+fn found_for_you_reads_whole_sessions_from_the_store() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    found(&p);
+    let s = snap(&p);
+    assert!(s.status.error.is_none(), "{:?}", s.status.error);
+    let f = &s.found;
+    assert_eq!(f.skills.len(), 1, "{:?}", f.skills);
+    let k = &f.skills[0];
+    assert_eq!((k.sessions, k.days), (6, 6));
+    let words: Vec<&str> = k.steps.iter().map(|s| s.words).collect();
+    assert_eq!(words.first(), Some(&"Look around the code"), "{words:?}");
+    assert!(words.contains(&"Checks pass") && words.contains(&"Commit"), "{words:?}");
+    assert!(k.draft.contains("`dotnet test`"), "the draft names the check the sessions ran: {}", k.draft);
+    let edge = f.lines.iter().find(|l| !l.next_steps).expect("the repeated reminder");
+    assert_eq!((edge.times, edge.days), (5, 5));
+    assert_eq!(edge.line, "Always: Use Edge, not the browser in VS Code.");
+    let next = f.lines.iter().find(|l| l.next_steps).expect("\"commit your changes\" six times");
+    assert_eq!(next.times, 6);
+    assert_eq!(
+        next.line, "When the work is done and the checks pass, commit without waiting for me.",
+        "never a step they didn't ask for"
+    );
+    assert_eq!(f.best.len(), 1);
+    let b = &f.best[0];
+    assert_eq!((b.label.as_str(), b.clean, b.lower), ("Building or adding a feature", 1, 3));
+    assert_eq!(b.task_id, "import:claude-code:found-best:0");
+    assert_eq!(b.had, ["A clear goal and limits", "\"Done when …\" with checks"]);
+    assert_eq!(f.window_days, 60);
+}
+
+#[test]
+fn found_for_you_is_empty_with_nothing_repeated() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    standard(&p, true);
+    let f = snap(&p).found;
+    assert!(f.skills.is_empty() && f.lines.is_empty() && f.best.is_empty(), "{f:?}");
+    assert!(f.sessions_read > 0);
+}

@@ -3052,5 +3052,17 @@
     "outcome": null,
     "checked_ms": null,
     "got_ms": null
+  },
+  "found": {
+    "skills": [],
+    "lines": [],
+    "best": [],
+    "sessions_read": 19,
+    "sessions_with_steps": 3,
+    "window_days": 60,
+    "skill_min": 4,
+    "skill_days": 3,
+    "line_min": 5,
+    "line_days": 3
   }
 }
