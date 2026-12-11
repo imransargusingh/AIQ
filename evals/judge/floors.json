@@ -3,5 +3,9 @@
   "claude-code": {
     "min": {"job": 48, "kind": 43, "rung_exact": 37, "rung_within_one": 47},
     "max": {"rung_too_high": 9, "sure_wrong": 12}
+  },
+  "copilot-cli": {
+    "min": {"job": 49, "kind": 47, "rung_exact": 34, "rung_within_one": 44},
+    "max": {"rung_too_high": 10, "sure_wrong": 15}
   }
 }
