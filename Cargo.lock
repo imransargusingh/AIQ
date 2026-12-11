@@ -27,7 +27,7 @@ dependencies = [
 
 [[package]]
 name = "aiq"
-version = "0.1.94"
+version = "0.1.95"
 dependencies = [
  "aiq-contracts",
  "aiq-core",
@@ -49,7 +49,7 @@ dependencies = [
 
 [[package]]
 name = "aiq-contracts"
-version = "0.1.94"
+version = "0.1.95"
 dependencies = [
  "jsonschema",
  "serde",
@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "aiq-core"
-version = "0.1.94"
+version = "0.1.95"
 dependencies = [
  "aiq-contracts",
  "aiq-domain",
@@ -79,7 +79,7 @@ dependencies = [
 
 [[package]]
 name = "aiq-domain"
-version = "0.1.94"
+version = "0.1.95"
 dependencies = [
  "aiq-contracts",
  "proptest",
@@ -87,7 +87,7 @@ dependencies = [
 
 [[package]]
 name = "aiq-home"
-version = "0.1.94"
+version = "0.1.95"
 dependencies = [
  "aiq-contracts",
  "aiq-core",
@@ -112,7 +112,7 @@ dependencies = [
 
 [[package]]
 name = "aiq-store"
-version = "0.1.94"
+version = "0.1.95"
 dependencies = [
  "aiq-contracts",
  "aiq-domain",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "aiq-tray"
-version = "0.1.94"
+version = "0.1.95"
 dependencies = [
  "windows-sys",
 ]
