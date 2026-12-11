@@ -1097,6 +1097,57 @@ pub struct NearMilestone {
     pub have: u32,
 }
 
+/// A typical-rung move that shows today but has not yet held `MOVE_HOLD_DAYS` (Imran 2026-12-11: a move the person
+/// knows they made should not look unseen for ten days). Shown as "moving up", never as a milestone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MovingUp {
+    pub job: String,
+    pub task_type: String,
+    pub label: &'static str,
+    pub rung: u8,
+    pub from_rung: u8,
+    /// Daily checks in a row the move has held, today included (1 to `hold_days - 1`).
+    pub held_days: u32,
+}
+
+/// Moves up today that are not yet in `record` as "moved up": how many days in a row each has held. Highest rung
+/// first, then label.
+pub fn moving_up(
+    tasks: &[JudgedTask],
+    now_ms: i64,
+    p: &CoachParams,
+    record: &[Milestone],
+    hold_days: u32,
+) -> Vec<MovingUp> {
+    let ups = |day: i64| -> BTreeSet<(String, String, u8, u8)> {
+        progress(tasks, day, p)
+            .into_iter()
+            .filter(|r| r.trend == Trend::Up)
+            .filter_map(|r| Some((r.job, r.task_type, r.earlier_rung?, r.recent_rung?)))
+            .collect()
+    };
+    let have = |k: &(String, String, u8, u8)| {
+        record.iter().any(|m| {
+            m.kind == MilestoneKind::MovedUp
+                && m.job == k.0
+                && m.task_type == k.1
+                && m.from_rung == Some(k.2)
+                && m.rung == k.3
+        })
+    };
+    let mut out: Vec<MovingUp> = Vec::new();
+    for k in ups(now_ms).into_iter().filter(|k| !have(k)) {
+        let held = (1..hold_days as i64).take_while(|d| ups(now_ms - d * DAY_MS).contains(&k)).count() as u32 + 1;
+        if held >= hold_days {
+            continue;
+        }
+        let label = task_type_label(&k.0, &k.1).unwrap_or("Other");
+        out.push(MovingUp { job: k.0, task_type: k.1, label, rung: k.3, from_rung: k.2, held_days: held });
+    }
+    out.sort_by(|a, b| b.rung.cmp(&a.rung).then_with(|| a.label.cmp(b.label)));
+    out
+}
+
 /// The kinds closest to their next milestone: per kind, the rung above the highest it reached (Directed when it
 /// reached none), with at least one but fewer than `MILESTONE_TASKS` tasks there lately. Most tasks first, then
 /// higher rung, then label; at most `limit`.
@@ -2822,13 +2873,7 @@ mod tests {
     fn a_move_on_a_short_history_is_a_milestone_once_it_has_held_ten_days() {
         // 45 days of history: the move shows on Home today, and the record has it once it has held
         // `MOVE_HOLD_DAYS` daily checks in a row (review P: before, the first day it held was enough).
-        let mut ts = vec![];
-        for d in [36, 38, 40, 42, 44] {
-            ts.push(at(&format!("e{d}"), d, "tests", 2, "judged"));
-        }
-        for d in [1, 3, 5, 7, 9] {
-            ts.push(at(&format!("r{d}"), d, "tests", 3, "judged"));
-        }
+        let ts = short_history_move();
         assert_eq!(progress(&ts, NOW, &params())[0].trend, Trend::Up);
         let moved = |now: i64| -> Vec<Milestone> {
             milestones(&ts, now, &params()).into_iter().filter(|m| m.kind == MilestoneKind::MovedUp).collect()
@@ -2876,6 +2921,40 @@ mod tests {
         let (gone, changed) = record_milestones(&up[..2], NOW + 3 * DAY_MS, &params(), &again, Some(NOW + 2 * DAY_MS));
         assert!(changed);
         assert!(gone.is_empty(), "{gone:?}");
+    }
+
+    /// 45 days of Writing tests: Directed 36 to 44 days ago, Delegated 1 to 9 days ago, up today.
+    fn short_history_move() -> Vec<JudgedTask> {
+        let mut ts = vec![];
+        for d in [36, 38, 40, 42, 44] {
+            ts.push(at(&format!("e{d}"), d, "tests", 2, "judged"));
+        }
+        for d in [1, 3, 5, 7, 9] {
+            ts.push(at(&format!("r{d}"), d, "tests", 3, "judged"));
+        }
+        ts
+    }
+
+    /// Imran 2026-12-11: a move that shows today but hasn't held `MOVE_HOLD_DAYS` is "moving up", with the days it
+    /// has held; once it is in the record it is a milestone, never both.
+    #[test]
+    fn a_move_still_holding_is_moving_up_with_its_days_held() {
+        let ts = short_history_move();
+        let held_days =
+            (0..30).take_while(|d| progress(&ts, NOW - d * DAY_MS, &params())[0].trend == Trend::Up).count() as u32;
+        assert!((1..MOVE_HOLD_DAYS).contains(&held_days), "{held_days}");
+        let m = moving_up(&ts, NOW, &params(), &[], MOVE_HOLD_DAYS);
+        assert_eq!(m.len(), 1, "{m:?}");
+        assert_eq!(m[0].held_days, held_days);
+        assert!(m[0].rung > m[0].from_rung);
+        // In the record already: not shown twice.
+        let later = NOW + (MOVE_HOLD_DAYS - held_days) as i64 * DAY_MS;
+        let rec: Vec<Milestone> = milestones(&ts, later, &params());
+        assert!(rec.iter().any(|x| x.kind == MilestoneKind::MovedUp));
+        assert!(moving_up(&ts, later, &params(), &rec, MOVE_HOLD_DAYS).is_empty());
+        // No move at all: nothing moving.
+        let flat: Vec<JudgedTask> = ts.iter().map(|t| JudgedTask { current: 1, ..t.clone() }).collect();
+        assert!(moving_up(&flat, NOW, &params(), &[], MOVE_HOLD_DAYS).is_empty());
     }
 
     /// A move the replay finds after the record began enters it only while it still holds today.

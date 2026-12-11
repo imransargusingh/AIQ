@@ -1502,6 +1502,18 @@ fn render_milestones(c: &aiq_home::Coaching, now_ms: i64, day: &dyn Fn(i64) -> S
          typical rung moves up by more than chance and stays up {h} days. Milestones stay once earned. See them in\n\
          AIQ Home.\n"
     );
+    for m in &c.milestones_moving {
+        let left = h.saturating_sub(m.held_days).max(1);
+        o += &format!(
+            "  Moving up: {} to {} ({}) from {} ({}). A milestone if it holds {left} more {}.\n",
+            m.label,
+            rung_name(m.rung),
+            m.rung,
+            rung_name(m.from_rung),
+            m.from_rung,
+            if left == 1 { "day" } else { "days" }
+        );
+    }
     let reached = |m: &&aiq_home::MilestoneRow| m.kind == "reached";
     let highest = |m: &aiq_home::MilestoneRow| {
         !c.milestones.iter().filter(reached).any(|x| x.job == m.job && x.task_type == m.task_type && x.rung > m.rung)
@@ -1746,6 +1758,22 @@ mod tips_tests {
         );
         let none = aiq_home::Coaching { milestone_tasks: 3, milestone_days: 30, ..Default::default() };
         assert!(render_milestones(&none, now, &day).ends_with("No milestones yet.\n"));
+        // Imran 2026-12-11: a move still holding is listed at once, with the days it needs.
+        let moving = aiq_home::Coaching {
+            milestone_hold_days: 10,
+            milestones_moving: vec![aiq_home::MovingUpRow {
+                job: "code_change".into(),
+                task_type: "tests".into(),
+                label: "Writing tests",
+                rung: 3,
+                from_rung: 2,
+                held_days: 6,
+            }],
+            ..none
+        };
+        assert!(render_milestones(&moving, now, &day).contains(
+            "  Moving up: Writing tests to Delegated (3) from Directed (2). A milestone if it holds 4 more days.\n"
+        ));
         for w in ["judge", "watch", "monitor", "badge", "streak", "score"] {
             assert!(!o.to_lowercase().contains(w), "{w} in {o}");
         }

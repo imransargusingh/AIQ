@@ -2101,6 +2101,9 @@ await test("Milestones: steps that held, newest first, the biggest step marked, 
     // tests' 9-day-old move has not yet.
     assert.match(t, /Comparing options moved up to Directed\s*(New\s*)?Biggest step/);
     assert.doesNotMatch(t, /Writing tests moved up/);
+    // ...it shows at once as moving up, with the days it still needs (Imran 2026-12-11).
+    assert.match(t, /Moving up\s*Writing tests is moving up to Delegated from Directed\. A milestone if it holds 3 more days\./);
+    assert.equal(await page.getByRole("img", { name: "Held 7 of 10 days" }).count(), 1);
     assert.match(t, /3 tasks within 30 days went to the agent as a whole outcome, with done criteria\./);
     assert.doesNotMatch(t, /badge|streak|score|judge/i, "informational, never a prize; analysis, never judging");
     // One entry per kind for its highest rung: Directed folds into the Delegated entry's way here.
@@ -2119,7 +2122,7 @@ await test("Milestones: steps that held, newest first, the biggest step marked, 
   // Home: one line under the ladder map, the latest milestone, a way to all of them.
   const home = await open("tour");
   const line = home.locator("p.ms-home");
-  assert.match(await line.innerText(), /^\d\s*Latest milestone: .+, \d+ \w+\.\s*See all \d+ milestones$/);
+  assert.match(await line.innerText(), /^\d\s*Moving up: Writing tests to Delegated\. A milestone if it holds 3 more days\.\s*See all \d+ milestones$/);
   await line.getByRole("button").click();
   await home.waitForSelector("main h1:text('Milestones')");
   await home.context().close();

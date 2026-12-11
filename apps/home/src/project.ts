@@ -28,6 +28,7 @@ export function scoped(s: Snapshot, key: string | null): Snapshot {
       ...p.coaching,
       milestones: s.coaching.milestones,
       milestones_near: s.coaching.milestones_near,
+      milestones_moving: s.coaching.milestones_moving,
       milestone_tasks: s.coaching.milestone_tasks,
       milestone_days: s.coaching.milestone_days,
       milestone_hold_days: s.coaching.milestone_hold_days,

@@ -3698,7 +3698,9 @@ an area, read its rows here: they are what earlier work knew and left.
   Comparing across rule versions `open(P-60)`.
 - **Control (tests):** `a_steady_mix_is_rarely_awarded_a_move` (ceiling 15% per case on 100 steady histories),
   `the_record_keeps_what_was_earned_and_never_backdates_a_new_entry`, `a_new_move_enters_the_record_only_while_it_holds`
-  and `a_move_on_a_short_history_is_a_milestone_once_it_has_held_ten_days` (crates/aiq-domain/src/coach.rs);
+  `a_move_on_a_short_history_is_a_milestone_once_it_has_held_ten_days` and
+  `a_move_still_holding_is_moving_up_with_its_days_held` (a move shows at once as "moving up" while it holds, Imran
+  2026-12-11) (crates/aiq-domain/src/coach.rs);
   `milestones_read_the_whole_history_and_stay_out_of_projects` (crates/aiq-home/tests/snapshot.rs).
 - **Rule:** a measure that tells a person they changed is stored when it is first shown, and its rule is tested on a
   simulated history with no change, not only on single looks.

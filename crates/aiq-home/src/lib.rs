@@ -279,6 +279,9 @@ pub struct Coaching {
     pub milestones: Vec<MilestoneRow>,
     /// Kinds partway to their next milestone, closest first (at most `NEAR_MILESTONES`).
     pub milestones_near: Vec<NearMilestoneRow>,
+    /// Typical-rung moves that show today but have not yet held `milestone_hold_days`: "moving up", not milestones.
+    /// Whole record only, like `milestones`.
+    pub milestones_moving: Vec<MovingUpRow>,
     /// Tasks at a rung within `milestone_days` before it counts as reached.
     pub milestone_tasks: u32,
     pub milestone_days: u32,
@@ -297,6 +300,17 @@ pub struct NearMilestoneRow {
     pub rung: u8,
     /// Tasks at `rung` or higher in the last `milestone_days`, fewer than `milestone_tasks`.
     pub have: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MovingUpRow {
+    pub job: String,
+    pub task_type: String,
+    pub label: &'static str,
+    pub rung: u8,
+    pub from_rung: u8,
+    /// Days in a row the move has held, today included; a milestone at `milestone_hold_days`.
+    pub held_days: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -2046,6 +2060,17 @@ fn coaching(
     s.coaching.milestones_near = coach::near_milestones(&wide, &ms, now.utc_ms, NEAR_MILESTONES)
         .into_iter()
         .map(|n| NearMilestoneRow { job: n.job, task_type: n.task_type, label: n.label, rung: n.rung, have: n.have })
+        .collect();
+    s.coaching.milestones_moving = coach::moving_up(&wide, now.utc_ms, &pack.coach, &ms, coach::MOVE_HOLD_DAYS)
+        .into_iter()
+        .map(|m| MovingUpRow {
+            job: m.job,
+            task_type: m.task_type,
+            label: m.label,
+            rung: m.rung,
+            from_rung: m.from_rung,
+            held_days: m.held_days,
+        })
         .collect();
     s.coaching.milestones = ms
         .into_iter()
