@@ -24,10 +24,8 @@ pub const GOLDEN: &str = include_str!("../../../evals/judge/golden.json");
 pub const REPLAY: &str = include_str!("../../../evals/judge/replay.json");
 /// Every recording CI replays (`replay_gate`): file name under evals/judge, and its text.
 #[cfg(test)]
-pub const RECORDINGS: [(&str, &str); 2] = [
-    ("replay.json", REPLAY),
-    ("replay-copilot.json", include_str!("../../../evals/judge/replay-copilot.json")),
-];
+pub const RECORDINGS: [(&str, &str); 2] =
+    [("replay.json", REPLAY), ("replay-copilot.json", include_str!("../../../evals/judge/replay-copilot.json"))];
 /// Each provider's floors (`min`) and ceilings (`max`) on the replayed totals (`floor_breaches`).
 #[cfg(test)]
 pub const FLOORS: &str = include_str!("../../../evals/judge/floors.json");
