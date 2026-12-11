@@ -327,7 +327,7 @@ fn a_core_restart_replays_prompts_by_their_time_not_by_their_id() {
 }
 
 /// The sessions of `the_live_task_is_the_read_views_task_through_idle_ticks_and_core_restarts`: two Copilot CLI
-/// sessions, each its own stream of tasks, and two VS Code sessions, which are one stream.
+/// sessions, each its own stream of tasks, and two VS Code sessions (each its own stream since DC-206).
 const STREAMS: [(&str, &str); 4] = [("copilot-cli", "c0"), ("copilot-cli", "c1"), ("vscode", "v0"), ("vscode", "v1")];
 
 /// Each session's task as the read views split it: `split_tasks` over every stored prompt and turn end, in the order

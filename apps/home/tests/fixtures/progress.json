@@ -3074,5 +3074,57 @@
     "outcome": null,
     "checked_ms": null,
     "got_ms": null
+  },
+  "found": {
+    "skills": [],
+    "lines": [],
+    "best": [
+      {
+        "job": "write_doc",
+        "task_type": "spec",
+        "label": "Writing a spec or PRD",
+        "clean": 5,
+        "lower": 5,
+        "task_id": "019000000003-0000-7000-8000-000000000000",
+        "prompt": "spec task number 1",
+        "had": [
+          "A clear goal and limits"
+        ]
+      },
+      {
+        "job": "code_change",
+        "task_type": "tests",
+        "label": "Writing tests",
+        "clean": 5,
+        "lower": 5,
+        "task_id": "019000000033-0000-7000-8000-000000000000",
+        "prompt": "tests task number 16",
+        "had": [
+          "A clear goal and limits",
+          "\"Done when …\" with checks",
+          "A written spec or brief"
+        ]
+      },
+      {
+        "job": "code_change",
+        "task_type": "feature",
+        "label": "Building or adding a feature",
+        "clean": 3,
+        "lower": 3,
+        "task_id": "019000000059-0000-7000-8000-000000000000",
+        "prompt": "feature task number 29",
+        "had": [
+          "A clear goal and limits",
+          "\"Done when …\" with checks"
+        ]
+      }
+    ],
+    "sessions_read": 35,
+    "sessions_with_steps": 0,
+    "window_days": 60,
+    "skill_min": 4,
+    "skill_days": 3,
+    "line_min": 5,
+    "line_days": 3
   }
 }

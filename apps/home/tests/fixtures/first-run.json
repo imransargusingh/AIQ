@@ -697,5 +697,17 @@
     "outcome": null,
     "checked_ms": null,
     "got_ms": null
+  },
+  "found": {
+    "skills": [],
+    "lines": [],
+    "best": [],
+    "sessions_read": 0,
+    "sessions_with_steps": 0,
+    "window_days": 0,
+    "skill_min": 0,
+    "skill_days": 0,
+    "line_min": 0,
+    "line_days": 0
   }
 }

@@ -51,7 +51,6 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-9 | DC-055, DC-067, DC-068 | Claude Code's program for analysis calls is the first `claude` on PATH (`judge::find_exe`): no check that it answers, no kept pick and no report of a stand-in, where Copilot's finder has all three (`find_copilot`). | A stand-in `claude` is first on a PATH: every Claude Code analysis call fails, as Copilot's did in DC-055. |
 | P-10 | DC-066 | The VS Code extension does not say that analysis is stuck (a tool signed out or not found). AIQ home's banner and the Copilot CLI status line do. | A person works only in VS Code with AIQ home closed: analysis stops and nothing tells them. |
 | P-11 | DC-069 | A log line held while `upgrade-log.txt` was busy comes back with the next line written. When it was a run's last line, it waits in `upgrade-log-held.txt` for the next run. | Someone reads the log right after an update for the run's last line: it is only in the held file. |
-| P-12 | DC-073 | The Right now card (`open_task`) and the analysis queue call a task finished 30 minutes after its last activity, also while its agent still works. Every read view agrees; whether such a task should show as open is the owner's decision. | An agent works longer than 30 minutes on one prompt: the card shows no open task, and the task can be analyzed before the agent has finished. |
 | P-13 | DC-080 | A tip at a task's start is decided before any analysis exists, so it cannot know that the task is a progress check or a release notice. | A task that AIQ later gives no rung of its own opens with a prompt that reads like real work: a tip can show on it. |
 | P-14 | DC-081 | The analysis gate asks that every recorded answer parses (`replay_gate`, `answered == calls` for each case). The label gate pins the count instead. | A new recording holds one answer that does not parse: it cannot pass until the gate pins the count the same way. |
 | P-15 | DC-082 | No gate compares the README screenshots with what AIQ home renders from the test data. | Names or numbers on those screens change: the README pictures go out of date and nothing fails. |
@@ -82,8 +81,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-40 | DC-178 | No test derives the path lists of `home.yml` and `site.yml`: they were read by hand on 2026-12-05. The search behind the Rust list does not see a path built from one-word pieces, or a walk of the whole repository: the test names those by hand. | A Home or site check starts to read a file outside its list, or a Rust test reads a file in a way the search does not see: the check skips the pull request that breaks it. |
 | P-41 | DC-182 | The build tools (Rust `stable`, `windows-latest`, Node 22) can move between a pull request's run and the release run. The draft now waits for the same commit's rust and home runs on main, but the release run builds the zip again with the tools of its own day. Pinning them needs the owner to choose how often they move. | A tool update between the push to main and the release run changes the built exe: the zip's own smoke jobs are then the only test of it. |
 | P-42 | DC-179 | The code's own `assume:` lines (57 on 2026-12-05) and `simplify:` lines (35) are promises of the same kind, and the register check does not read them. | An assumption written beside the code stops being true: nothing fails. |
-| P-43 | DC-180 | The recorded scores have no floor (review R5-1, part 2): a bless (`AIQ_EVAL_BLESS`) takes any drop in rung, job or Kind agreement on the recorded answers. | A rule change lowers the agreement on the recorded answers and is blessed: the gate is green on the lower numbers. |
-| P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. Copilot has no recording on today's prompt: its last numbers on the golden set are from 2026-11-05, and both recordings are Claude's. | A model name starts to mean a newer model, or Copilot reads today's prompt differently: rungs and Kinds move for people and no check says so. A Copilot recording needs a signed-in computer and about 100 premium requests. |
+| P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. (Copilot's recording on today's prompt, `evals/judge/replay-copilot.json`, landed with #412.) | A model name starts to mean a newer model: rungs and Kinds move for people and no check says so. |
 | P-45 | DC-180, DC-171 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
 | P-46 | DC-183 | The hard store (`seed::hard`) does not hold: a Kind whose tips AIQ paused after an accuracy check, a team tool, a tool that keeps failing (it holds a signed-out one), a store that cannot be read, a refresh that fails. The loop draws light at 1280 px and dark at 720 px, not high contrast. The UI still runs on the TypeScript stand-in for the shell (review R9-3). | One of these states meets a screen nobody drew it on: the person is the first to see it, as with DC-083 to DC-086. |
 | P-47 | DC-184 | The old-store fixtures hold no analyses, labels, tips, deleted prompts or rows from a second computer, so an update step that loses only those passes. AIQ home reading a store before the core has updated it fails on formats before 13 (it shows an error until the core is up; how long was not measured). | A release changes a step that touches those rows, or a person opens AIQ home on an old store while the core cannot start. |
@@ -93,9 +91,9 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-53 | DC-191 | A Copilot sub-agent session already open when AIQ is updated was stored as the person's before rule NOLOG; Home leaves it out once its first turn end reads `no_log`, but until then it can show on the Right now card. | AIQ updates while a `/fleet` run is going: its sub-agents may show as open tasks for one turn. |
 | P-54 | DC-192 | The history readers (`projects::TranscriptTurns`, `copilot_log::LogTurns`) apply what the live core decides from a turn's own record and its words. What only the live core knows is not applied to history: rule AGENT (a session that another session the store holds started), a project message a later session was handed again (counted once live), and rule FAST (a log read whole names each turn's writer, so it never runs there). A session imported before a folder was counted ("Count this folder") is read again only when it was set aside. | A history holds a sub-agent session whose brief names its parent's session, or a project message handed to two sessions: the import counts it as the person's. |
 | P-55 | DC-195 | That a Windows folder listing over Remote Desktop's drive link brings each file's size with it in a few trips is read from Rust's documentation of `DirEntry::metadata` (no extra system call on Windows), not measured on a Devbox. The laptop's file times will show it after the release: the Devbox's files should arrive about a minute apart again. | The drive link answers a listing one file at a time: a pass still grows with the history, though by one trip per file instead of two. |
-| P-56 | DC-197 | The analysis queue closes a task one idle gap after its last prompt or turn end, as Right now did: a turn still running past 30 minutes can be analyzed before its turn end records what the agent did, and a turn end with no new prompt does not send the task back for analysis. | A turn runs longer than 30 minutes and its edits come at the end: the task is analyzed from its earlier turns only. |
 | P-57 | DC-198 | AIQ home's open still does one job the core never does: connecting a tool installed after setup (`connect_new_tools`, `aiq install --new --yes`). A computer whose person never opens Home never connects Copilot or Claude Code installed later. | A person installs a second AI tool after setup and works without opening AIQ home: that tool's prompts are not collected. |
 | P-58 | DC-201 | Not yet seen on the laptop: that a core a Claude desktop app prompt starts through Explorer runs outside the Claude app (its "core started" line says `app_package=none`). AIQ home started from inside an app package still starts the core directly (`autostart::spawn_core`). | The next laptop core started by a Claude app prompt logs a Claude `app_package`, or a Claude app update closes the core again. |
+| P-59 | DC-202 | Two rung rules wait for a prompt change. Directed and Delegated are told apart by the model's F4 and F13, which it answers alike in 87 of 96 recorded answers; 7 of 10 golden cases labelled Directed are placed Delegated. And "not checked" is one answer, so a "no" that only means no check was visible fails a rung at 0.6: the review asks for three answers (shown checked, shown used unchecked, not shown) and to count only "shown used unchecked". Both need new recordings from a signed-in computer. | A person whose work is Directed is shown Delegated and coached toward Orchestrated, or a task is dropped to Assisted for a check AIQ could not see. |
 | P-60 | DC-203 | The milestone replay still compares tasks read under different rules: r4, r5 and j10 were read into the last 60 days only, so a kind whose work never changed can show a move across the line where the re-read stopped. The hold rule and the dated record keep such a move from being backdated or said on one day's luck, but a move that holds 10 days across that line is still awarded. Carrying the rule versions on each task and never comparing across them is not built. | AIQ changes how it reads a kind of task and re-reads only the newest tasks: that kind can show "moved up" with no change in the work. |
 
 ---
@@ -1496,7 +1494,7 @@ an area, read its rows here: they are what earlier work knew and left.
   on one computer).
   **Not changed here:** `open_task` (the Right now card) and the analysis queue treat a task as finished 30 minutes
   after its last activity, also while its agent still works on it. All read views agree on that, so it is no
-  difference between readers; whether such a task should show as open is the owner's decision. `open(P-12)`
+  difference between readers; whether such a task should show as open is the owner's decision. `closed(DC-197)` (Right now) `closed(DC-204)` (the analysis queue)
   **Class control:** crates/aiq-core/tests/service.rs
   `the_live_task_is_the_read_views_task_through_idle_ticks_and_core_restarts`. After every step of a random history
   of prompts (a third with hash ids), turn ends, waits, idle ticks and core restarts, on two Copilot CLI sessions and
@@ -1507,7 +1505,7 @@ an area, read its rows here: they are what earlier work knew and left.
   property with an idle tick before every event, crates/aiq-core/tests/next_rung.rs
   `a_held_tip_shows_at_a_turn_end_that_comes_hours_after_the_one_before`,
   `a_core_restart_during_a_long_run_keeps_the_task_and_its_held_tip`,
-  `a_core_restart_keeps_a_vs_code_task_that_continued_in_a_new_session`, and service.rs
+  `a_new_vs_code_chat_is_a_new_task_and_a_restart_keeps_both` (rule changed by DC-206), and service.rs
   `a_core_restart_replays_prompts_by_their_time_not_by_their_id`.
   **Rule, added:** a check that two sides agree drives every operation that makes one side forget (a tick, a
   restart), at any moment, and uses ids as real clients mint them.
@@ -2746,7 +2744,7 @@ an area, read its rows here: they are what earlier work knew and left.
   `a_tip_turned_off_while_it_is_held_for_another_task_is_dropped_not_shown`,
   `a_tip_turned_off_while_it_is_ready_for_another_task_is_dropped_not_shown`,
   `a_waiting_tip_the_quiet_time_kept_back_is_recorded_as_held_for_it_when_a_new_task_starts`,
-  `a_tip_held_for_a_vscode_task_is_decided_again_when_the_task_goes_on_in_a_new_session`. Each was run red against the
+  `a_tip_held_for_a_vscode_chat_is_decided_at_its_own_turn_end_when_another_chat_started` (rule changed by DC-206). Each was run red against the
   code without its fix.
 - **Rule:** a tip's record is written when the step it names has happened, by the code that saw it happen. A rule
   that decides a waiting tip reads the person's answers and the budget from the store at that moment, and finds the
@@ -3064,8 +3062,9 @@ an area, read its rows here: they are what earlier work knew and left.
   from the label-1 prompt and says so; the tests on it check the acceptance rule and tie the start bar to the
   file, and nothing ties the file to today's prompt. `open(P-45)`
 - **Not covered:** the pin holds the text. It does not hold the numbers or the model. A bless still takes any
-  drop on the recorded answers. `open(P-43)` Nothing compares the model that answers on a person's computer
-  with the recording's, and Copilot has no recording on today's prompt. `open(P-44)`
+  drop on the recorded answers. `closed(#412)` (each provider's floors and ceilings in `evals/judge/floors.json`, which a bless never writes, checked by `replay_gate` through `floor_breaches`) Copilot's answers on today's prompt are recorded too
+  (`evals/judge/replay-copilot.json`, gpt-6.1-sol, 2026-12-11, its own floors). `closed(#412)` Nothing compares the model that answers on a person's computer
+  with the recording's. `open(P-44)`
 - **Control (tests):** `prompt_pin` in `crates/aiq/src/judge_eval.rs` hashes the system text, the answer
   schema, every golden case's user message (built with the fixed fence `PIN_FENCE`) and the Copilot wording.
   `evals/judge/replay.json` carries the four hashes, and `replay_gate` compares them with today's before it
@@ -3573,7 +3572,7 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Sweep:** every reader of the idle gap on live events: `live_trend::open_task` (Home's Right now and the core's
   status-line trend) and Home's `live` session list now share `live_trend::open_window`. The Task list's split rule
   (`split_tasks`) only joins prompts, and a long turn's next prompt counts from its turn end (DC-073), so it is
-  unaffected. The analysis queue (`judge::queue`, `t.last_ms + gap`) has the same shape: `open(P-56)`.
+  unaffected. The analysis queue (`judge::queue`, `t.last_ms + gap`) has the same shape: `closed(DC-204)`.
 - **Control (tests):** `right_now_keeps_a_task_whose_agent_is_still_working_past_the_idle_gap` in
   crates/aiq-home/tests/snapshot.rs seeds a first turn running 50 minutes, a later turn running 45 minutes, a finished
   turn and an abandoned prompt past `RUNNING_TURN_MAX_MS`; it fails on the old code (run red 2026-12-09 at 1680b06).
@@ -3680,6 +3679,27 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Rule:** never start a long-running process as the child of a starter that may run inside another app's package:
   start it through the shell, and log which package the process ended up in.
 
+### DC-202 — The words shown with a merged answer come from the run that was dropped
+- **Signature:** whole-product review R (2026-12-01, re-checked on main 2026-12-11). When the two runs named different
+  rungs, the lower rung was kept but the evidence, the next step and the blockers were the first run's: golden case h16
+  was placed Delegated with a next step written for Orchestrated to Factory. Runs three rungs apart read as sure. A task
+  whose second run failed was stored Uncertain at today's versions and never asked again.
+- **Why it survives:** the eval scored the shown rung only, never which run's words were shown or whether a split was
+  shown as sure. Nothing queued a one-answer analysis again, because its versions were current.
+- **Sweep:** `place` takes gap, evidence and blockers from the kept run (`kept`); the kind and job rules already read
+  every run. Two more changes from the review were measured on both recordings (Claude's and Copilot's, 2026-12-11) and
+  left out. "Delegated starts from Directed" moved h08 and m03, labelled Delegated and above, down to Assisted, because
+  the model reads "goal stated" as no where it reads "whole outcome with done criteria" as yes. A 0.8 bar on "not
+  checked" (two answers at 0.59 place a task at Delegated, at 0.60 at Assisted) moved nothing on Claude's answers and
+  lifted Copilot's k14, a short ask used as is, from Assisted to Delegated. Both need a prompt change and recordings
+  from a signed-in computer `open(P-59)`.
+- **Control (tests):** `the_kept_runs_words_are_shown` and `runs_two_rungs_apart_are_not_sure`
+  (crates/aiq-domain/src/rung.rs), both failing on the r5 code; `one_answer_of_two_is_asked_again_once`
+  (crates/aiq/src/judge.rs). `replay_gate` replays both recordings at r6: no case moves on Claude's, and Copilot's h15
+  (a rung miss) is now shown as not sure.
+- **Rule:** the words shown with a merged answer come from the answer whose rung was kept, and a placement change is
+  measured on every provider's recording before it ships.
+
 ### DC-203 — A success measure replayed from history, so chance and re-reads award and take away what the person saw
 - **Signature:** whole-product review P (2026-12-01, re-checked on main 2026-12-11). Milestones were not stored: the
   page replayed the whole history on every look and awarded a "moved up" on the first day a 5% chance test passed.
@@ -3705,3 +3725,62 @@ an area, read its rows here: they are what earlier work knew and left.
   `milestones_read_the_whole_history_and_stay_out_of_projects` (crates/aiq-home/tests/snapshot.rs).
 - **Rule:** a measure that tells a person they changed is stored when it is first shown, and its rule is tested on a
   simulated history with no change, not only on single looks.
+
+### DC-205 — An id that is a position, so a reader change moves an analysis onto another task
+- **Signature:** whole-product review K (2026-12-01, re-checked on main 2026-12-11). An imported task's id is its first
+  prompt's place in the session (`import:<tool>:<session>:<seq>`). A reader change that stops counting an earlier turn
+  moves later prompts up a place; the stored analysis then sits on another task ("why does the nightly job time out"
+  showed the analysis of "write the release notes"), and nothing analyzes it again, because its id is in the old
+  analysis's list.
+- **Why it survives:** the analysis recorded its prompts' ids, and the ids stayed equal while their prompts changed.
+  The re-read after each reader change (#309) re-reads sessions but keeps their analyses by id.
+- **Sweep:** live task ids are event ids and do not move. Imported ids: every reader takes judgments from
+  `Store::current_judgments`, which now drops an imported analysis whose recorded first prompt time (`first_ms`, written
+  by every analysis from now on) no longer matches the prompt at its place, so Home, coaching and the queue agree and
+  the task is analyzed again. An analysis from before `first_ms` is checked once by the run (`stamp_first`): kept with
+  its time added and no model call when today's prompts have the same count and characters, analyzed again when they
+  don't. How many older analyses moved on the laptop is not measured; the first run after the update says it in its
+  "kept their analysis" and analyzed counts. `accepted(the first run reports the count; each re-analysis goes through the daily cap)`
+- **Control (tests):** `an_analysis_whose_imported_prompt_moved_is_dropped_and_the_task_analyzed_again`
+  (crates/aiq/src/judge.rs), failing without the store rule; `a_second_pass_asks_nothing` keeps the stamp from asking twice.
+- **Rule:** an analysis names what it read by something that cannot move (a time, a hash), not only by a position.
+
+### DC-204 — The analysis queue reads a running turn as finished, and nothing reads it again when it ends
+- **Signature:** whole-product review K (2026-12-01, re-checked on main 2026-12-11; register P-56, P-12). The queue
+  (`judge::queue`) called a task finished one idle gap (30 minutes) after its last prompt, while the agent still
+  worked: the review measured 2 of a turn's 4 tool calls read 40 minutes into a 90-minute run, and nothing queued the
+  task again when the run ended. Right now had the same shape and was fixed by DC-197; the queue kept the old rule.
+- **Why it survives:** the hooks send nothing mid-turn, so a running turn and a finished one look alike by their last
+  event time. DC-197 fixed the reader a person saw and left the queue on its own copy of the rule.
+- **Sweep:** every place that decides a task is finished: the background queue, one task asked by id (`--task`) and
+  Home's count of tasks waiting for analysis now share `TaskRow::closed`, which uses Right now's
+  `live_trend::open_window`. A task whose last live prompt has no turn end waits up to `RUNNING_TURN_MAX_MS` (6 h).
+  A prompt read later from a tool's log has no live turn end and closes on the idle gap as before. A task analyzed
+  while its turn ran (past 6 h) records `turn_open` and the last turn end it saw (`turn_end_ms`, event time); it is
+  analyzed once more when a later turn end arrives (`turn_ended_after`).
+- **Control (tests):** `a_turn_still_running_is_not_analyzed_until_it_ends` and
+  `a_turn_analyzed_while_running_is_analyzed_again_once_when_it_ends` (crates/aiq/src/judge.rs), both failing on the
+  old rule; `a_second_pass_asks_nothing` keeps the rule from asking twice.
+- **Rule:** a rule that decides when work is finished has one function, and every reader calls it.
+
+### DC-206 — VS Code put several chats, and several folders, into one task
+- **Signature:** whole-product review K, item c (2026-12-01, measured on the laptop 2026-12-11, 30.7 days, 267 VS Code
+  prompts in 31 chats). The pack's `span_surfaces = ["vscode"]` made all VS Code chats one stream split only at a
+  30-minute gap: 63 tasks, of which 18 held prompts of two or more chats (147 prompts) and 13 of two or more folders
+  (106 prompts). Of 57 chat switches inside 30 minutes, 32 went to another folder and 37 went back to an earlier
+  chat, so two pieces of work were interleaved into one task. The reason given for the rule, that agent mode opens a
+  new chat every turn, held for 2 of 11 one-prompt chats; 244 of 267 prompts had their turn end in their own chat.
+- **Why it survives:** the rule was set from one probe run and never counted on a real store. Analysis, Kinds and
+  tips each took one task per stream as given, so a mixed task read as one piece of work.
+- **Sweep:** `span_surfaces` is empty in the bundled pack (bundled-17), so a VS Code chat is its own task, as on every
+  other surface; split by chat the same store gives 101 tasks (by folder 83). The mechanism stays for a pack that
+  needs it. An analysis that read a prompt the task no longer has is asked again (`members_changed`, which before
+  checked only for a prompt it had not read), so the tasks the old rule merged are analyzed on their own prompts once.
+  The split-off chats are new tasks and are analyzed as such.
+- **Control (tests):** `a_new_vs_code_chat_is_a_new_task_and_a_restart_keeps_both`
+  (crates/aiq-core/tests/next_rung.rs) and the "shrank" case of `a_second_pass_asks_nothing` and
+  `try_now_asks_about_a_task_exactly_when_the_background_pass_would` (crates/aiq/src/judge.rs), each failing on the
+  old pack or rule. `a_tip_held_for_a_vscode_chat_is_decided_at_its_own_turn_end_when_another_chat_started` keeps a
+  held tip found by its own chat's turn end.
+- **Rule:** a rule that groups a person's prompts into tasks is counted on a real store before it ships, and an
+  analysis is current only for the exact prompts it read.

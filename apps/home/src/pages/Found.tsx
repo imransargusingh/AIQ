@@ -1,0 +1,246 @@
+// Found for you (thread "Explore mining sessions for skills", Imran 2026-12-11, "Go ahead and implement it"): things
+// the person repeats across whole sessions that could be saved once. Three sections, each saying what it saves and
+// which rung it helps reach: a skill (steps repeated across sessions), lines for the instructions file (the same
+// follow-up typed again and again), and the person's own best example of a kind. Read from their own sessions on
+// this computer; AIQ never changes their files, the page offers text to copy.
+import { useState } from "react";
+import { plural, rungLabel } from "../format";
+import type { BestFind, LineFind, SkillFind } from "../types";
+import { Banners, Dialog, Title, type Ctx } from "../ui";
+
+
+function useCopy(announce: (m: string) => void) {
+  const [done, setDone] = useState<string | null>(null);
+  const copy = async (key: string, text: string, said: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setDone(key);
+      announce(said);
+    } catch {
+      announce("Couldn't copy. Select the text and copy it yourself.");
+    }
+  };
+  return { done, copy };
+}
+
+function Toward({ r, why }: { r: number; why: string }) {
+  return (
+    <p className="fd-toward">
+      <span className={`fd-rung rg-${r}`}>Toward {rungLabel(r)}</span> <span className="mute">{why}</span>
+    </p>
+  );
+}
+
+function Steps({ s }: { s: SkillFind }) {
+  return (
+    <ol className="fd-flow" aria-label="The steps, in their usual order">
+      {s.steps.map((st, i) => (
+        <li key={i} className={st.by_you ? "you" : undefined}>
+          {st.words}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Draft({ s, onClose, copy, open }: { s: SkillFind; onClose: () => void; copy: ReturnType<typeof useCopy>; open: (id: string) => void }) {
+  return (
+    <Dialog label={`Draft skill: ${s.name}`} onClose={onClose} className="fd-dialog">
+      <h2>Draft skill: {s.name}</h2>
+      <p className="mute">
+        Written from your {s.sessions} sessions. Read it, change what you like, and save it where your AI tool reads skills or instructions. AIQ doesn't save it
+        for you.
+      </p>
+      <pre className="fd-draft" tabIndex={0}>
+        {s.draft}
+      </pre>
+      <div className="row">
+        <button className="btn pri" data-autofocus onClick={() => copy.copy(`d-${s.slug}`, s.draft, "Draft skill copied.")}>
+          {copy.done === `d-${s.slug}` ? "Copied" : "Copy the draft"}
+        </button>
+        <button className="btn" onClick={() => open(s.task_ids[0])}>
+          Open the latest session
+        </button>
+        <button className="btn" onClick={onClose}>
+          Close
+        </button>
+      </div>
+    </Dialog>
+  );
+}
+
+function SkillCard({ s, show }: { s: SkillFind; show: () => void }) {
+  return (
+    <section className="card fd-skill" aria-labelledby={`sk-${s.slug}`}>
+      <p className="fd-eyebrow">Your most repeated way of working</p>
+      <h3 id={`sk-${s.slug}`}>{s.name}</h3>
+      <p className="mute">
+        You did this in {plural(s.sessions, "session")}, on {s.days} different days.
+      </p>
+      <p className="fd-lbl">The steps you and the agent usually take</p>
+      <Steps s={s} />
+      <div className="fd-cols">
+        <div>
+          <h4>Today</h4>
+          <p>You start from scratch each time and steer it step by step.</p>
+          {s.usual_rung != null && <p className="mute">Most of these are at {rungLabel(s.usual_rung)}.</p>}
+        </div>
+        <div>
+          <h4>With a saved skill</h4>
+          <p>One line starts it, and the agent takes every step, checks included, before it hands back.</p>
+          <Toward r={4} why="a written brief the agent follows" />
+        </div>
+      </div>
+      <div className="row">
+        <button className="btn pri" onClick={show}>
+          See the draft skill
+        </button>
+        <span className="mute fd-note">AIQ writes the draft from your sessions. You decide whether to save it.</span>
+      </div>
+    </section>
+  );
+}
+
+function LineCard({ l, i, copy }: { l: LineFind; i: number; copy: ReturnType<typeof useCopy> }) {
+  return (
+    <section className="card fd-line" aria-label={`Line to add: ${l.line}`}>
+      <p className="fd-eyebrow">
+        You said {l.said.length > 1 ? "these" : "this"} {l.times} times, on {l.days} days
+      </p>
+      <p className="fd-said">{l.said.map((s) => `"${s}"`).join(" · ")}</p>
+      <p className="fd-lbl">Line to add</p>
+      <p className="fd-add">{l.line}</p>
+      <div className="row">
+        <button className="btn pri" onClick={() => copy.copy(`l-${i}`, l.line, "Line copied. Paste it into your instructions file.")}>
+          {copy.done === `l-${i}` ? "Copied" : "Copy line"}
+        </button>
+      </div>
+      {l.next_steps ? (
+        <Toward r={3} why="the agent finishes the whole job without waiting for you" />
+      ) : (
+        <Toward r={4} why="an instructions file the agent reads every time" />
+      )}
+    </section>
+  );
+}
+
+function BestCard({ b, copy, open }: { b: BestFind; copy: ReturnType<typeof useCopy>; open: (id: string) => void }) {
+  const [shown, setShown] = useState(false);
+  const total = b.clean + b.lower;
+  return (
+    <section className="card fd-best" aria-labelledby={`b-${b.job}-${b.task_type}`}>
+      <p className="fd-eyebrow">{b.label}</p>
+      <h3 id={`b-${b.job}-${b.task_type}`}>
+        {b.clean} of your {total} tasks of this kind went well in one go.
+      </h3>
+      <p className="mute">Handed over whole, with no corrections. The other {b.lower} needed more steering.</p>
+      <div className="fd-bar" role="img" aria-label={`${b.clean} of ${total}`}>
+        <span style={{ width: `${(100 * b.clean) / total}%` }} />
+      </div>
+      {b.had.length > 0 && (
+        <>
+          <p className="fd-lbl">What your best prompt had</p>
+          <ul className="fd-flow plain">
+            {b.had.map((h) => (
+              <li key={h}>{h}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {shown && <pre className="fd-draft">{b.prompt}</pre>}
+      <div className="row">
+        <button className="btn pri" onClick={() => copy.copy(`b-${b.task_id}`, b.prompt, "Prompt copied. Change the task details before you send it.")}>
+          {copy.done === `b-${b.task_id}` ? "Copied" : "Copy it as a starter"}
+        </button>
+        <button className="btn" aria-expanded={shown} onClick={() => setShown(!shown)}>
+          {shown ? "Hide the prompt" : "Show the prompt"}
+        </button>
+        <button className="btnlink" onClick={() => open(b.task_id)}>
+          Open the task
+        </button>
+      </div>
+      <Toward r={3} why="hand over the whole outcome, as you did here" />
+    </section>
+  );
+}
+
+export function Found(ctx: Ctx) {
+  const { snap, openTask, announce } = ctx;
+  const f = snap.found;
+  const copy = useCopy(announce);
+  const [draft, setDraft] = useState<SkillFind | null>(null);
+  const none = f.skills.length === 0 && f.lines.length === 0 && f.best.length === 0;
+  const [top, ...more] = f.skills;
+  return (
+    <div className="page">
+      <Banners {...ctx} />
+      <header className="group">
+        <Title>Found for you</Title>
+        <p className="mute">
+          Recently, AIQ noticed things in your own sessions from the last {f.window_days} days that you could save once and reuse. AIQ never changes your
+          files: copy what you want to keep.
+        </p>
+      </header>
+      {none && (
+        <section className="card" aria-labelledby="fd-none">
+          <h2 id="fd-none">Nothing to save yet.</h2>
+          <p className="mute">
+            AIQ looks for steps you repeat in {f.skill_min} sessions on {f.skill_days} different days, a follow-up you type {f.line_min} times on{" "}
+            {f.line_days} days, and a kind of task you once handed over whole. It read {plural(f.sessions_read, "session")}
+            {f.sessions_read > 0 && f.sessions_with_steps < f.sessions_read
+              ? `; the agent's steps were recorded in ${f.sessions_with_steps} of them`
+              : ""}
+            .
+          </p>
+        </section>
+      )}
+      {top && (
+        <section className="group" aria-labelledby="fd-skills">
+          <h2 id="fd-skills">Skills you could save</h2>
+          <p className="mute">
+            <b>A skill is steps you repeat, written down once.</b> Next time you name the skill, and the agent follows the steps on its own.
+          </p>
+          <SkillCard s={top} show={() => setDraft(top)} />
+          {more.length > 0 && (
+            <section className="card" aria-label="More skills you could save">
+              <p className="fd-eyebrow">More skills you could save</p>
+              <ul className="fd-rows">
+                {more.map((s) => (
+                  <li key={s.slug}>
+                    <span>{s.name}</span>
+                    <span className="mute">{plural(s.sessions, "session")}</span>
+                    <button className="btnlink" onClick={() => setDraft(s)}>
+                      See the draft
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </section>
+      )}
+      {f.lines.length > 0 && (
+        <section className="group" aria-labelledby="fd-lines">
+          <h2 id="fd-lines">Lines for your instructions file</h2>
+          <p className="mute">Things you keep telling the agent by hand. Put them in your instructions file once and the agent reads them every time.</p>
+          <div className="fd-pair">
+            {f.lines.map((l, i) => (
+              <LineCard key={l.line} l={l} i={i} copy={copy} />
+            ))}
+          </div>
+        </section>
+      )}
+      {f.best.length > 0 && (
+        <section className="group" aria-labelledby="fd-best">
+          <h2 id="fd-best">Your own best examples</h2>
+          <p className="mute">Kinds of task where you once handed the whole job over, while most still need steering. Your own prompt is the best starting point.</p>
+          {f.best.map((b) => (
+            <BestCard key={b.task_id} b={b} copy={copy} open={openTask} />
+          ))}
+        </section>
+      )}
+      <p className="mute fd-foot">Found on this computer from your own sessions. Nothing is saved or shared unless you choose to.</p>
+      {draft && <Draft s={draft} onClose={() => setDraft(null)} copy={copy} open={openTask} />}
+    </div>
+  );
+}

@@ -53,9 +53,17 @@ pub fn brief_may_change(fact_set_version: &str, facts_json: &str, reprompts: u32
 /// r5: an F6 the runs disagree on counts as checked as well. A kept judgment the split held down is analyzed again
 /// inside `CHECK_ASSUMED_WINDOW_MS` (`split_check_may_change`); the stored facts can't re-place it without a call,
 /// because the model's own potential rung and gap are not stored.
-pub const RUBRIC_VERSION: &str = "r5";
+/// r6 (whole-product review R, 2026-12-11): the evidence, gap and blockers come from the run whose rung was kept;
+/// runs two or more rungs apart are not sure. Neither needs a re-analysis: both read the runs' own answers, which are
+/// not stored, so they reach a task when it is next analyzed. Two of the review's changes were measured on both
+/// recordings and left out. "Delegated starts from Directed" moved h08 and m03 (Delegated and above by their labels)
+/// down to Assisted, because the model reads "goal stated" as no where it reads "whole outcome with done criteria" as
+/// yes. A 0.8 bar on "not checked" moved nothing on Claude's answers and lifted Copilot's k14 (a short ask used as
+/// is, Assisted by its label, "no" at 0.65 from both runs) to Delegated: exact 34 to 33 of 49. Both wait for the prompt
+/// change in the register's open row P-59.
+pub const RUBRIC_VERSION: &str = "r6";
 /// Judgments of these rubric versions stay current unless `rubric_changes`.
-pub const RUBRIC_VERSIONS_KEPT: [&str; 4] = ["r1", "r2", "r3", "r4"];
+pub const RUBRIC_VERSIONS_KEPT: [&str; 5] = ["r1", "r2", "r3", "r4", "r5"];
 
 /// Whether a kept judgment could place differently under the current rubric. r1 differs from r2 only where F6
 /// was unknown, undisputed, at `F6_HEDGED_THRESHOLD` or more, after a re-prompt (the stored F6 has no value when
@@ -1435,6 +1443,17 @@ pub fn place(runs: &[Response], log: &LogFacts, same_job_recent: u32) -> (Facts,
     });
 
     let model_rung = runs.iter().map(|r| r.current_rung).min().unwrap_or(1);
+    // r6: the run whose rung was kept speaks for the task (its evidence, gap and blockers), not always the first.
+    let kept = runs.iter().position(|r| r.current_rung == model_rung).unwrap_or(0);
+    let top = runs.iter().map(|r| r.current_rung).max().unwrap_or(model_rung);
+    if top >= model_rung + 2 {
+        uncertain = true;
+        notes.push(format!(
+            "The two analysis runs read this as {} and {}, so AIQ isn't sure of the rung.",
+            rung_name(model_rung),
+            rung_name(top)
+        ));
+    }
     let fl = floor(&facts);
     let mut r = model_rung.max(fl);
     if fl > model_rung {
@@ -1474,7 +1493,7 @@ pub fn place(runs: &[Response], log: &LogFacts, same_job_recent: u32) -> (Facts,
     if potential == 5 && same_job_recent < FACTORY_REPEATS {
         potential = current;
     }
-    let blockers: Vec<String> = runs[0].blockers.clone();
+    let blockers: Vec<String> = runs[kept].blockers.clone();
     let blocked = potential > current && !blockers.is_empty();
     if blocked {
         potential = current;
@@ -1491,8 +1510,8 @@ pub fn place(runs: &[Response], log: &LogFacts, same_job_recent: u32) -> (Facts,
     let ceiling = runs.iter().map(|x| x.ceiling_rung).max().unwrap_or(potential).max(potential);
     let coachable =
         !uncertain && state == State::Judged && potential > current && potential_confidence >= COACH_THRESHOLD;
-    let gap = if potential > current { runs[0].gap.clone() } else { String::new() };
-    let mut evidence = runs[0].evidence.clone();
+    let gap = if potential > current { runs[kept].gap.clone() } else { String::new() };
+    let mut evidence = runs[kept].evidence.clone();
     evidence.extend(notes.iter().cloned());
     (
         facts,
@@ -2151,6 +2170,31 @@ mod tests {
         assert!(check_system().contains(line));
     }
 
+    /// r6: the evidence, gap and blockers come from the run whose rung was kept, not from the first run. Case h16 showed
+    /// a next step written for Orchestrated to Factory on a task placed at Delegated.
+    #[test]
+    fn the_kept_runs_words_are_shown() {
+        let mut high = run(4);
+        high.evidence = vec!["You split the work across agents.".into()];
+        high.gap = "Save the workflow so others can run it.".into();
+        let low = run(3);
+        let p = place(&[high, low], &agent_edit_log(), 0).1;
+        assert_eq!(p.current, 3);
+        assert_eq!(p.gap, "Give the agent a written spec.");
+        assert_eq!(p.evidence[0], "You handed the agent the failing test.");
+        assert!(!p.uncertain, "one rung apart is the lower rung, still sure");
+    }
+
+    /// r6: runs two or more rungs apart are not sure; before r6 the lower rung read as sure.
+    #[test]
+    fn runs_two_rungs_apart_are_not_sure() {
+        let p = place(&[run(1), run(3)], &agent_edit_log(), 0).1;
+        assert!(p.uncertain, "{:?}", p.notes);
+        assert_eq!(p.state, State::Uncertain);
+        assert!(!p.coachable);
+        assert!(p.notes.iter().any(|n| n.contains("Assisted and Delegated")), "{:?}", p.notes);
+    }
+
     /// r5: a kept judgment held down by a split F6 is read again; a split that did not lower the rung, a told F6 or a
     /// judgment at r5 is left alone.
     #[test]
@@ -2161,7 +2205,7 @@ mod tests {
         let held = r#"["Not Directed: AIQ couldn't tell whether the output was checked before use."]"#;
         // One row per kept rubric, so a rubric cannot join the kept list without saying what its judgments do
         // (DC-175: the rule read "not today's rubric", which the next rubric would have widened to r5).
-        let read_again = [("r1", true), ("r2", true), ("r3", true), ("r4", true)];
+        let read_again = [("r1", true), ("r2", true), ("r3", true), ("r4", true), ("r5", false)];
         assert_eq!(read_again.map(|(r, _)| r), RUBRIC_VERSIONS_KEPT, "a kept rubric needs a row here");
         for (rubric, again) in read_again {
             assert_eq!(split_check_may_change(rubric, &f6(true), held), again, "{rubric}");

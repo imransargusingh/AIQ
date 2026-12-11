@@ -164,7 +164,9 @@ def build() -> str:
       "files, a spec or plan file was named, a sub-agent ran, and the agent ran the checks.\n")
     w("When AIQ can't tell whether a need was met, the task drops one rung and is marked Uncertain. It drops only "
       "once for that need: the rung below that needs the same thing is not lowered again for it. A need that is "
-      "clearly missing lowers every rung that needs it.\n")
+      "clearly missing lowers every rung that needs it. When the two analysis runs place the task two or more rungs "
+      "apart, AIQ keeps the lower rung and marks the task Uncertain. The evidence and the next step shown are the "
+      "ones from the run whose rung was kept.\n")
     w("- **Assisted (1).** Where every task starts. No needs.")
     w("- **Directed (2).** The request stated a goal, the context and the limits. AIQ assumes you checked the "
       "output before using it, even when the task doesn't show the check. Only a task that clearly shows the output "

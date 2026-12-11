@@ -162,6 +162,17 @@ fn main() {
     }
     std::fs::write(out.join("hard-tasks.json"), serde_json::to_string_pretty(&pages).unwrap()).unwrap();
 
+    // Found for you: a repeated way of working, a repeated reminder, an own best example (example data only).
+    let fd = Paths::at(&tmp.join("found"));
+    seed::found(&fd);
+    aiq_core::control::finish_setup(&fd).unwrap();
+    let mut f = aiq_home::snapshot(&fd, &pack, now);
+    f.status.core = true;
+    f.status.core_state = aiq_home::CoreState::Running;
+    f.status.read_ms = 12;
+    assert!(!f.found.skills.is_empty() && !f.found.lines.is_empty() && !f.found.best.is_empty(), "every find");
+    write(&out, "found", &f);
+
     let empty = Paths::at(&tmp.join("empty"));
     let mut e = aiq_home::snapshot(&empty, &pack, now);
     e.status.core = true;

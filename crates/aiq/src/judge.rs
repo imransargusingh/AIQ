@@ -729,6 +729,22 @@ fn check_assumed(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
             || rung::split_check_may_change(&j.rubric_version, &j.facts, &j.placement))
 }
 
+/// The note `judge_task` stores when only one of two analysis runs answered.
+pub const ONE_RUN_NOTE: &str = "Only one of the two analysis runs answered, so AIQ marks this uncertain.";
+/// How long a task with one answer of two waits before AIQ asks again (review R: it stayed Uncertain for good).
+pub const ONE_RUN_RETRY_MS: i64 = 6 * 60 * 60 * 1000;
+
+/// One of the two runs answered: asked again once, after `ONE_RUN_RETRY_MS`. A judgment that was itself that
+/// second try says so in its read record (`one_run_retried`) and is kept, so a tool that keeps failing one call
+/// costs two more calls per task, not two a day.
+fn one_run(j: &JudgmentRow, now_ms: i64) -> bool {
+    let retried = serde_json::from_str::<serde_json::Value>(&j.read)
+        .ok()
+        .and_then(|v| v.get("one_run_retried").and_then(serde_json::Value::as_bool))
+        .unwrap_or(false);
+    !retried && j.placement.contains(ONE_RUN_NOTE) && now_ms - j.judged_utc_ms >= ONE_RUN_RETRY_MS
+}
+
 /// When AIQ began reading the GitHub Copilot app's prompts as the person's words (DC-168, 2026-12-05 00:00 UTC).
 pub const APP_WORDS_FROM_MS: i64 = 1_796_428_800_000;
 
@@ -741,20 +757,65 @@ fn read_app_blocks(t: &TaskRow, j: &JudgmentRow) -> bool {
     t.client.as_deref() == Some(aiq_core::copilot_log::APP_CLIENT) && j.judged_utc_ms < APP_WORDS_FROM_MS
 }
 
-/// The task has a prompt its analysis did not read: it grew after it was analyzed (DC-073, a turn end now keeps a
-/// task open, so a continuation joins the task it continues). A judgment with no `keys` (none stored today) is kept.
-fn grew(t: &TaskRow, j: &JudgmentRow) -> bool {
+/// The task's prompts are not the ones its analysis read: it grew after it was analyzed (DC-073, a turn end now keeps
+/// a task open, so a continuation joins the task it continues), or the task rule now splits off prompts it read
+/// (DC-206, a VS Code chat is its own task). A judgment with no `keys` (none stored today) is kept.
+fn members_changed(t: &TaskRow, j: &JudgmentRow) -> bool {
     let v: serde_json::Value = serde_json::from_str(&j.read).unwrap_or_default();
     let Some(keys) = v.get("keys").and_then(serde_json::Value::as_array) else { return false };
     let read: HashSet<&str> = keys.iter().filter_map(serde_json::Value::as_str).collect();
-    t.members.iter().any(|(k, _)| !read.contains(k.as_str()))
+    let now: HashSet<&str> = t.members.iter().map(|(k, _)| k.as_str()).collect();
+    // Either way: a prompt the analysis did not read, or one it read that is no longer the task's (the task rule
+    // split it off, DC-206). The analysis described other prompts than the task has.
+    read != now
+}
+
+/// An imported task's analysis from before `first_ms` was stored: the store can't tell whether its task's first prompt
+/// moved (review K). Checked once in the run (`stamp_first`), with no model call when the prompts read the same.
+fn unstamped_import(t: &TaskRow, j: &JudgmentRow) -> bool {
+    t.task_id.starts_with("import:")
+        && serde_json::from_str::<serde_json::Value>(&j.read).ok().is_some_and(|v| v.get("first_ms").is_none())
+}
+
+/// `unstamped_import`: when today's prompts are the ones the analysis read (same count, same characters; a count the
+/// record lacks is not compared), the same
+/// analysis with the first prompt's time added; None when they differ, so the task is analyzed again.
+fn stamp_first(t: &TaskRow, j: &JudgmentRow, turns: &[Turn]) -> Option<JudgmentRow> {
+    let mut v: serde_json::Value = serde_json::from_str(&j.read).ok()?;
+    let n = |k: &str| v.get(k).and_then(serde_json::Value::as_u64);
+    // A record with neither count (none written since `prompts` and `chars` were added) is kept as it was.
+    let same_count = n("prompts").is_none_or(|p| p == turns.len() as u64);
+    let chars: usize = turns.iter().map(|x| x.prompt.len()).sum();
+    let same_chars = n("chars").is_none_or(|c| c == chars as u64);
+    if !(same_count && same_chars) {
+        return None;
+    }
+    v["first_ms"] = serde_json::json!(t.first_ms);
+    Some(JudgmentRow { judgment_id: uuid::Uuid::now_v7().to_string(), read: v.to_string(), ..j.clone() })
+}
+
+/// The task was analyzed while its agent was still on the last prompt's turn (read record `turn_open`, P-56: a turn past
+/// `RUNNING_TURN_MAX_MS`), and that turn has ended since: analyzed once more, on the whole turn. The new analysis
+/// records the turn as ended, so it is not asked a third time.
+fn turn_ended_after(t: &TaskRow, j: &JudgmentRow) -> bool {
+    let v: serde_json::Value = serde_json::from_str(&j.read).unwrap_or_default();
+    let open_then = v.get("turn_open").and_then(serde_json::Value::as_bool).unwrap_or(false);
+    // Event time against event time (the turn end the analysis saw), never against the analysis's wall clock.
+    let seen = v.get("turn_end_ms").and_then(serde_json::Value::as_i64);
+    open_then && t.last_stop_ms.is_some_and(|s| seen.is_none_or(|x| s > x))
 }
 
 /// Whether a task's stored analysis goes back to the model. One rule for the background queue and for one task
 /// asked by id (`--task`): each spelled the four parts out for itself, and the second lacked `read_app_blocks`
 /// (DC-175).
 fn analyzed_again(t: &TaskRow, j: &JudgmentRow, now_ms: i64) -> bool {
-    !current_version(j) || grew(t, j) || check_assumed(t, j, now_ms) || read_app_blocks(t, j)
+    !current_version(j)
+        || members_changed(t, j)
+        || check_assumed(t, j, now_ms)
+        || read_app_blocks(t, j)
+        || one_run(j, now_ms)
+        || unstamped_import(t, j)
+        || turn_ended_after(t, j)
 }
 
 /// Tasks to judge now, best first: closed, not judged at the current versions, not waiting out a retry,
@@ -772,7 +833,7 @@ pub fn queue<'a>(
     let fails = aiq_home::retries(calls, |id| judged.get(id).map(|j| j.judged_utc_ms));
     let mut q: Vec<(u8, &TaskRow)> = tasks
         .iter()
-        .filter(|t| t.last_ms + idle_gap_ms < now_ms)
+        .filter(|t| t.closed(idle_gap_ms, now_ms))
         // Only this computer's tasks: another computer analyzes its own (sync).
         .filter(|t| t.computer.is_none())
         .filter(|t| provider_for(&t.tool).is_some_and(|p| only.is_none_or(|o| o == p)))
@@ -809,7 +870,7 @@ pub fn queue_here<'a>(
     let elsewhere = store.analyzed_elsewhere(now_ms - ELSEWHERE_HEARD_WITHIN_MS).unwrap_or_default();
     queue(tasks, judged, calls, now_ms, idle_gap_ms, only)
         .into_iter()
-        .filter(|t| !elsewhere.contains(&t.task_id) || judged.get(&t.task_id).is_some_and(|j| grew(t, j)))
+        .filter(|t| !elsewhere.contains(&t.task_id) || judged.get(&t.task_id).is_some_and(|j| members_changed(t, j)))
         .collect()
 }
 
@@ -1111,7 +1172,7 @@ pub fn judge_task(
         p.uncertain = true;
         p.coachable = false;
         p.state = rung::State::Uncertain;
-        p.notes.push("Only one of the two analysis runs answered, so AIQ marks this uncertain.".into());
+        p.notes.push(ONE_RUN_NOTE.into());
         p.evidence.push(p.notes.last().cloned().unwrap_or_default());
     }
     let facts_json: serde_json::Map<String, Value> = facts
@@ -1126,11 +1187,20 @@ pub fn judge_task(
         .chain([("F3".to_owned(), json!({"value": facts.f3.map(|c| c.as_str()), "source": "log"}))])
         .collect();
     let chars: usize = turns.iter().map(|t| t.prompt.len()).sum();
+    // The second try of a task whose earlier analysis had one answer of two (`one_run`): not asked a third time.
+    let one_run_retried =
+        runs.len() < calls as usize && judged.get(&t.task_id).is_some_and(|j| j.placement.contains(ONE_RUN_NOTE));
     let read = json!({
+        "one_run_retried": one_run_retried,
+        "turn_open": t.open_turn(),
+        "turn_end_ms": t.last_stop_ms,
         "schema": SCHEMA,
         "account": provider_name,
         "prompts": turns.len(),
         "chars": chars,
+        // The first prompt's time this analysis read: an imported task's id is a place in its session, and the store
+        // drops an analysis whose task's first prompt moved (`Store::current_judgments`, review K).
+        "first_ms": t.first_ms,
         "actions": turns.iter().any(|t| t.actions.is_some()),
         "keys": t.members.iter().map(|(k, _)| k).collect::<Vec<_>>(),
         "sent_chars": rung::SYSTEM.len() + user.len(),
@@ -1237,7 +1307,7 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
         None => queue_here(r.store, &tasks, &judged, &calls, r.now.utc_ms, gap, r.only),
         Some(id) => tasks
             .iter()
-            .filter(|t| t.task_id == id && t.last_ms + gap < r.now.utc_ms && provider_for(&t.tool).is_some())
+            .filter(|t| t.task_id == id && t.closed(gap, r.now.utc_ms) && provider_for(&t.tool).is_some())
             .filter(|t| judged.get(&t.task_id).is_none_or(|j| analyzed_again(t, j, r.now.utc_ms)))
             .collect(),
     };
@@ -1293,7 +1363,22 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
             rep.skipped_no_text += 1;
             continue;
         }
-        if let Some(row) = judged_now.get(&t.task_id).and_then(|j| restamp(j, &rung::log_facts(&turns))) {
+        let stamped = judged_now
+            .get(&t.task_id)
+            .filter(|j| unstamped_import(t, j) && current_version(j) && !members_changed(t, j))
+            .and_then(|j| stamp_first(t, j, &turns));
+        if let Some(row) = stamped {
+            r.store.insert_judgment(&row).map_err(|e| e.to_string())?;
+            judged_now.insert(t.task_id.clone(), row);
+            rep.restamped += 1;
+            continue;
+        }
+        // A restamp of an unstamped imported analysis is a stamp too, so the next pass doesn't check it again.
+        let restamped = judged_now
+            .get(&t.task_id)
+            .and_then(|j| restamp(j, &rung::log_facts(&turns)))
+            .and_then(|row| if unstamped_import(t, &row) { stamp_first(t, &row, &turns) } else { Some(row) });
+        if let Some(row) = restamped {
             r.store.insert_judgment(&row).map_err(|e| e.to_string())?;
             judged_now.insert(t.task_id.clone(), row);
             rep.restamped += 1;
@@ -2981,7 +3066,14 @@ mod tests {
         }
     }
 
+    /// A typed prompt, and the agent's turn end a moment later, as the hooks send them: a prompt whose turn never
+    /// ends is a turn still running (P-56, `prompt_running`).
     fn prompt(s: &mut Store, id: &str, surface: &str, session: &str, at: i64, text: &str) {
+        prompt_running(s, id, surface, session, at, text);
+        turn_end(s, id, surface, session, at + 1);
+    }
+
+    fn prompt_running(s: &mut Store, id: &str, surface: &str, session: &str, at: i64, text: &str) {
         s.insert_event(
             &NewEvent {
                 event_id: id,
@@ -2995,6 +3087,28 @@ mod tests {
                 prompt_chars: Some(text.len() as i64),
                 payload_meta: "{}",
                 text: Some(text),
+                client: None,
+            },
+            at,
+        )
+        .unwrap();
+    }
+
+    fn turn_end(s: &mut Store, prompt_id: &str, surface: &str, session: &str, at: i64) {
+        let id = format!("{prompt_id}-stop");
+        s.insert_event(
+            &NewEvent {
+                event_id: &id,
+                surface,
+                session,
+                kind: "stop",
+                ts_utc_ms: at,
+                prompt_id: None,
+                trace_id: None,
+                collector_version: "t",
+                prompt_chars: None,
+                payload_meta: "{}",
+                text: None,
                 client: None,
             },
             at,
@@ -3077,6 +3191,75 @@ mod tests {
             task: None,
         })
         .unwrap()
+    }
+
+    fn go_at(e: &Env, claude: &dyn Provider, copilot: &dyn Provider, now_ms: i64) -> Report {
+        run(&Run {
+            store: &e.store,
+            paths: &e.paths,
+            homes: &e.homes,
+            claude,
+            copilot,
+            copilot_second: None,
+            now: Now { utc_ms: now_ms, offset_min: 0 },
+            max: None,
+            only: None,
+            task: None,
+        })
+        .unwrap()
+    }
+
+    /// Whether the background pass at `now_ms` would analyze task `id`.
+    fn queued_at(e: &Env, id: &str, now_ms: i64) -> bool {
+        let pack = aiq_core::pack::parse(aiq_core::pack::BUNDLED_TOML).unwrap();
+        let tasks = aiq_home::own_tasks(&e.store, &pack, 0).unwrap();
+        let judged = e.store.current_judgments().unwrap();
+        queue(&tasks, &judged, &[], now_ms, pack.idle_gap_min as i64 * 60_000, None).iter().any(|t| t.task_id == id)
+    }
+
+    /// P-56: the queue called a task finished 30 minutes after its last prompt while its agent still worked, so a
+    /// long run was analyzed on the part written so far. It now waits for the turn end, as Right now does (DC-197).
+    #[test]
+    fn a_turn_still_running_is_not_analyzed_until_it_ends() {
+        let mut e = env();
+        prompt_running(&mut e.store, "run1", "claude-code", "long", NOW - 40 * MIN, "migrate the billing service");
+        assert!(!queued_at(&e, "run1", NOW), "40 minutes into a running turn");
+        assert!(!queued_at(&e, "run1", NOW + 4 * 60 * MIN), "still running after four hours");
+        turn_end(&mut e.store, "run1", "claude-code", "long", NOW + 4 * 60 * MIN);
+        assert!(!queued_at(&e, "run1", NOW + 4 * 60 * MIN + MIN), "the turn just ended: one idle gap first");
+        assert!(queued_at(&e, "run1", NOW + 4 * 60 * MIN + 31 * MIN));
+        // A turn whose end never comes (a window closed mid-turn) is analyzed after the running-turn ceiling.
+        prompt_running(&mut e.store, "lost", "claude-code", "closed", NOW - 6 * 60 * MIN - MIN, "tidy the logs");
+        assert!(queued_at(&e, "lost", NOW));
+    }
+
+    /// P-56: a turn that ran past the ceiling was analyzed while running; when it ends, the task is analyzed once more
+    /// on the whole turn, and not a third time.
+    #[test]
+    fn a_turn_analyzed_while_running_is_analyzed_again_once_when_it_ends() {
+        let mut e = env();
+        prompt_running(
+            &mut e.store,
+            "run2",
+            "claude-code",
+            "marathon",
+            NOW - 7 * 60 * MIN,
+            "port the reports to the new API",
+        );
+        let (c, p) = (Fake::ok(2), Fake::ok(2));
+        go_at(&e, &c, &p, NOW);
+        let first = e.store.current_judgments().unwrap()["run2"].clone();
+        assert!(first.read.contains(r#""turn_open":true"#), "{}", first.read);
+        assert!(!queued_at(&e, "run2", NOW + 10 * MIN), "nothing new yet");
+        turn_end(&mut e.store, "run2", "claude-code", "marathon", NOW + 60 * MIN);
+        let later = NOW + 60 * MIN + 31 * MIN;
+        assert!(queued_at(&e, "run2", later), "the turn ended after its analysis");
+        let (c, p) = (Fake::ok(2), Fake::ok(2));
+        go_at(&e, &c, &p, later);
+        let second = e.store.current_judgments().unwrap()["run2"].clone();
+        assert!(second.read.contains(&format!(r#""turn_end_ms":{}"#, NOW + 60 * MIN)), "{}", second.read);
+        assert!(second.read.contains(r#""turn_open":false"#), "{}", second.read);
+        assert!(!queued_at(&e, "run2", later + 10 * 24 * 60 * MIN), "not a third time");
     }
 
     /// A Claude Code whose sign-in check answers, and whose analysis calls are never needed by the test.
@@ -3170,6 +3353,84 @@ mod tests {
         let judged = e.store.current_judgments().unwrap();
         assert_eq!(judged.len(), 4, "three live tasks and one imported; the second copy of sv is not analyzed");
         assert!(judged.keys().all(|k| !k.starts_with("import:copilot-cli:sv")));
+    }
+
+    /// Review K: an imported task's id is its first prompt's place in the session. When a reader change stopped
+    /// counting an earlier turn, later prompts moved up a place and an analysis sat on another task ("why does the
+    /// nightly job time out" showed the analysis of "write the release notes"), never analyzed again.
+    #[test]
+    fn an_analysis_whose_imported_prompt_moved_is_dropped_and_the_task_analyzed_again() {
+        let e = env();
+        let mut store = Store::open(&e.paths.db()).unwrap();
+        let at = NOW - 3 * DAY_MS;
+        let ev = |ts: i64, text: &str| ImportedEvent {
+            kind: "prompt".into(),
+            ts_utc_ms: Some(ts),
+            text: Some(text.into()),
+            actions: None,
+            mode: None,
+        };
+        let session = |sid: &str, events: Vec<ImportedEvent>| ImportedSession {
+            tool: "copilot-cli".into(),
+            source_session_id: sid.into(),
+            source_mtime_ms: 1,
+            folder: "/repo".into(),
+            started_utc_ms: Some(at),
+            human_turns: events.len() as u32,
+            non_interactive: None,
+            template_key: None,
+            outcome: "imported".into(),
+            why: String::new(),
+            client: None,
+            events,
+        };
+        let (night, notes, docs) = ("why does the nightly job time out", "write the release notes", "update the docs");
+        let three = |sid: &str| {
+            session(
+                sid,
+                vec![ev(at, "nightly summary run"), ev(at + 2 * 60 * MIN, night), ev(at + 4 * 60 * MIN, notes)],
+            )
+        };
+        store.put_import_session("r1", &three("mv")).unwrap();
+        store.put_import_session("r1", &three("lg")).unwrap();
+        store.put_import_session("r1", &session("ok", vec![ev(at, docs)])).unwrap();
+        let read = |first: Option<i64>, text: &str| match first {
+            Some(ms) => format!(r#"{{"prompts":1,"chars":{},"first_ms":{ms}}}"#, text.len()),
+            None => format!(r#"{{"prompts":1,"chars":{}}}"#, text.len()),
+        };
+        let row = |id: &str, read: String| JudgmentRow { origin: "imported".into(), read, ..stored(id) };
+        // mv: an analysis that names its first prompt's time. lg and ok: older analyses that don't.
+        e.store.insert_judgment(&row("import:copilot-cli:mv:1", read(Some(at + 2 * 60 * MIN), night))).unwrap();
+        e.store.insert_judgment(&row("import:copilot-cli:lg:1", read(None, night))).unwrap();
+        e.store.insert_judgment(&row("import:copilot-cli:ok:0", read(None, docs))).unwrap();
+        assert!(e.store.current_judgments().unwrap().contains_key("import:copilot-cli:mv:1"));
+
+        // A reader change: the first turn no longer counts, so seq 1 is now the release notes.
+        store
+            .put_import_session("r2", &session("mv", vec![ev(at + 2 * 60 * MIN, night), ev(at + 4 * 60 * MIN, notes)]))
+            .unwrap();
+        store
+            .put_import_session("r2", &session("lg", vec![ev(at + 2 * 60 * MIN, night), ev(at + 4 * 60 * MIN, notes)]))
+            .unwrap();
+        let judged = e.store.current_judgments().unwrap();
+        assert!(!judged.contains_key("import:copilot-cli:mv:1"), "the analysis of another prompt is not this task's");
+        assert!(judged.contains_key("import:copilot-cli:lg:1"), "an older analysis can't tell by itself");
+
+        let (c, p) = (Fake::ok(2), Fake::ok(2));
+        let rep = go(&e, &c, &p, None);
+        let asked: BTreeSet<String> = e.store.judge_calls_since(0).unwrap().into_iter().map(|c| c.task_id).collect();
+        assert!(asked.contains("import:copilot-cli:mv:1"), "{asked:?}");
+        assert!(asked.contains("import:copilot-cli:lg:1"), "its prompts differ from what it read: {asked:?}");
+        assert!(!asked.contains("import:copilot-cli:ok:0"), "same prompt: kept, with no model call: {asked:?}");
+        assert!(rep.restamped >= 1, "{rep:?}");
+        let now = e.store.current_judgments().unwrap();
+        for id in ["import:copilot-cli:mv:1", "import:copilot-cli:lg:1", "import:copilot-cli:ok:0"] {
+            assert!(now[id].read.contains(r#""first_ms":"#), "{id}: {}", now[id].read);
+        }
+        // A second pass asks nothing.
+        let (c, p) = (Fake::ok(2), Fake::ok(2));
+        go(&e, &c, &p, None);
+        assert_eq!(c.calls() + p.calls(), 0);
     }
 
     #[test]
@@ -3573,6 +3834,7 @@ mod tests {
             judgment: None,
             session: "s".into(),
             members: vec![],
+            last_stop_ms: None,
             computer: None,
             client: None,
             so_far: None,
@@ -3613,6 +3875,7 @@ mod tests {
             judgment: None,
             session: id.into(),
             members: vec![],
+            last_stop_ms: None,
             computer: None,
             client: client.map(str::to_owned),
             so_far: None,
@@ -3751,6 +4014,7 @@ mod tests {
                 at,
             )
             .unwrap();
+            turn_end(s, id, surface, id, at + 1);
         };
         let f6 = |disputed: bool| {
             format!(r#"{{"F6":{{"value":null,"confidence":0.4,"source":"model","disputed":{disputed}}}}}"#)
@@ -3816,6 +4080,14 @@ mod tests {
                 "grew",
                 "claude-code",
                 JudgmentRow { read: r#"{"keys":["an-earlier-prompt"]}"#.into(), ..stored("grew") },
+                true,
+            ),
+            // DC-206: the analysis read a prompt the task rule now gives another task (a VS Code chat is its own
+            // task): it described more than the task has, so it is asked again.
+            (
+                "shrank",
+                "claude-code",
+                JudgmentRow { read: r#"{"keys":["shrank","a-prompt-of-another-chat"]}"#.into(), ..stored("shrank") },
                 true,
             ),
             // Stamped before `APP_WORDS_FROM_MS`, like every stored row here; only this task ran in the app.
@@ -3903,6 +4175,45 @@ mod tests {
         }
     }
 
+    /// Review R: a task whose analysis had one answer of two stayed Uncertain for good. It is asked again once, after
+    /// `ONE_RUN_RETRY_MS`; a second one-answer analysis (`one_run_retried`) is kept.
+    #[test]
+    fn one_answer_of_two_is_asked_again_once() {
+        let t = TaskRow {
+            task_id: "t".into(),
+            tool: "copilot-cli".into(),
+            folder: None,
+            first_ms: NOW - 100 * DAY_MS,
+            last_ms: NOW - 100 * DAY_MS,
+            prompts: 1,
+            origin: "live",
+            job: None,
+            rung: None,
+            judgment: None,
+            session: "s".into(),
+            members: vec![],
+            last_stop_ms: None,
+            computer: None,
+            client: None,
+            so_far: None,
+        };
+        let j = |read: &str| JudgmentRow {
+            judged_utc_ms: NOW,
+            placement: json!([ONE_RUN_NOTE]).to_string(),
+            read: read.into(),
+            ..stored("t")
+        };
+        let first = j(r#"{"prompts":1,"reprompts":0,"one_run_retried":false}"#);
+        assert!(!analyzed_again(&t, &first, NOW + ONE_RUN_RETRY_MS - 1), "waits");
+        assert!(analyzed_again(&t, &first, NOW + ONE_RUN_RETRY_MS), "asked again");
+        let old_read = j(r#"{"prompts":1,"reprompts":0}"#);
+        assert!(analyzed_again(&t, &old_read, NOW + ONE_RUN_RETRY_MS), "a judgment from before the field");
+        let retried = j(r#"{"prompts":1,"reprompts":0,"one_run_retried":true}"#);
+        assert!(!analyzed_again(&t, &retried, NOW + 10 * ONE_RUN_RETRY_MS), "asked once, not every six hours");
+        let both = JudgmentRow { judged_utc_ms: NOW, ..stored("t") };
+        assert!(!analyzed_again(&t, &both, NOW + 10 * ONE_RUN_RETRY_MS), "two answers: kept");
+    }
+
     /// DC-055: a try is two calls, and the first failed try waits 1 hour (the call count skipped to 6 hours). A
     /// missing tool never counts against a task.
     #[test]
@@ -3920,6 +4231,7 @@ mod tests {
             judgment: None,
             session: "s".into(),
             members: vec![],
+            last_stop_ms: None,
             computer: None,
             client: None,
             so_far: None,
@@ -4106,6 +4418,7 @@ mod tests {
             judgment: None,
             session: "s".into(),
             members: vec![],
+            last_stop_ms: None,
             computer: None,
             client: None,
             so_far: None,
