@@ -49,7 +49,7 @@ fn ensure_core(paths: &Paths) -> bool {
         return true;
     }
     let _ = paths.ensure_dirs();
-    if crate::spawn::core_detached().is_err() {
+    if crate::spawn::start_core(&crate::spawn::core_way()).is_err() {
         return false;
     }
     let deadline = Instant::now() + Duration::from_secs(3);

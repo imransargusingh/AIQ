@@ -186,6 +186,16 @@ $s.Description = 'AIQ: your private AI usage coach'
 $s.Save()
 $record.shortcut = $lnk
 Write-Host "Added: Start menu shortcut $lnk"
+# A hook inside an app package (Claude Code in the Claude desktop app) starts the core by asking Explorer to open this,
+# so the core is not part of that app and is not closed when the app updates (DC-201). upgrade.ps1 writes it too.
+try {
+    $s = $shell.CreateShortcut((Join-Path $bin 'aiq-start-core.lnk'))
+    $s.TargetPath = Join-Path $bin 'aiq-home.exe'
+    $s.Arguments = '--start-core'
+    $s.WorkingDirectory = $bin
+    $s.WindowStyle = 7
+    $s.Save()
+} catch { }
 
 # 4. Record what this script changed, merged with any earlier record (a reinstall must not forget the first PATH add).
 $recFile = Join-Path $home_ 'windows-install.json'

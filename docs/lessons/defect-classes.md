@@ -95,6 +95,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-55 | DC-195 | That a Windows folder listing over Remote Desktop's drive link brings each file's size with it in a few trips is read from Rust's documentation of `DirEntry::metadata` (no extra system call on Windows), not measured on a Devbox. The laptop's file times will show it after the release: the Devbox's files should arrive about a minute apart again. | The drive link answers a listing one file at a time: a pass still grows with the history, though by one trip per file instead of two. |
 | P-56 | DC-197 | The analysis queue closes a task one idle gap after its last prompt or turn end, as Right now did: a turn still running past 30 minutes can be analyzed before its turn end records what the agent did, and a turn end with no new prompt does not send the task back for analysis. | A turn runs longer than 30 minutes and its edits come at the end: the task is analyzed from its earlier turns only. |
 | P-57 | DC-198 | AIQ home's open still does one job the core never does: connecting a tool installed after setup (`connect_new_tools`, `aiq install --new --yes`). A computer whose person never opens Home never connects Copilot or Claude Code installed later. | A person installs a second AI tool after setup and works without opening AIQ home: that tool's prompts are not collected. |
+| P-58 | DC-201 | Not yet seen on the laptop: that a core a Claude desktop app prompt starts through Explorer runs outside the Claude app (its "core started" line says `app_package=none`). AIQ home started from inside an app package still starts the core directly (`autostart::spawn_core`). | The next laptop core started by a Claude app prompt logs a Claude `app_package`, or a Claude app update closes the core again. |
 
 ---
 
@@ -3650,3 +3651,30 @@ an area, read its rows here: they are what earlier work knew and left.
   `copilot_status_line_says_a_sign_in_the_hourly_check_found_signed_out` (crates/aiq-core/tests/milestone_note.rs),
   and the e2e case for a banner with nothing waiting. The Home and status-line tests fail on ca7ae66.
 - **Rule:** a "can this run?" signal is measured on its own cadence, not only as a side effect of doing the work.
+
+### DC-201 — A background process started by a child of a packaged app belongs to that app
+- **Signature:** 2026-12-11 03:24:41Z, laptop, AIQ 0.1.93. Windows logged event 1002 ("aiq.exe stopped interacting with
+  Windows and was closed", hang type Quiesce, WER AppHangB1) and AIQ home restarted the core one second later. 40 s
+  before, the Claude desktop app (an MSIX package) began updating with ForceApplicationShutdownOption; at 03:24:35 its
+  update logged "TerminateApplications successful". aiq.log shows sync passes every 60 s, each 5 to 10 ms, up to the
+  close: the core was not stuck in its own work. Claude Code prompts in the Claude desktop app run AIQ's hook inside the
+  app's package, and the hook started the core as its own detached child, which Windows counts as part of the package
+  (measured 2026-11-01: such a core wrote into the package's redirected %LOCALAPPDATA%). Quiesce closes every process
+  of a package being updated.
+- **Why it survives:** `CREATE_BREAKAWAY_FROM_JOB` leaves a job, not an app package; the hook's start was tested only
+  from plain processes, and a core closed by an app update comes back at the next prompt or Home read, so it looked
+  like a rare freeze.
+- **Sweep:** every starter of the core. The hook (`maybe_start_core`) and the CLI's `ensure_core` now ask
+  `spawn::core_way`: inside an app package with `aiq-start-core.lnk` beside the exe, Explorer opens the shortcut
+  (AIQ home's start-only mode), as upgrade.ps1 has done since 11-08. install.ps1 now writes the shortcut too.
+  Sign-in (Run entry) and the updater already start outside any package. AIQ home's own start (`autostart::spawn_core`)
+  stays direct: Home is opened from the Start menu or by Explorer `open(P-58)`. The background analysis and label runs
+  the hook starts (`spawn::detached`) are short and end on their own `accepted(a run closed mid-call is retried by the
+  next run)`. The core now logs `app_package` on its "core started" line, and the hook counts `AIQ-CORE-START-EXPLORER`.
+- **Control (tests):** `a_starter_inside_an_app_package_starts_the_core_through_explorer` and
+  `a_plain_process_has_no_app_package` (crates/aiq-core/src/autostart.rs);
+  `a_hook_inside_the_claude_app_leaves_the_start_to_aiq_home_and_backs_off_on_its_own_mark` (crates/aiq/src/hook.rs)
+  asserts AIQ home's start-only mode still starts the core after the hook's Explorer start, and that the next prompt
+  backs off; it fails when the hook marks the shared start time as the old start did.
+- **Rule:** never start a long-running process as the child of a starter that may run inside another app's package:
+  start it through the shell, and log which package the process ended up in.

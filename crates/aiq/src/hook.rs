@@ -479,7 +479,8 @@ fn maybe_start_core(paths: &Paths) {
         return;
     }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let last = std::fs::read_to_string(paths.start_lock()).ok().and_then(|s| s.trim().parse::<u64>().ok());
+    let read = |p: std::path::PathBuf| std::fs::read_to_string(p).ok().and_then(|s| s.trim().parse::<u64>().ok());
+    let last = read(paths.start_lock()).max(read(explorer_start_lock(paths)));
     if last.is_some_and(|t| now < t + CORE_START_BACKOFF_S) {
         count(paths, codes::CORE_START_BACKOFF);
         return;
@@ -489,14 +490,73 @@ fn maybe_start_core(paths: &Paths) {
         count(paths, codes::CORE_START_UPDATING);
         return;
     }
-    let _ = aiq_core::paths::write_user_only(&paths.start_lock(), now.to_string().as_bytes());
-    let _ = crate::spawn::core_detached();
+    start_core(paths, now, &crate::spawn::core_way(), crate::spawn::start_core);
+}
+
+/// When a hook last asked Explorer to start the core: the hooks' own backoff for that way. Not the shared start time,
+/// which AIQ home's start-only mode (what the shortcut runs) marks itself, and would read as a start under way.
+fn explorer_start_lock(paths: &Paths) -> std::path::PathBuf {
+    paths.data.join("core-explorer-start.lock")
+}
+
+/// Start the core the chosen way, marking the start time that way's backoff reads.
+fn start_core(
+    paths: &Paths,
+    now_s: u64,
+    way: &aiq_core::autostart::CoreStart,
+    launch: impl FnOnce(&aiq_core::autostart::CoreStart) -> std::io::Result<()>,
+) {
+    let lock = if *way == aiq_core::autostart::CoreStart::Direct {
+        paths.start_lock()
+    } else {
+        count(paths, codes::CORE_START_EXPLORER);
+        explorer_start_lock(paths)
+    };
+    let _ = aiq_core::paths::write_user_only(&lock, now_s.to_string().as_bytes());
+    let _ = launch(way);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// DC-201: a hook in the Claude desktop app asks Explorer to run AIQ home's start-only mode. That mode decides on
+    /// the shared start time, so the hook must not mark it (AIQ home would see a start under way and start nothing);
+    /// the hook backs off on its own mark instead, so a burst of prompts opens Explorer once.
+    #[test]
+    fn a_hook_inside_the_claude_app_leaves_the_start_to_aiq_home_and_backs_off_on_its_own_mark() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = Paths::at(d.path());
+        paths.ensure_dirs().unwrap();
+        let lnk = d.path().join(aiq_core::autostart::START_CORE_SHORTCUT);
+        let way = aiq_core::autostart::CoreStart::ThroughExplorer(lnk.clone());
+        let now = aiq_core::autostart::now_s();
+        let mut asked = Vec::new();
+        start_core(&paths, now, &way, |w| {
+            asked.push(w.clone());
+            Ok(())
+        });
+        assert_eq!(asked, vec![way]);
+        let probe = aiq_core::autostart::Probe {
+            answered: false,
+            lock_held: false,
+            error_file: false,
+            last_start_s: aiq_core::autostart::last_start(&paths),
+            now_s: now,
+            tries: 0,
+        };
+        assert!(
+            aiq_core::autostart::decide(&probe).1,
+            "AIQ home's start-only mode, run by the shortcut, starts the core"
+        );
+        let errors = std::fs::read_to_string(paths.hook_errors()).unwrap();
+        assert!(errors.lines().any(|l| l == codes::CORE_START_EXPLORER), "{errors}");
+
+        maybe_start_core(&paths);
+        let errors = std::fs::read_to_string(paths.hook_errors()).unwrap();
+        assert!(errors.lines().any(|l| l == codes::CORE_START_BACKOFF), "the next prompt waits: {errors}");
+    }
 
     #[test]
     fn a_timed_out_stop_that_never_left_goes_to_the_spool() {
