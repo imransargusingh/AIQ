@@ -608,7 +608,7 @@ pub fn analysis_state(
     let fails = retries(calls, |_| None);
     let pending: Vec<&TaskRow> = tasks
         .iter()
-        .filter(|t| t.judgment.is_none() && t.last_ms + idle_gap_ms < now.utc_ms)
+        .filter(|t| t.judgment.is_none() && t.closed(idle_gap_ms, now.utc_ms))
         // Another computer's task is analyzed there and its result arrives with it (sync).
         .filter(|t| t.computer.is_none())
         .filter(|t| analysis_provider(&t.tool).is_some())
@@ -706,6 +706,9 @@ pub struct TaskRow {
     /// ticks); prompt ids never leave the read model.
     #[serde(rename = "prompt_ms", serialize_with = "times_only")]
     pub members: Vec<(String, i64)>,
+    /// The agent's last turn end in the task (P-56); never sent to the page.
+    #[serde(skip)]
+    pub last_stop_ms: Option<i64>,
     /// The computer the task ran on when it is another of the person's computers (sync id); None = this one. Only
     /// this computer analyzes its own tasks, so a task is never analyzed (or paid for) twice.
     pub computer: Option<String>,
@@ -778,6 +781,21 @@ fn json_strings(s: &str) -> Vec<String> {
 }
 
 impl TaskRow {
+    /// The agent has not yet ended the turn of the task's last prompt (P-56). Only a prompt the hooks captured live
+    /// has a turn end to wait for: a prompt read later from a tool's log (id `import:...`) never gets one.
+    pub fn open_turn(&self) -> bool {
+        self.members
+            .last()
+            .is_some_and(|(id, at)| !id.starts_with("import:") && self.last_stop_ms.is_none_or(|s| s < *at))
+    }
+
+    /// The task is finished and may be analyzed: one idle gap after its last activity, or, while its agent is still on
+    /// the last prompt's turn, the window Right now keeps it open for (`live_trend::open_window`, DC-197). Before
+    /// P-56 the queue used the idle gap alone, so a turn running past 30 minutes was analyzed half done.
+    pub fn closed(&self, idle_gap_ms: i64, now_ms: i64) -> bool {
+        self.last_ms + aiq_core::live_trend::open_window(self.open_turn(), idle_gap_ms) < now_ms
+    }
+
     fn attach(&mut self, j: &aiq_store::JudgmentRow, first_prompt: Option<&str>) {
         let read: serde_json::Value = serde_json::from_str(&j.read).unwrap_or_default();
         let n = |k: &str| read.get(k).and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
@@ -2025,6 +2043,7 @@ fn row(t: TaskSpan, folder: Option<String>, origin: &'static str, computer: Opti
         judgment: None,
         session: t.session,
         members: t.members,
+        last_stop_ms: t.last_stop_ms,
         computer,
         client: None,
         so_far: None,
@@ -2470,6 +2489,7 @@ mod analysis_tests {
                 last_ms,
                 prompts: 1,
                 members: vec![],
+                last_stop_ms: None,
             },
             None,
             "imported",

@@ -249,6 +249,9 @@ pub struct TaskSpan {
     pub prompts: u32,
     /// Event ids of the Task's prompts, with their times, in order (the rung judge reads these prompts).
     pub members: Vec<(String, i64)>,
+    /// The agent's last turn end in the Task; None before its first (P-56: a Task whose last prompt has no turn end
+    /// after it is one its agent may still be working on).
+    pub last_stop_ms: Option<i64>,
 }
 
 /// Group prompts into Tasks with the same rule the live detector uses (`task_key`, `starts_new_task`).
@@ -266,6 +269,7 @@ pub fn split_tasks<'a>(
             // The agent answering the open Task, however long it worked; with no open Task there is nothing to keep.
             if let Some(&i) = open.get(&key) {
                 out[i].last_ms = out[i].last_ms.max(p.utc_ms);
+                out[i].last_stop_ms = Some(out[i].last_stop_ms.unwrap_or(p.utc_ms).max(p.utc_ms));
             }
             continue;
         }
@@ -286,6 +290,7 @@ pub fn split_tasks<'a>(
                     last_ms: p.utc_ms,
                     prompts: 1,
                     members: vec![(p.event_id.to_owned(), p.utc_ms)],
+                    last_stop_ms: None,
                 });
             }
         }
