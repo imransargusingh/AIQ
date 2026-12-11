@@ -1,0 +1,11 @@
+{
+  "about": "Floors (min) and ceilings (max) on each provider's replayed totals, read by replay_gate. A bless (AIQ_EVAL_BLESS) never writes this file: a re-record or a rule change that lowers a floor needs the number edited here, in the diff. Numbers are counts of cases, as in each recording's totals.",
+  "claude-code": {
+    "min": {"job": 48, "kind": 43, "rung_exact": 37, "rung_within_one": 47},
+    "max": {"rung_too_high": 9, "sure_wrong": 12}
+  },
+  "copilot-cli": {
+    "min": {"job": 49, "kind": 47, "rung_exact": 34, "rung_within_one": 44},
+    "max": {"rung_too_high": 10, "sure_wrong": 15}
+  }
+}
