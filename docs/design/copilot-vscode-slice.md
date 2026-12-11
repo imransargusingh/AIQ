@@ -444,6 +444,8 @@ US-12, H4), decided at a session's first prompt:
 - **VS Code spans sessions:** pack `span_surfaces = ["vscode"]` makes all VS Code sessions one stream for the
   Task rule (idle gap 30 minutes still splits), because agent mode can open a new Copilot session every turn.
   The card belongs to the session of the prompt that fired and is delivered after that session's stop.
+  **Reversed 2026-12-11 (DC-206):** counted on a real store, one stream merged separate chats and folders into one
+  task (18 of 63 tasks); `span_surfaces` is empty in bundled-17 and each VS Code chat is its own task.
 - `detector_version = 2` in the pack, so signals record which rule produced them.
 
 ## Follow-up: the installer adds the VS Code extension (2026-11-05)

@@ -1,4 +1,4 @@
-// The tour (design home-tour): ten steps over Home's views, shown on a fixed example snapshot so every view is
+// The tour (design home-tour): eleven steps over Home's views, shown on a fixed example snapshot so every view is
 // full on a new install, whose own Home stays empty for days. Never starts by itself: Home offers it once after
 // setup, and Ctrl K, Settings and the getting-started list start it again. A spotlight on each view and a coach
 // mark beside it; the page under it can't be clicked, Esc ends it on any step, and the person's own data is back
@@ -68,6 +68,13 @@ export const STEPS: TourStep[] = [
     title: "Milestones",
     body: (s) =>
       `Each step up a kind of task took, once ${s.coaching.milestone_tasks} tasks reach a rung within ${s.coaching.milestone_days} days. A new one also shows where you work.`,
+  },
+  {
+    page: "found",
+    target: ["section[aria-labelledby=fd-skills]", "section[aria-labelledby=fd-lines]", "section[aria-labelledby=fd-best]", "section[aria-labelledby=fd-none]"],
+    title: "Found for you",
+    body: (s) =>
+      `From your last ${s.found.window_days} days: steps worth saving as a skill, lines for your instructions file, and your best prompts. AIQ changes no files.`,
   },
   {
     page: "tips",

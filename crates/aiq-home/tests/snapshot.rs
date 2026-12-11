@@ -37,7 +37,7 @@ fn tasks_follow_the_task_rule_window_and_set_aside() {
     standard(&p, false);
     let s = snap(&p);
     assert!(s.status.error.is_none(), "{:?}", s.status.error);
-    // cc1 (3 prompts), cp1 x2 (gap split), vscode v1+v2 (one), cc2 (deleted text), cp2 = 6. Old and pipeline excluded.
+    // cc1 (3 prompts), cp1 x2 (gap split), vscode v1 (one chat, 2 prompts), cc2 (deleted text), cp2 = 6. Old and pipeline excluded.
     let shape: Vec<(&str, u32)> = s.tasks.iter().map(|t| (t.tool.as_str(), t.prompts)).collect();
     assert_eq!(
         shape,
@@ -442,7 +442,13 @@ fn milestones_read_the_whole_history_and_stay_out_of_projects() {
         .collect();
     assert!(got.contains(&("refactor", "reached", 3, None, 100)), "{got:?}");
     assert!(got.contains(&("tests", "reached", 3, None, 5)), "{got:?}");
-    assert!(got.iter().any(|m| m.0 == "tests" && m.1 == "moved_up" && m.2 == 3 && m.3 == Some(2)), "{got:?}");
+    // tests' first Delegated task is 9 days old, so its move has not held `MOVE_HOLD_DAYS` (10): not a milestone yet.
+    assert!(!got.iter().any(|m| m.0 == "tests" && m.1 == "moved_up"), "{got:?}");
+    // ...so it shows as moving up, with the days it has held (Imran 2026-12-11).
+    let mv: Vec<_> = c.milestones_moving.iter().map(|m| (m.task_type.as_str(), m.from_rung, m.rung)).collect();
+    assert_eq!(mv, vec![("tests", 2, 3)]);
+    assert!((1..c.milestone_hold_days).contains(&c.milestones_moving[0].held_days), "{:?}", c.milestones_moving);
+    assert!(snap.projects.iter().all(|p| p.coaching.milestones_moving.is_empty()), "whole record only");
     assert!(!got.iter().any(|m| m.0 == "feature" && m.2 == 3), "3 Delegated features spread over 33 days: {got:?}");
     let mut sorted = c.milestones.iter().map(|m| m.earned_ms).collect::<Vec<_>>();
     sorted.sort_by(|a, b| b.cmp(a));
@@ -1415,4 +1421,46 @@ fn a_copilot_app_task_shows_the_request_and_names_its_client() {
     let det = aiq_home::task_detail(&p, &BundledPack.load().unwrap(), now(), &task.task_id).unwrap();
     let texts: Vec<Option<&str>> = det.prompts.iter().map(|p| p.text.as_deref()).collect();
     assert_eq!(texts, vec![Some("Install and open the latest tools")]);
+}
+
+#[test]
+fn found_for_you_reads_whole_sessions_from_the_store() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    found(&p);
+    let s = snap(&p);
+    assert!(s.status.error.is_none(), "{:?}", s.status.error);
+    let f = &s.found;
+    assert_eq!(f.skills.len(), 1, "{:?}", f.skills);
+    let k = &f.skills[0];
+    assert_eq!((k.sessions, k.days), (6, 6));
+    let words: Vec<&str> = k.steps.iter().map(|s| s.words).collect();
+    assert_eq!(words.first(), Some(&"Look around the code"), "{words:?}");
+    assert!(words.contains(&"Checks pass") && words.contains(&"Commit"), "{words:?}");
+    assert!(k.draft.contains("`dotnet test`"), "the draft names the check the sessions ran: {}", k.draft);
+    let edge = f.lines.iter().find(|l| !l.next_steps).expect("the repeated reminder");
+    assert_eq!((edge.times, edge.days), (5, 5));
+    assert_eq!(edge.line, "Always: Use Edge, not the browser in VS Code.");
+    let next = f.lines.iter().find(|l| l.next_steps).expect("\"commit your changes\" six times");
+    assert_eq!(next.times, 6);
+    assert_eq!(
+        next.line, "When the work is done and the checks pass, commit without waiting for me.",
+        "never a step they didn't ask for"
+    );
+    assert_eq!(f.best.len(), 1);
+    let b = &f.best[0];
+    assert_eq!((b.label.as_str(), b.clean, b.lower), ("Building or adding a feature", 1, 3));
+    assert_eq!(b.task_id, "import:claude-code:found-best:0");
+    assert_eq!(b.had, ["A clear goal and limits", "\"Done when …\" with checks"]);
+    assert_eq!(f.window_days, 60);
+}
+
+#[test]
+fn found_for_you_is_empty_with_nothing_repeated() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    standard(&p, true);
+    let f = snap(&p).found;
+    assert!(f.skills.is_empty() && f.lines.is_empty() && f.best.is_empty(), "{f:?}");
+    assert!(f.sessions_read > 0);
 }

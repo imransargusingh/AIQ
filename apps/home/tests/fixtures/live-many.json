@@ -1907,8 +1907,10 @@
         "have": 2
       }
     ],
+    "milestones_moving": [],
     "milestone_tasks": 3,
     "milestone_days": 30,
+    "milestone_hold_days": 10,
     "shift_days": 14
   },
   "update": {
@@ -2244,8 +2246,10 @@
         "habit_change_min": 5,
         "milestones": [],
         "milestones_near": [],
+        "milestones_moving": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     },
@@ -2507,8 +2511,10 @@
         "habit_change_min": 5,
         "milestones": [],
         "milestones_near": [],
+        "milestones_moving": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     }
@@ -3052,5 +3058,17 @@
     "outcome": null,
     "checked_ms": null,
     "got_ms": null
+  },
+  "found": {
+    "skills": [],
+    "lines": [],
+    "best": [],
+    "sessions_read": 19,
+    "sessions_with_steps": 3,
+    "window_days": 60,
+    "skill_min": 4,
+    "skill_days": 3,
+    "line_min": 5,
+    "line_days": 3
   }
 }

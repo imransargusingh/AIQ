@@ -65,6 +65,16 @@ Milestones from more than a week ago stay on the page only.
 
 ![Milestones: two kinds of task reached Delegated, writing tests moved up to Delegated](docs/images/readme/milestones.png)
 
+**Found for you.** Things you repeat across whole sessions, from your last 60 days, that you could save once:
+a **skill** (the same steps you and the agent took in 4 or more sessions on 3 or more days, shown in order,
+with a draft skill file to copy), **lines for your instructions file** (a follow-up you typed 5 or more times,
+such as "commit your changes", as a standing rule), and **your own best examples** (a kind of task you once
+handed over whole while most of that kind still needed steering, with your prompt to reuse). Each says which
+rung it helps you reach. AIQ reads only your prompts and the agent's recorded steps, never replies, calls no
+model for this, and changes no files: you copy what you want to keep.
+
+![Found for you: a skill drafted from six sessions, two lines for the instructions file, and an own best example](docs/images/readme/found.png)
+
 **Habits and tips.** Habits grouped by the rung they help you reach. A habit counts as adopted when you do it
 in more than half of the tasks where it fits, over 14 days.
 

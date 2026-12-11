@@ -81,6 +81,7 @@ const pages = [
   ["home", "Home"],
   ["tasks", "Tasks"],
   ["milestones", "Milestones"],
+  ["found", "Found for you"],
   ["guide", "Rung guide"],
   ["tips", "Habits and tips"],
   ["data", "Your data"],
@@ -88,10 +89,10 @@ const pages = [
 ];
 
 await test("contract: fixtures are aiq.home.v1 snapshots from the Rust read model", async () => {
-  for (const f of ["full", "down", "paused", "empty", "first-run", "coaching", "progress", "live", "live-many", "tour", "no-rung", "hard"]) {
+  for (const f of ["full", "down", "paused", "empty", "first-run", "coaching", "progress", "live", "live-many", "tour", "no-rung", "hard", "found"]) {
     const s = JSON.parse(readFileSync(join(fixtures, `${f}.json`), "utf8"));
     assert.equal(s.schema, "aiq.home.v1");
-    for (const k of ["status", "home", "tasks", "tips", "data", "settings", "setup", "coaching"]) assert.ok(k in s, `${f}: ${k}`);
+    for (const k of ["status", "home", "tasks", "tips", "data", "settings", "setup", "coaching", "found"]) assert.ok(k in s, `${f}: ${k}`);
     assert.equal(s.setup.done, f !== "first-run", f);
   }
   const t = JSON.parse(readFileSync(join(fixtures, "task.json"), "utf8"));
@@ -144,6 +145,7 @@ const HARD_SCREENS = [
   ["a Kind's page", `#${hardKind}`],
   ["a Task's page", `#task/${encodeURIComponent(HARD_TASKS[0])}`],
   ["Milestones", "#milestones"],
+  ["Found for you", "#found"],
   ["Rung guide", "#guide"],
   ["Habits and tips", "#tips"],
   ["Your data", "#data"],
@@ -2097,7 +2099,13 @@ await test("Milestones: steps that held, newest first, the biggest step marked, 
     const t = await page.locator("main").innerText();
     assert.match(t, /\d kinds? of task reached Delegated: handed to the agent as a whole outcome\./);
     assert.match(t, /Before \d+ \w+, none had\./);
-    assert.match(t, /Writing tests moved up to Delegated\s*(New\s*)?Biggest step/);
+    // A move counts once it has held MOVE_HOLD_DAYS (review P): the tour's older Comparing options move has; Writing
+    // tests' 9-day-old move has not yet.
+    assert.match(t, /Comparing options moved up to Directed\s*(New\s*)?Biggest step/);
+    assert.doesNotMatch(t, /Writing tests moved up/);
+    // ...it shows at once as moving up, with the days it still needs (Imran 2026-12-11).
+    assert.match(t, /Moving up\s*Writing tests is moving up to Delegated from Directed\. A milestone if it holds 3 more days\./);
+    assert.equal(await page.getByRole("img", { name: "Held 7 of 10 days" }).count(), 1);
     assert.match(t, /3 tasks within 30 days went to the agent as a whole outcome, with done criteria\./);
     assert.doesNotMatch(t, /badge|streak|score|judge/i, "informational, never a prize; analysis, never judging");
     // One entry per kind for its highest rung: Directed folds into the Delegated entry's way here.
@@ -2107,7 +2115,7 @@ await test("Milestones: steps that held, newest first, the biggest step marked, 
     assert.deepEqual(page.errors, []);
     if (shots) await page.screenshot({ path: join(shots, `milestones-${theme}.png`), fullPage: true });
     if (theme === "light") {
-      await page.getByRole("button", { name: "Writing tests moved up to Delegated" }).click();
+      await page.getByRole("button", { name: "Writing tests reached Delegated" }).click();
       await page.waitForSelector("main h1:text('Writing tests')");
       assert.ok(page.url().endsWith("#kind/code_change/tests"));
     }
@@ -2116,7 +2124,7 @@ await test("Milestones: steps that held, newest first, the biggest step marked, 
   // Home: one line under the ladder map, the latest milestone, a way to all of them.
   const home = await open("tour");
   const line = home.locator("p.ms-home");
-  assert.match(await line.innerText(), /^\d\s*Latest milestone: .+, \d+ \w+\.\s*See all \d+ milestones$/);
+  assert.match(await line.innerText(), /^\d\s*Moving up: Writing tests to Delegated\. A milestone if it holds 3 more days\.\s*See all \d+ milestones$/);
   await line.getByRole("button").click();
   await home.waitForSelector("main h1:text('Milestones')");
   await home.context().close();
@@ -2134,6 +2142,47 @@ await test("Milestones: steps that held, newest first, the biggest step marked, 
   const none = await open("full", { hash: "#milestones" });
   assert.match(await none.locator("main").innerText(), /No milestones yet\./);
   assert.equal(await none.locator("p.ms-home").count(), 0);
+  await none.context().close();
+});
+
+await test("Found for you: a skill with its steps and draft, lines to copy, an own best example, the empty state, no axe violations", async () => {
+  for (const theme of ["light", "dark", "contrast"]) {
+    const page = await open("found", { theme: theme === "light" ? undefined : theme, hash: "#found" });
+    assert.equal(await page.locator("main h1").first().textContent(), "Found for you");
+    const t = await page.locator("main").innerText();
+    assert.match(t, /Recently, AIQ noticed things in your own sessions from the last 60 days/);
+    assert.match(t, /A skill is steps you repeat, written down once\./);
+    assert.match(t, /You did this in 6 sessions, on 6 different days\./);
+    assert.match(t, /You said this 5 times, on 5 days/i, "an eyebrow, upper case on screen");
+    assert.match(t, /Always: Use Edge, not the browser in VS Code\./);
+    assert.match(t, /1 of your 4 tasks of this kind went well in one go\./);
+    assert.doesNotMatch(t, /judge|watch|monitor|track/i, "analysis words, no surveillance words");
+    const flow = page.getByRole("list", { name: "The steps, in their usual order" });
+    assert.equal(await flow.locator("li").first().innerText(), "Look around the code");
+    assert.equal(await flow.locator("li.you").count(), 1, "the step the person typed stands apart");
+    const v = await axe(page);
+    assert.deepEqual(v, [], v.join("; "));
+    assert.deepEqual(page.errors, []);
+    if (shots) await page.screenshot({ path: join(shots, `found-${theme}.png`), fullPage: true });
+    if (theme === "light") {
+      await page.getByRole("button", { name: "See the draft skill" }).click();
+      const d = page.getByRole("dialog");
+      assert.match(await d.innerText(), /AIQ doesn't save it for you\./);
+      assert.match(await d.locator("pre").innerText(), /^---\nname: making-a-change\n/);
+      assert.deepEqual(await axe(page), []);
+      if (shots) await page.screenshot({ path: join(shots, `found-draft-${theme}.png`) });
+      await d.getByRole("button", { name: "Close" }).click();
+      await page.getByRole("button", { name: "Show the prompt" }).click();
+      assert.match(await page.locator("main").innerText(), /Add a coupon field to checkout\./);
+      await page.getByRole("button", { name: "Open the task" }).click();
+      await page.waitForSelector("main h1");
+      assert.ok(page.url().includes("#task/"), page.url());
+    }
+    await page.context().close();
+  }
+  const none = await open("full", { hash: "#found" });
+  assert.match(await none.locator("main").innerText(), /Nothing to save yet\./);
+  assert.deepEqual(await axe(none), []);
   await none.context().close();
 });
 
@@ -2793,7 +2842,7 @@ await test("projects: Your projects ranks folders on Tasks, the picker scopes Ho
 });
 
 // The tour (design home-tour): offered once after setup, ten steps on the example snapshot, Esc on any step.
-const TOUR = ["Right now", "How you work with agents", "Is each kind of task moving up?", "Automated, not counted", "Tasks, by kind", "Your day", "Milestones", "Habits", "Tips show where you work", "Settings"];
+const TOUR = ["Right now", "How you work with agents", "Is each kind of task moving up?", "Automated, not counted", "Tasks, by kind", "Your day", "Milestones", "Found for you", "Habits", "Tips show where you work", "Settings"];
 const READS = new Set(["snapshot", "run_update", "task"]);
 
 await test("tour: offered once after setup; Not now means never again", async () => {
@@ -2826,7 +2875,7 @@ await test("tour: offered once after setup; Not now means never again", async ()
   await other.context().close();
 });
 
-await test("tour: ten steps on example data, every view found, own data back after", async () => {
+await test("tour: eleven steps on example data, every view found, own data back after", async () => {
   const page = await open("empty");
   await page.getByRole("button", { name: "Take the tour" }).first().click();
   for (let i = 0; i < TOUR.length; i++) {
@@ -2841,7 +2890,8 @@ await test("tour: ten steps on example data, every view found, own data back aft
     if (TOUR[i] === "Is each kind of task moving up?") assert.match(await page.locator(".hc-line").innerText(), /1 habit is growing/);
     // The example fills Tips this week (it showed all zeros before): the step's card says why tasks had no tip.
     if (TOUR[i] === "Tips show where you work") assert.match(await page.locator("section[aria-labelledby=tf]").innerText(), /Why tasks had no tip/);
-    if (TOUR[i] === "Milestones") assert.match(await page.locator("main").innerText(), /Writing tests moved up to Delegated/);
+    if (TOUR[i] === "Found for you") assert.match(await page.locator("section[aria-labelledby=fd-skills]").innerText(), /through to passing checks/);
+    if (TOUR[i] === "Milestones") assert.match(await page.locator("main").innerText(), /Comparing options moved up to Directed/);
     if (TOUR[i] === "Automated, not counted") assert.equal(await page.getByRole("button", { name: "Count nightly-report" }).count(), 1);
     if (TOUR[i] === "Habits") {
       assert.match(await page.locator(".hc-sum").innerText(), /1 growing/);

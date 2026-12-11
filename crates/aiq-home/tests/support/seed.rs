@@ -381,6 +381,19 @@ impl Seed {
     }
 
     pub fn imported_session(&mut self, tool: &str, sid: &str, folder: &str, outcome: &str, prompts: &[(i64, &str)]) {
+        self.imported_session_with_actions(tool, sid, folder, outcome, prompts, &[]);
+    }
+
+    /// `imported_session` whose turn ends carry these action summaries, in turn order (missing ones: no tool calls).
+    pub fn imported_session_with_actions(
+        &mut self,
+        tool: &str,
+        sid: &str,
+        folder: &str,
+        outcome: &str,
+        prompts: &[(i64, &str)],
+        actions: &[&str],
+    ) {
         self.store
             .raw()
             .execute(
@@ -399,8 +412,8 @@ impl Seed {
             self.store
                 .raw()
                 .execute(
-                    "INSERT INTO import_event (tool, source_session_id, seq, kind, ts_utc_ms, text, actions) VALUES (?1, ?2, ?3, 'stop', ?4, NULL, '[]')",
-                    rusqlite::params![tool, sid, (i * 2 + 1) as i64, at + MIN],
+                    "INSERT INTO import_event (tool, source_session_id, seq, kind, ts_utc_ms, text, actions) VALUES (?1, ?2, ?3, 'stop', ?4, NULL, ?5)",
+                    rusqlite::params![tool, sid, (i * 2 + 1) as i64, at + MIN, actions.get(i).copied().unwrap_or("[]")],
                 )
                 .unwrap();
         }
@@ -461,9 +474,9 @@ pub fn standard(paths: &Paths, with_import: bool) -> String {
     );
     s.stop("copilot-cli", "cp1", now - 9 * DAY + MIN);
     s.prompt("copilot-cli", "cp1", now - 9 * DAY + 46 * MIN, Some(FORESIGHT), "<img src=x onerror=alert(1)> add tests");
-    // VS Code: each turn is its own session, but they are one task (span_surfaces).
+    // VS Code: one chat, two prompts, one task (a second chat would be a task of its own, DC-206).
     s.prompt("vscode", "v1", now - 16 * DAY, None, "explain this stack trace");
-    s.prompt("vscode", "v2", now - 16 * DAY + 3 * MIN, None, "now fix it");
+    s.prompt("vscode", "v1", now - 16 * DAY + 3 * MIN, None, "now fix it");
     // A task 20 days ago whose text the person deleted. Still a task; Your data says deleted.
     let d = s.prompt("claude-code", "cc2", now - 20 * DAY, Some(AIQ), "secret project notes");
     s.delete_text(&d);
@@ -771,8 +784,23 @@ pub fn tour(paths: &Paths) {
             )
             .unwrap();
     }
+    // An older move that held (review P): Comparing options went from Assisted to Directed 90 to 150 days ago, outside
+    // both progress halves, so the Milestones page has a "moved up" that stayed up `MOVE_HOLD_DAYS`. The progress
+    // seed's own move (Writing tests, 9 days old) has not held long enough yet.
+    for (i, d) in [150, 145, 140, 135, 130, 125, 118, 113, 108, 103, 98, 93].iter().enumerate() {
+        let at = NOW - d * DAY;
+        let se = format!("cmp{i}");
+        let id = s.prompt("copilot-cli", &se, at, Some(AIQ), "compare the two queue libraries for the order service");
+        s.stop("copilot-cli", &se, at + 8 * MIN);
+        let rung = if i < 6 { 1 } else { 2 };
+        s.store.insert_judgment(&coach_row(&id, "ask_research", "compare", rung, "judged", 0)).unwrap();
+    }
     // The tip funnel's week, so Habits and tips' "Tips this week" isn't empty on the example (it was all zeros).
     tip_paths(&mut s, NOW);
+    // Found for you shows a skill and an instructions-file line on the example, not only best examples.
+    s.n = 60_000;
+    // In the AIQ folder, which the shipped example renames shop-api, so it stays one project.
+    found_repeats(&mut s, AIQ);
     open_task(paths);
 }
 
@@ -1077,4 +1105,95 @@ pub fn hard(paths: &Paths) -> Hard {
     let mut here = Store::open(&paths.db()).unwrap();
     assert!(matches!(here.sync_apply(&seg, NOW).unwrap(), aiq_store::sync::Applied::Done { .. }));
     Hard { app_task, mode_task, deleted_first, no_rung, blocked, other_computer, long_project }
+}
+
+/// Example folder for the "Found for you" seed (made-up data, never a real prompt).
+pub const SHOP: &str = r"c:\users\you\source\repos\shop-api";
+
+/// "Found for you" (`aiq_home::found`): one repeated way of working (6 sessions on 6 days: look around, edit, run the
+/// tests until they pass, then "commit your changes"), one repeated reminder (5 times on 5 days) and one kind with a
+/// task handed over whole among lower ones. Example data only.
+/// Steps repeated across six sessions (a skill) and one follow-up typed in five (an instructions-file line).
+fn found_repeats(s: &mut Seed, folder: &str) {
+    let fix = r#"{"tools":{"Read":2,"Edit":1,"Bash":3},"commands":["git status","dotnet test","dotnet test"],"steps":"rrxefep"}"#;
+    let commit = r#"{"tools":{"Bash":1},"commands":["git commit -m \"Fix checkout\""],"steps":"x"}"#;
+    for i in 0..6i64 {
+        let at = NOW - (i * 3 + 1) * DAY;
+        let sid = format!("found-fix-{i}");
+        s.imported_session_with_actions(
+            "claude-code",
+            &sid,
+            folder,
+            "imported",
+            &[(at, "Fix the failing checkout test"), (at + 10 * MIN, "commit your changes")],
+            &[fix, commit],
+        );
+    }
+    for i in 0..5i64 {
+        let at = NOW - (i * 2 + 2) * DAY + 2 * 60 * MIN;
+        s.imported_session(
+            "copilot-cli",
+            &format!("found-edge-{i}"),
+            folder,
+            "imported",
+            &[(at, "Show the order page"), (at + 5 * MIN, "Use Edge, not the browser in VS Code")],
+        );
+    }
+}
+
+pub fn found(paths: &Paths) {
+    let mut s = Seed::new(paths);
+    found_repeats(&mut s, SHOP);
+    let judged = |s: &mut Seed, sid: &str, at: i64, rung: u8, facts: &str, corrections: u32| {
+        let id = s.id();
+        s.store
+            .insert_judgment(&aiq_store::JudgmentRow {
+                judgment_id: id,
+                task_id: format!("import:claude-code:{sid}:0"),
+                origin: "imported".into(),
+                provider: "claude-code".into(),
+                model: Some("claude-sonnet-5-5".into()),
+                judged_utc_ms: at + 60 * MIN,
+                job: "code_change".into(),
+                job_confidence: 0.9,
+                model_rung: rung,
+                current_rung: rung,
+                current_confidence: 0.85,
+                potential_rung: rung + 1,
+                potential_confidence: 0.8,
+                ceiling_rung: 5,
+                state: "judged".into(),
+                coachable: true,
+                facts: facts.into(),
+                evidence: r#"["example"]"#.into(),
+                gap: String::new(),
+                blockers: "[]".into(),
+                placement: "[]".into(),
+                read: serde_json::json!({"prompts": 1, "chars": 80, "actions": true, "reprompts": 0, "corrections": corrections})
+                    .to_string(),
+                call_ids: "[]".into(),
+                fact_set_version: "fs1".into(),
+                rubric_version: "r1".into(),
+                judge_version: "j1".into(),
+                task_type: Some("feature".into()),
+                task_type_confidence: Some(0.9),
+            })
+            .unwrap();
+    };
+    for i in 0..3i64 {
+        let at = NOW - (i * 4 + 3) * DAY + 4 * 60 * MIN;
+        let sid = format!("found-low-{i}");
+        s.imported_session("claude-code", &sid, SHOP, "imported", &[(at, "add a search box")]);
+        judged(&mut s, &sid, at, 1, "{}", 0);
+    }
+    let at = NOW - 5 * DAY + 5 * 60 * MIN;
+    s.imported_session(
+        "claude-code",
+        "found-best",
+        SHOP,
+        "imported",
+        &[(at, "Add a coupon field to checkout. Done when the order total uses it and the tests pass. Don't change the payment code.")],
+    );
+    let yes = r#"{"value":true,"confidence":0.9,"source":"model","disputed":false}"#;
+    judged(&mut s, "found-best", at, 3, &format!(r#"{{"F4":{yes},"F13":{yes}}}"#), 0);
 }

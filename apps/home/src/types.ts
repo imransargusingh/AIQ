@@ -30,6 +30,62 @@ export interface Snapshot {
   team_tips?: TeamTips;
   /** Sync between the person's computers (aiq-core `sync::Status`); absent until the core first looked. */
   sync?: Sync;
+  /** "Found for you": skills, instructions-file lines and own best examples from the last `found.window_days` days. */
+  found: Found;
+}
+
+/** "Found for you" (aiq-home found.rs over aiq_domain::finds). Everything here is the person's own, on this computer. */
+export interface Found {
+  skills: SkillFind[];
+  lines: LineFind[];
+  best: BestFind[];
+  sessions_read: number;
+  sessions_with_steps: number;
+  window_days: number;
+  skill_min: number;
+  skill_days: number;
+  line_min: number;
+  line_days: number;
+}
+
+export interface FoundStep {
+  words: string;
+  /** The person typed it ("You: commit"), not the agent. */
+  by_you: boolean;
+}
+
+export interface SkillFind {
+  name: string;
+  slug: string;
+  sessions: number;
+  days: number;
+  steps: FoundStep[];
+  usual_rung: number | null;
+  commands: string[];
+  /** Newest first. */
+  task_ids: string[];
+  /** A SKILL.md to copy. AIQ never writes it. */
+  draft: string;
+}
+
+export interface LineFind {
+  said: string[];
+  times: number;
+  days: number;
+  line: string;
+  /** Next steps after a plan ("implement it", "commit"): toward Delegated; otherwise a standing rule. */
+  next_steps: boolean;
+}
+
+export interface BestFind {
+  job: string;
+  task_type: string;
+  label: string;
+  clean: number;
+  lower: number;
+  task_id: string;
+  prompt: string;
+  had: string[];
 }
 
 /** Mirrors aiq-core `sync::Status`: this computer, the choice, and the other computers as of the core's last pass. */
@@ -438,22 +494,37 @@ export interface Coaching {
   milestones: Milestone[];
   /** Kinds partway to their next milestone, closest first. */
   milestones_near: NearMilestone[];
+  /** Moves still holding, highest rung first. Whole record only. */
+  milestones_moving: MovingUp[];
   /** A rung counts as reached with `milestone_tasks` tasks at it within `milestone_days`. */
   milestone_tasks: number;
   milestone_days: number;
+  /** Days in a row a typical-rung move must hold before it is a "moved up" milestone. */
+  milestone_hold_days: number;
 }
 
 export interface Milestone {
   job: string;
   task_type: string;
   label: string;
-  /** reached: `milestone_tasks` tasks at `rung` or higher within `milestone_days`; moved_up: the typical rung rose by more than chance. */
+  /** reached: `milestone_tasks` tasks at `rung` or higher within `milestone_days`; moved_up: the typical rung rose by more than chance and held `milestone_hold_days`. */
   kind: "reached" | "moved_up";
   rung: number;
   from_rung: number | null;
   earned_ms: number;
   /** The kind's first task at `rung` or higher. */
   first_ms: number;
+}
+
+/** A typical-rung move that shows today but hasn't held `milestone_hold_days` yet: "moving up", not a milestone. */
+export interface MovingUp {
+  job: string;
+  task_type: string;
+  label: string;
+  rung: number;
+  from_rung: number;
+  /** Days in a row it has held, today included. */
+  held_days: number;
 }
 
 export interface NearMilestone {

@@ -8,12 +8,13 @@ import { coreTrouble, storeTrouble } from "./storeTrouble";
 import type { Theme } from "./theme";
 
 /** Nav pages, plus places outside the nav: one task's detail, one kind of task (from Home or Tasks), setup. */
-export type Page = "home" | "tasks" | "milestones" | "guide" | "tips" | "data" | "settings" | "task" | "kind" | "setup";
+export type Page = "home" | "tasks" | "milestones" | "found" | "guide" | "tips" | "data" | "settings" | "task" | "kind" | "setup";
 
 export const PAGES: { id: Exclude<Page, "task" | "kind" | "setup">; label: string; key: string }[] = [
   { id: "home", label: "Home", key: "H" },
   { id: "tasks", label: "Tasks", key: "T" },
   { id: "milestones", label: "Milestones", key: "M" },
+  { id: "found", label: "Found for you", key: "F" },
   { id: "guide", label: "Rung guide", key: "R" },
   { id: "tips", label: "Habits and tips", key: "B" },
   { id: "data", label: "Your data", key: "D" },
