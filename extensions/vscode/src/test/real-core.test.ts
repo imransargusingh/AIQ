@@ -46,14 +46,14 @@ test("realCore_vscodeAgentTurnReachesExtension", { skip: !bin && "AIQ_BIN not se
   try {
     const ep = await loadEndpoint(bin!);
     for (let i = 0; i < 200 && !(await request(ep, { op: "status" })); i++) await new Promise((r) => setTimeout(r, 25));
-    for (const [i, prompt] of [
+    for (const prompt of [
       "refactor the login handler to return typed errors",
       "refactor login handler so it returns typed errors",
       "login handler refactor: return typed errors please",
       "please refactor the login handler, typed errors returned",
-    ].entries()) {
-      // VS Code agent mode can open a new Copilot session for every turn (probe run 2): one session per prompt.
-      const sessionId = `v${i}`;
+    ]) {
+      // One VS Code chat is one task (DC-206; measured: 244 of 267 turns end in their own chat).
+      const sessionId = "v";
       hook("userPromptSubmitted", { sessionId, timestamp: Date.now(), cwd: "/repo", prompt });
       hook("agentStop", { sessionId, timestamp: Date.now(), stopReason: "end_turn", transcriptPath: "/t" });
     }
@@ -63,7 +63,7 @@ test("realCore_vscodeAgentTurnReachesExtension", { skip: !bin && "AIQ_BIN not se
       if (!card) await new Promise((r) => setTimeout(r, 25));
     }
     assert.ok(card, "the VS Code turn's tip reaches the extension");
-    const line = spawnSync(bin!, ["statusline", "copilot"], { env, input: JSON.stringify({ session_id: "v3" }) });
+    const line = spawnSync(bin!, ["statusline", "copilot"], { env, input: JSON.stringify({ session_id: "v" }) });
     // The status line still says AIQ is here (design presence), but never this tip.
     const out = line.stdout.toString();
     assert.ok(!out.includes("AIQ tip") && !out.includes("tip waiting"), `and never the Copilot CLI status line: ${out}`);
