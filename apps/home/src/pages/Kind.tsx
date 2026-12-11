@@ -35,13 +35,23 @@ export function Kind(ctx: Ctx & { kindId: string }) {
   const [copied, setCopied] = useState(false);
 
   if (!k) {
+    // A milestone's kind can be older than the window (review P: its link opened "not found").
+    const earned = snap.coaching.milestones.filter((m) => m.job === job && m.task_type === type);
     return (
       <div className="page">
         <Banners {...ctx} />
-        <Title>Kind of task not found</Title>
-        <p className="mute">AIQ has no analyzed tasks of this kind in the last {snap.home.window_days} days.</p>
+        <Title>{earned[0]?.label ?? "Kind of task not found"}</Title>
+        <p className="mute">
+          {earned.length > 0
+            ? `No tasks of this kind in the last ${snap.home.window_days} days, so there is nothing current to show. Its ${earned.length === 1 ? "milestone stays" : `${earned.length} milestones stay`} on the Milestones page.`
+            : `AIQ has no analyzed tasks of this kind in the last ${snap.home.window_days} days.`}
+        </p>
         <p>
-          <button className="btnlink" onClick={() => ctx.go("tasks")}>Back to Tasks</button>
+          {earned.length > 0 ? (
+            <button className="btnlink" onClick={() => ctx.go("milestones")}>Back to Milestones</button>
+          ) : (
+            <button className="btnlink" onClick={() => ctx.go("tasks")}>Back to Tasks</button>
+          )}
         </p>
       </div>
     );

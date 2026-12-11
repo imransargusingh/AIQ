@@ -2113,6 +2113,16 @@ await test("Milestones: steps that held, newest first, the biggest step marked, 
       await page.getByRole("button", { name: "Writing tests reached Delegated" }).click();
       await page.waitForSelector("main h1:text('Writing tests')");
       assert.ok(page.url().endsWith("#kind/code_change/tests"));
+      // A milestone whose kind has no task in the last 30 days opens its kind, not "not found" (review P, P-61).
+      await page.locator("nav.side").getByRole("link", { name: /^Milestones/ }).click();
+      await page.waitForSelector("main h1:text('Milestones')");
+      await page.getByRole("button", { name: "Comparing options moved up to Directed" }).click();
+      await page.waitForSelector("main h1:text('Comparing options')");
+      const old = await page.locator("main").innerText();
+      assert.doesNotMatch(old, /not found/);
+      assert.match(old, /No tasks of this kind in the last 30 days, so there is nothing current to show\. Its 2 milestones stay on the Milestones page\./);
+      await page.getByRole("button", { name: "Back to Milestones" }).click();
+      await page.waitForSelector("main h1:text('Milestones')");
     }
     await page.context().close();
   }

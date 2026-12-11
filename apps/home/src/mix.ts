@@ -19,8 +19,35 @@ export function rungCounts(tasks: TaskRow[], from: number, to: number): Five {
 export interface Shift {
   /** Share points each rung gained (+) or lost (−), last `days` against the `days` before. */
   points: Five;
+  /** Each rung's change is beyond chance (`fisherP` under `CHANCE_P`), so a sentence may name it. */
+  sure: boolean[];
   recent: number;
   earlier: number;
+  days: number;
+}
+
+/** The core's bar for "more than chance" (crates/aiq-domain/src/coach.rs `CHANCE_P`), used here for Home's sentence. */
+export const CHANCE_P = 0.05;
+
+/** Two-sided Fisher exact test, as the core's `fisher_p`: `a` of `n1` against `c` of `n2`. 1 when a half is empty. */
+export function fisherP(a: number, n1: number, c: number, n2: number): number {
+  if (n1 === 0 || n2 === 0) return 1;
+  const n = n1 + n2;
+  const k = a + c;
+  const lf = (m: number) => {
+    let s = 0;
+    for (let i = 2; i <= m; i++) s += Math.log(i);
+    return s;
+  };
+  const lc = (m: number, r: number) => lf(m) - lf(r) - lf(m - r);
+  const pr = (x: number) => Math.exp(lc(n1, x) + lc(n2, k - x) - lc(n, k));
+  const p0 = pr(a);
+  let sum = 0;
+  for (let x = Math.max(0, k - n2); x <= Math.min(k, n1); x++) {
+    const q = pr(x);
+    if (q <= p0 * (1 + 1e-9)) sum += q;
+  }
+  return Math.min(1, sum);
 }
 
 /** The change in each rung's share, or null while either half has fewer than `min` counted tasks. */
@@ -30,7 +57,13 @@ export function shift(tasks: TaskRow[], now: number, days: number, min: number):
   const e = rungCounts(tasks, mid - days * DAY, mid);
   const [rn, en] = [r, e].map((x) => x.reduce((a, b) => a + b, 0));
   if (rn < min || en < min) return null;
-  return { points: r.map((v, i) => Math.round((100 * v) / rn - (100 * e[i]) / en)) as Five, recent: rn, earlier: en };
+  return {
+    points: r.map((v, i) => Math.round((100 * v) / rn - (100 * e[i]) / en)) as Five,
+    sure: r.map((v, i) => fisherP(v, rn, e[i], en) < CHANCE_P),
+    recent: rn,
+    earlier: en,
+    days,
+  };
 }
 
 /** Kinds of task on one rung (index 0 = Assisted), most tasks first. Sums to that rung's count. */
@@ -44,7 +77,9 @@ export function kindsOn(tasks: TaskRow[], rung: number): { label: string; n: num
   return [...by].map(([label, n]) => ({ label, n })).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label));
 }
 
-/** "Most of your work is Assisted. Delegated is growing: up 6 points." Names only what was counted. */
+/** "Most of your work is Assisted. Delegated is growing: up 6 points." Names only what was counted, and a growing or
+ *  shrinking rung only when its change is beyond chance (review P: with a steady mix the sentence named a trend on
+ *  50% to 96% of looks; measured with this test, 0.6% to 15%). Otherwise it says the mix held. */
 export function mixHeadline(rungs: Five, s: Shift | null, name: (i: number) => string, shares = true): string {
   const total = rungs.reduce((a, b) => a + b, 0);
   if (total === 0) return "";
@@ -55,11 +90,13 @@ export function mixHeadline(rungs: Five, s: Shift | null, name: (i: number) => s
   if (s) {
     let best = -1;
     s.points.forEach((p, i) => {
-      if (Math.abs(p) >= 3 && (best < 0 || Math.abs(p) > Math.abs(s.points[best]) || (Math.abs(p) === Math.abs(s.points[best]) && i > best))) best = i;
+      if (Math.abs(p) >= 3 && s.sure[i] && (best < 0 || Math.abs(p) > Math.abs(s.points[best]) || (Math.abs(p) === Math.abs(s.points[best]) && i > best))) best = i;
     });
     if (best >= 0) {
       const p = s.points[best];
       out += ` ${name(best)} is ${p > 0 ? "growing" : "shrinking"}: ${p > 0 ? "up" : "down"} ${Math.abs(p)} ${Math.abs(p) === 1 ? "point" : "points"}.`;
+    } else {
+      out += ` The mix is about the same as the ${s.days} days before.`;
     }
   }
   return out;
