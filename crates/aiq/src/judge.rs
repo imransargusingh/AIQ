@@ -1365,7 +1365,7 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
         }
         let stamped = judged_now
             .get(&t.task_id)
-            .filter(|j| unstamped_import(t, j) && current_version(j) && !grew(t, j))
+            .filter(|j| unstamped_import(t, j) && current_version(j) && !members_changed(t, j))
             .and_then(|j| stamp_first(t, j, &turns));
         if let Some(row) = stamped {
             r.store.insert_judgment(&row).map_err(|e| e.to_string())?;
