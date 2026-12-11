@@ -85,8 +85,9 @@ test("activate_agentTurnTip_notifiesWithButtons_answerSavedAndTryThisOpensDetail
       "login handler refactor: return typed errors please",
       "please refactor the login handler, typed errors returned",
     ].entries()) {
-      hook("userPromptSubmitted", { sessionId: `w${i}`, timestamp: Date.now(), cwd: "/repo", prompt });
-      hook("agentStop", { sessionId: `w${i}`, timestamp: Date.now(), stopReason: "end_turn", transcriptPath: "/t" });
+      // One VS Code chat, one task (DC-206): the reworded turns are in the same chat.
+      hook("userPromptSubmitted", { sessionId: "w", timestamp: Date.now() + i, cwd: "/repo", prompt });
+      hook("agentStop", { sessionId: "w", timestamp: Date.now() + i, stopReason: "end_turn", transcriptPath: "/t" });
     }
     // Activation polls at once; give the core time to decide the tip if the first poll beat it.
     await ext.activate({ subscriptions: [] } as never);

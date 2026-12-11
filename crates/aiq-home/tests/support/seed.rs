@@ -474,9 +474,9 @@ pub fn standard(paths: &Paths, with_import: bool) -> String {
     );
     s.stop("copilot-cli", "cp1", now - 9 * DAY + MIN);
     s.prompt("copilot-cli", "cp1", now - 9 * DAY + 46 * MIN, Some(FORESIGHT), "<img src=x onerror=alert(1)> add tests");
-    // VS Code: each turn is its own session, but they are one task (span_surfaces).
+    // VS Code: one chat, two prompts, one task (a second chat would be a task of its own, DC-206).
     s.prompt("vscode", "v1", now - 16 * DAY, None, "explain this stack trace");
-    s.prompt("vscode", "v2", now - 16 * DAY + 3 * MIN, None, "now fix it");
+    s.prompt("vscode", "v1", now - 16 * DAY + 3 * MIN, None, "now fix it");
     // A task 20 days ago whose text the person deleted. Still a task; Your data says deleted.
     let d = s.prompt("claude-code", "cc2", now - 20 * DAY, Some(AIQ), "secret project notes");
     s.delete_text(&d);
@@ -783,6 +783,17 @@ pub fn tour(paths: &Paths) {
                 NOW - 2 * DAY + i * 4 * 60 * MIN,
             )
             .unwrap();
+    }
+    // An older move that held (review P): Comparing options went from Assisted to Directed 90 to 150 days ago, outside
+    // both progress halves, so the Milestones page has a "moved up" that stayed up `MOVE_HOLD_DAYS`. The progress
+    // seed's own move (Writing tests, 9 days old) has not held long enough yet.
+    for (i, d) in [150, 145, 140, 135, 130, 125, 118, 113, 108, 103, 98, 93].iter().enumerate() {
+        let at = NOW - d * DAY;
+        let se = format!("cmp{i}");
+        let id = s.prompt("copilot-cli", &se, at, Some(AIQ), "compare the two queue libraries for the order service");
+        s.stop("copilot-cli", &se, at + 8 * MIN);
+        let rung = if i < 6 { 1 } else { 2 };
+        s.store.insert_judgment(&coach_row(&id, "ask_research", "compare", rung, "judged", 0)).unwrap();
     }
     // The tip funnel's week, so Habits and tips' "Tips this week" isn't empty on the example (it was all zeros).
     tip_paths(&mut s, NOW);

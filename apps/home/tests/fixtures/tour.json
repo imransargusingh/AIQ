@@ -2003,9 +2003,9 @@
     }
   ],
   "data": {
-    "events": 128,
-    "prompts": 67,
-    "turn_ends": 61,
+    "events": 152,
+    "prompts": 79,
+    "turn_ends": 73,
     "imported_sessions": 11,
     "imported_events": 44,
     "store_bytes": 336000,
@@ -3033,6 +3033,198 @@
         "kind": "prompt",
         "text": "spec task number 9",
         "deleted": false
+      },
+      {
+        "event_id": "019000020041-0000-7000-8000-000000000000",
+        "ts_ms": 1785499680000,
+        "tool": "copilot-cli",
+        "kind": "stop",
+        "text": null,
+        "deleted": false
+      },
+      {
+        "event_id": "019000020040-0000-7000-8000-000000000000",
+        "ts_ms": 1785499200000,
+        "tool": "copilot-cli",
+        "kind": "prompt",
+        "text": "compare the two queue libraries for the order service",
+        "deleted": false
+      },
+      {
+        "event_id": "019000020039-0000-7000-8000-000000000000",
+        "ts_ms": 1785067680000,
+        "tool": "copilot-cli",
+        "kind": "stop",
+        "text": null,
+        "deleted": false
+      },
+      {
+        "event_id": "019000020038-0000-7000-8000-000000000000",
+        "ts_ms": 1785067200000,
+        "tool": "copilot-cli",
+        "kind": "prompt",
+        "text": "compare the two queue libraries for the order service",
+        "deleted": false
+      },
+      {
+        "event_id": "019000020037-0000-7000-8000-000000000000",
+        "ts_ms": 1784635680000,
+        "tool": "copilot-cli",
+        "kind": "stop",
+        "text": null,
+        "deleted": false
+      },
+      {
+        "event_id": "019000020036-0000-7000-8000-000000000000",
+        "ts_ms": 1784635200000,
+        "tool": "copilot-cli",
+        "kind": "prompt",
+        "text": "compare the two queue libraries for the order service",
+        "deleted": false
+      },
+      {
+        "event_id": "019000020035-0000-7000-8000-000000000000",
+        "ts_ms": 1784203680000,
+        "tool": "copilot-cli",
+        "kind": "stop",
+        "text": null,
+        "deleted": false
+      },
+      {
+        "event_id": "019000020034-0000-7000-8000-000000000000",
+        "ts_ms": 1784203200000,
+        "tool": "copilot-cli",
+        "kind": "prompt",
+        "text": "compare the two queue libraries for the order service",
+        "deleted": false
+      },
+      {
+        "event_id": "019000020033-0000-7000-8000-000000000000",
+        "ts_ms": 1783771680000,
+        "tool": "copilot-cli",
+        "kind": "stop",
+        "text": null,
+        "deleted": false
+      },
+      {
+        "event_id": "019000020032-0000-7000-8000-000000000000",
+        "ts_ms": 1783771200000,
+        "tool": "copilot-cli",
+        "kind": "prompt",
+        "text": "compare the two queue libraries for the order service",
+        "deleted": false
+      },
+      {
+        "event_id": "019000020031-0000-7000-8000-000000000000",
+        "ts_ms": 1783339680000,
+        "tool": "copilot-cli",
+        "kind": "stop",
+        "text": null,
+        "deleted": false
+      },
+      {
+        "event_id": "019000020030-0000-7000-8000-000000000000",
+        "ts_ms": 1783339200000,
+        "tool": "copilot-cli",
+        "kind": "prompt",
+        "text": "compare the two queue libraries for the order service",
+        "deleted": false
+      },
+      {
+        "event_id": "019000020029-0000-7000-8000-000000000000",
+        "ts_ms": 1782734880000,
+        "tool": "copilot-cli",
+        "kind": "stop",
+        "text": null,
+        "deleted": false
+      },
+      {
+        "event_id": "019000020028-0000-7000-8000-000000000000",
+        "ts_ms": 1782734400000,
+        "tool": "copilot-cli",
+        "kind": "prompt",
+        "text": "compare the two queue libraries for the order service",
+        "deleted": false
+      },
+      {
+        "event_id": "019000020027-0000-7000-8000-000000000000",
+        "ts_ms": 1782302880000,
+        "tool": "copilot-cli",
+        "kind": "stop",
+        "text": null,
+        "deleted": false
+      },
+      {
+        "event_id": "019000020026-0000-7000-8000-000000000000",
+        "ts_ms": 1782302400000,
+        "tool": "copilot-cli",
+        "kind": "prompt",
+        "text": "compare the two queue libraries for the order service",
+        "deleted": false
+      },
+      {
+        "event_id": "019000020025-0000-7000-8000-000000000000",
+        "ts_ms": 1781870880000,
+        "tool": "copilot-cli",
+        "kind": "stop",
+        "text": null,
+        "deleted": false
+      },
+      {
+        "event_id": "019000020024-0000-7000-8000-000000000000",
+        "ts_ms": 1781870400000,
+        "tool": "copilot-cli",
+        "kind": "prompt",
+        "text": "compare the two queue libraries for the order service",
+        "deleted": false
+      },
+      {
+        "event_id": "019000020023-0000-7000-8000-000000000000",
+        "ts_ms": 1781438880000,
+        "tool": "copilot-cli",
+        "kind": "stop",
+        "text": null,
+        "deleted": false
+      },
+      {
+        "event_id": "019000020022-0000-7000-8000-000000000000",
+        "ts_ms": 1781438400000,
+        "tool": "copilot-cli",
+        "kind": "prompt",
+        "text": "compare the two queue libraries for the order service",
+        "deleted": false
+      },
+      {
+        "event_id": "019000020021-0000-7000-8000-000000000000",
+        "ts_ms": 1781006880000,
+        "tool": "copilot-cli",
+        "kind": "stop",
+        "text": null,
+        "deleted": false
+      },
+      {
+        "event_id": "019000020020-0000-7000-8000-000000000000",
+        "ts_ms": 1781006400000,
+        "tool": "copilot-cli",
+        "kind": "prompt",
+        "text": "compare the two queue libraries for the order service",
+        "deleted": false
+      },
+      {
+        "event_id": "019000020019-0000-7000-8000-000000000000",
+        "ts_ms": 1780574880000,
+        "tool": "copilot-cli",
+        "kind": "stop",
+        "text": null,
+        "deleted": false
+      },
+      {
+        "event_id": "019000020018-0000-7000-8000-000000000000",
+        "ts_ms": 1780574400000,
+        "tool": "copilot-cli",
+        "kind": "prompt",
+        "text": "compare the two queue libraries for the order service",
+        "deleted": false
       }
     ],
     "items_capped": false,
@@ -3763,16 +3955,6 @@
         "job": "code_change",
         "task_type": "tests",
         "label": "Writing tests",
-        "kind": "moved_up",
-        "rung": 3,
-        "from_rung": 2,
-        "earned_ms": 1793015460000,
-        "first_ms": 1792755360000
-      },
-      {
-        "job": "code_change",
-        "task_type": "tests",
-        "label": "Writing tests",
         "kind": "reached",
         "rung": 3,
         "from_rung": null,
@@ -3818,6 +4000,26 @@
         "from_rung": null,
         "earned_ms": 1789991700000,
         "first_ms": 1789645860000
+      },
+      {
+        "job": "ask_research",
+        "task_type": "compare",
+        "label": "Comparing options",
+        "kind": "moved_up",
+        "rung": 2,
+        "from_rung": 1,
+        "earned_ms": 1785758400000,
+        "first_ms": 1783339200000
+      },
+      {
+        "job": "ask_research",
+        "task_type": "compare",
+        "label": "Comparing options",
+        "kind": "reached",
+        "rung": 2,
+        "from_rung": null,
+        "earned_ms": 1784203200000,
+        "first_ms": 1783339200000
       }
     ],
     "milestones_near": [
@@ -3829,8 +4031,19 @@
         "have": 2
       }
     ],
+    "milestones_moving": [
+      {
+        "job": "code_change",
+        "task_type": "tests",
+        "label": "Writing tests",
+        "rung": 3,
+        "from_rung": 2,
+        "held_days": 7
+      }
+    ],
     "milestone_tasks": 3,
     "milestone_days": 30,
+    "milestone_hold_days": 10,
     "shift_days": 14
   },
   "update": {
@@ -4434,8 +4647,10 @@
         "habit_change_min": 5,
         "milestones": [],
         "milestones_near": [],
+        "milestones_moving": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     },
@@ -4693,8 +4908,10 @@
         "habit_change_min": 5,
         "milestones": [],
         "milestones_near": [],
+        "milestones_moving": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     }

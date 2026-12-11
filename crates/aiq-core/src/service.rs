@@ -1214,6 +1214,9 @@ impl<C: Clock> Service<C> {
             };
             let list_ms = listed.elapsed().as_millis() as u64;
             let c = coaching::Cache::build(&self.store, &self.pack, now, counted.as_ref())?;
+            // The milestone record is the core's to keep (review P): stored at each build, so an entry stays and a new
+            // one is never dated before this look.
+            self.store.set_setting(coaching::MILESTONE_RECORD_KEY, &c.milestone_record, now.utc_ms)?;
             info!(
                 coach.task_list_ms = list_ms,
                 coach.counted = counted.as_ref().map_or(-1, |c| c.len() as i64),
