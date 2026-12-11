@@ -979,12 +979,8 @@ impl Store {
     /// A task's first prompt: (time, text). Live task ids are the first prompt's event id; imported ids are
     /// `import:<tool>:<session>:<seq>`. Text is None when deleted. None when the task is unknown.
     pub fn task_first_prompt(&self, task_id: &str) -> Result<Option<(i64, Option<String>)>> {
-        if let Some(rest) = task_id.strip_prefix("import:") {
-            let mut parts = rest.rsplitn(2, ':');
-            let (Some(seq), Some(head)) = (parts.next().and_then(|s| s.parse::<i64>().ok()), parts.next()) else {
-                return Ok(None);
-            };
-            let Some((tool, sid)) = head.split_once(':') else { return Ok(None) };
+        if task_id.starts_with("import:") {
+            let Some((tool, sid, seq)) = import_id_parts(task_id) else { return Ok(None) };
             return self
                 .conn
                 .query_row(
@@ -2130,6 +2126,32 @@ impl Store {
             let r = r.map_err(err(codes::STORE_OPEN))?;
             out.insert(r.task_id.clone(), r);
         }
+        // An imported task's id is its first prompt's place in the session (`import:<tool>:<session>:<seq>`). When a
+        // reader change stops counting an earlier turn, later prompts move up a place and an analysis would sit on
+        // another task (review K). An analysis that names the first prompt's time it read (`first_ms`) and no longer
+        // matches is not this task's: the task reads as not analyzed, so every reader agrees and the queue analyzes it.
+        let mut at = self
+            .conn
+            .prepare("SELECT ts_utc_ms FROM import_event WHERE tool = ?1 AND source_session_id = ?2 AND seq = ?3")
+            .map_err(err(codes::STORE_OPEN))?;
+        let mut moved = Vec::new();
+        for (id, j) in &out {
+            let Some((tool, sid, seq)) = import_id_parts(id) else { continue };
+            let Some(read_ms) = serde_json::from_str::<serde_json::Value>(&j.read)
+                .ok()
+                .and_then(|v| v.get("first_ms").and_then(serde_json::Value::as_i64))
+            else {
+                continue;
+            };
+            let now_ms: Option<Option<i64>> =
+                at.query_row(params![tool, sid, seq], |r| r.get(0)).optional().map_err(err(codes::STORE_OPEN))?;
+            if now_ms.flatten().is_some_and(|ms| ms != read_ms) {
+                moved.push(id.clone());
+            }
+        }
+        for id in moved {
+            out.remove(&id);
+        }
         Ok(out)
     }
 
@@ -2500,4 +2522,13 @@ pub fn delete_store_files(path: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// (tool, session, seq) of an imported task id, `import:<tool>:<session>:<seq>`; None for a live id. A session id may
+/// hold ':' (the seq is the last part, the tool the first).
+pub fn import_id_parts(task_id: &str) -> Option<(&str, &str, i64)> {
+    let rest = task_id.strip_prefix("import:")?;
+    let (head, seq) = rest.rsplit_once(':')?;
+    let (tool, sid) = head.split_once(':')?;
+    Some((tool, sid, seq.parse().ok()?))
 }
