@@ -282,6 +282,8 @@ pub struct Coaching {
     /// Tasks at a rung within `milestone_days` before it counts as reached.
     pub milestone_tasks: u32,
     pub milestone_days: u32,
+    /// Daily checks in a row a typical-rung move must hold before it is a "moved up" milestone.
+    pub milestone_hold_days: u32,
     /// The rung mix's "up N points" and the kind page's chart split: last `shift_days` against the
     /// `shift_days` before, read from `tasks` (the 30-day window), so shorter than `progress_days`.
     pub shift_days: u32,
@@ -1107,6 +1109,7 @@ fn empty(paths: &Paths, pack: &PackV1, now: Now) -> Snapshot {
             habit_change_min: aiq_domain::coach::HABIT_CHANGE_MIN,
             milestone_tasks: aiq_domain::coach::MILESTONE_TASKS,
             milestone_days: aiq_domain::coach::MILESTONE_DAYS,
+            milestone_hold_days: aiq_domain::coach::MOVE_HOLD_DAYS,
             shift_days: SHIFT_DAYS,
             rule: FINISHED_RULE,
             weeks: (0..WEEKS).map(|i| WeekSplit { start_ms: week0 + i * 7 * DAY_MS, tasks: 0, finished: 0 }).collect(),
@@ -2034,7 +2037,12 @@ fn coaching(
     coach_view(pack, now, (&judged, &judged_older), judgments, &feedback, &flags, &mut s.coaching);
     // Milestones are the person's whole record, so they are built once here, never per project.
     let wide: Vec<coach::JudgedTask> = judged.iter().chain(&judged_older).cloned().collect();
-    let ms = coach::milestones(&wide, now.utc_ms, &pack.coach);
+    // The core's stored record (review P): an entry stays once earned and keeps its date. Before the core has stored
+    // one (an older core, or none running yet), the replay as before.
+    let ms = match aiq_core::coaching::read_milestone_record(store).map_err(e)? {
+        Some((entries, _)) => entries,
+        None => coach::milestones(&wide, now.utc_ms, &pack.coach),
+    };
     s.coaching.milestones_near = coach::near_milestones(&wide, &ms, now.utc_ms, NEAR_MILESTONES)
         .into_iter()
         .map(|n| NearMilestoneRow { job: n.job, task_type: n.task_type, label: n.label, rung: n.rung, have: n.have })
@@ -2083,6 +2091,7 @@ fn coaching(
             c.habit_change_min = blank.habit_change_min;
             c.shift_days = blank.shift_days;
             (c.milestone_tasks, c.milestone_days) = (blank.milestone_tasks, blank.milestone_days);
+            c.milestone_hold_days = blank.milestone_hold_days;
             c.weeks = blank.weeks.iter().map(|w| WeekSplit { tasks: 0, finished: 0, ..*w }).collect();
             coach_view(pack, now, (&pj, &po), judgments, &feedback, &flags, &mut c);
             let (name, renamed) = names.get(key).cloned().unwrap_or_else(|| (NO_FOLDER.to_owned(), false));

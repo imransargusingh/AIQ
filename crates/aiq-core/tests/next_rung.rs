@@ -940,7 +940,8 @@ fn labels_have_their_own_self_check_hold_tips_below_eight_in_ten_and_keep_being_
     h.advance(10_000);
     store_label(&h, &task, "a", "tests", 0.9);
     h.svc.on_kind_label(&task).unwrap();
-    assert!(h.cp_turn_end("a").is_none(), "no tip from a label while the check holds");
+    let got = h.cp_turn_end("a");
+    assert!(got.is_none(), "no tip from a label while the check holds: {got:?}");
     let g = Store::open(&h.path).unwrap().type_guesses().unwrap();
     assert!(g.iter().any(|g| g.task_id == task && g.method == "label"), "the label is stored, to be checked");
     let st = h.svc.status().coach.unwrap();

@@ -771,6 +771,17 @@ pub fn tour(paths: &Paths) {
             )
             .unwrap();
     }
+    // An older move that held (review P): Comparing options went from Assisted to Directed 90 to 150 days ago, outside
+    // both progress halves, so the Milestones page has a "moved up" that stayed up `MOVE_HOLD_DAYS`. The progress
+    // seed's own move (Writing tests, 9 days old) has not held long enough yet.
+    for (i, d) in [150, 145, 140, 135, 130, 125, 118, 113, 108, 103, 98, 93].iter().enumerate() {
+        let at = NOW - d * DAY;
+        let se = format!("cmp{i}");
+        let id = s.prompt("copilot-cli", &se, at, Some(AIQ), "compare the two queue libraries for the order service");
+        s.stop("copilot-cli", &se, at + 8 * MIN);
+        let rung = if i < 6 { 1 } else { 2 };
+        s.store.insert_judgment(&coach_row(&id, "ask_research", "compare", rung, "judged", 0)).unwrap();
+    }
     // The tip funnel's week, so Habits and tips' "Tips this week" isn't empty on the example (it was all zeros).
     tip_paths(&mut s, NOW);
     open_task(paths);

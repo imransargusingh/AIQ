@@ -442,7 +442,8 @@ fn milestones_read_the_whole_history_and_stay_out_of_projects() {
         .collect();
     assert!(got.contains(&("refactor", "reached", 3, None, 100)), "{got:?}");
     assert!(got.contains(&("tests", "reached", 3, None, 5)), "{got:?}");
-    assert!(got.iter().any(|m| m.0 == "tests" && m.1 == "moved_up" && m.2 == 3 && m.3 == Some(2)), "{got:?}");
+    // tests' first Delegated task is 9 days old, so its move has not held `MOVE_HOLD_DAYS` (10): not a milestone yet.
+    assert!(!got.iter().any(|m| m.0 == "tests" && m.1 == "moved_up"), "{got:?}");
     assert!(!got.iter().any(|m| m.0 == "feature" && m.2 == 3), "3 Delegated features spread over 33 days: {got:?}");
     let mut sorted = c.milestones.iter().map(|m| m.earned_ms).collect::<Vec<_>>();
     sorted.sort_by(|a, b| b.cmp(a));

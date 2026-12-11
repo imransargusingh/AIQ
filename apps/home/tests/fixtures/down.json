@@ -681,6 +681,7 @@
     "milestones_near": [],
     "milestone_tasks": 3,
     "milestone_days": 30,
+    "milestone_hold_days": 10,
     "shift_days": 14
   },
   "update": {
@@ -797,6 +798,7 @@
         "milestones_near": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     },
@@ -897,6 +899,7 @@
         "milestones_near": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     },
@@ -997,6 +1000,7 @@
         "milestones_near": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     }

@@ -2064,16 +2064,6 @@
         "job": "code_change",
         "task_type": "tests",
         "label": "Writing tests",
-        "kind": "moved_up",
-        "rung": 3,
-        "from_rung": 2,
-        "earned_ms": 1793101860000,
-        "first_ms": 1792755360000
-      },
-      {
-        "job": "code_change",
-        "task_type": "tests",
-        "label": "Writing tests",
         "kind": "reached",
         "rung": 3,
         "from_rung": null,
@@ -2129,6 +2119,7 @@
     ],
     "milestone_tasks": 3,
     "milestone_days": 30,
+    "milestone_hold_days": 10,
     "shift_days": 14
   },
   "update": {
@@ -2694,6 +2685,7 @@
         "milestones_near": [],
         "milestone_tasks": 3,
         "milestone_days": 30,
+        "milestone_hold_days": 10,
         "shift_days": 14
       }
     }

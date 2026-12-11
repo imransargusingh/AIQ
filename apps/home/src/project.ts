@@ -30,6 +30,7 @@ export function scoped(s: Snapshot, key: string | null): Snapshot {
       milestones_near: s.coaching.milestones_near,
       milestone_tasks: s.coaching.milestone_tasks,
       milestone_days: s.coaching.milestone_days,
+      milestone_hold_days: s.coaching.milestone_hold_days,
     },
     tasks: s.tasks.filter((t) => projectOf(t) === p.key),
   };

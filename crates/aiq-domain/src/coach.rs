@@ -881,6 +881,13 @@ pub fn progress(tasks: &[JudgedTask], now_ms: i64, p: &CoachParams) -> Vec<Progr
 pub const MILESTONE_TASKS: u32 = 3;
 pub const MILESTONE_DAYS: u32 = 30;
 
+/// Daily checks in a row a move must hold before it is a "moved up" milestone (review P). The move is replayed once a
+/// day, so a single day's 5% chance test is passed by chance somewhere in a long history: measured 2026-12-11 on 200
+/// simulated 180-day histories per case with a mix that never changes (`measure_false_awards`), the share of kinds
+/// awarded a move by chance was up to 67% at 1 day, 36% at 3, 15% at 7, 8.5% at 10 and 4.5% at 14. A real move
+/// (40% to 70% Directed) was found in 50 of 100 histories at one task a day and 94 at three, 25 to 29 days after it.
+pub const MOVE_HOLD_DAYS: u32 = 10;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MilestoneKind {
     /// `MILESTONE_TASKS` tasks of the kind at `rung` or higher within `MILESTONE_DAYS`.
@@ -894,6 +901,14 @@ impl MilestoneKind {
         match self {
             MilestoneKind::Reached => "reached",
             MilestoneKind::MovedUp => "moved_up",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "reached" => Some(MilestoneKind::Reached),
+            "moved_up" => Some(MilestoneKind::MovedUp),
+            _ => None,
         }
     }
 }
@@ -921,6 +936,11 @@ pub struct Milestone {
 // simplify: the replay is days x tasks (about 140 x 900 on the laptop, 2026-11-10); keep a per-day index if a
 // history of several years makes the snapshot slow.
 pub fn milestones(tasks: &[JudgedTask], now_ms: i64, p: &CoachParams) -> Vec<Milestone> {
+    milestones_held(tasks, now_ms, p, MOVE_HOLD_DAYS)
+}
+
+/// `milestones` with a move awarded once it has held `hold_days` daily checks in a row.
+pub fn milestones_held(tasks: &[JudgedTask], now_ms: i64, p: &CoachParams, hold_days: u32) -> Vec<Milestone> {
     let window = MILESTONE_DAYS as i64 * DAY_MS;
     let mut kinds: BTreeMap<(&str, &str), Vec<(i64, u8)>> = BTreeMap::new();
     for t in tasks.iter().filter(|t| !t.uncertain() && t.first_ms <= now_ms) {
@@ -951,18 +971,28 @@ pub fn milestones(tasks: &[JudgedTask], now_ms: i64, p: &CoachParams) -> Vec<Mil
     }
     if let Some(oldest) = kinds.values().flat_map(|v| v.first()).map(|(t, _)| *t).min() {
         let mut seen: BTreeSet<(String, String, u8, u8)> = BTreeSet::new();
+        // Days in a row each (kind, from, to) move has held, as of the last day checked.
+        let mut held: BTreeMap<(String, String, u8, u8), u32> = BTreeMap::new();
         // The earlier half first holds a task the day after `oldest` + one half; today is always checked last.
         let first_day = oldest + PROGRESS_DAYS as i64 * DAY_MS;
         let days = (first_day..now_ms).step_by(DAY_MS as usize).chain([now_ms]);
         for day in days.filter(|d| *d >= first_day) {
-            for r in progress(tasks, day, p).into_iter().filter(|r| r.trend == Trend::Up) {
-                let (Some(to), Some(from)) = (r.recent_rung, r.earlier_rung) else { continue };
-                if seen.insert((r.job.clone(), r.task_type.clone(), from, to)) {
+            let up: BTreeSet<(String, String, u8, u8)> = progress(tasks, day, p)
+                .into_iter()
+                .filter(|r| r.trend == Trend::Up)
+                .filter_map(|r| Some((r.job, r.task_type, r.earlier_rung?, r.recent_rung?)))
+                .collect();
+            held.retain(|k, _| up.contains(k));
+            for k in up {
+                let n = held.entry(k.clone()).or_default();
+                *n += 1;
+                if *n >= hold_days && seen.insert(k.clone()) {
+                    let (job, ty, from, to) = k;
                     let first = kinds
-                        .get(&(r.job.as_str(), r.task_type.as_str()))
+                        .get(&(job.as_str(), ty.as_str()))
                         .and_then(|v| v.iter().find(|(_, x)| *x >= to))
                         .map_or(day, |(t, _)| *t);
-                    out.push(make(&r.job, &r.task_type, MilestoneKind::MovedUp, to, Some(from), day, first));
+                    out.push(make(&job, &ty, MilestoneKind::MovedUp, to, Some(from), day, first));
                 }
             }
         }
@@ -971,6 +1001,65 @@ pub fn milestones(tasks: &[JudgedTask], now_ms: i64, p: &CoachParams) -> Vec<Mil
         b.earned_ms.cmp(&a.earned_ms).then_with(|| b.rung.cmp(&a.rung)).then_with(|| a.label.cmp(b.label))
     });
     out
+}
+
+/// What makes two milestones the same entry: the kind of task, the milestone kind and the rungs.
+pub fn milestone_key(m: &Milestone) -> (String, String, &'static str, u8, Option<u8>) {
+    (m.job.clone(), m.task_type.clone(), m.kind.as_str(), m.rung, m.from_rung)
+}
+
+/// The stored record after one more look (review P: "Milestones stay once earned" was a promise nothing kept, since
+/// the page replayed the history each time). `record` is what was stored, `since_ms` when it was last brought up to
+/// date (None: nothing stored yet). While the record is empty, today's replay is the record, with the history's own dates,
+/// so history imported after the first look is dated as it happened. An entry stays once stored, whatever a
+/// re-read or a later analysis does to its tasks. A new entry is dated no earlier than `since_ms`, so a re-read never
+/// adds one weeks back; a new "moved up" must also hold today. Returns the record, newest first, and whether it changed.
+pub fn record_milestones(
+    tasks: &[JudgedTask],
+    now_ms: i64,
+    p: &CoachParams,
+    record: &[Milestone],
+    since_ms: Option<i64>,
+) -> (Vec<Milestone>, bool) {
+    let computed = milestones(tasks, now_ms, p);
+    // Nothing earned yet (a new install, or history imported after the first look): the history's own dates.
+    let Some(since) = since_ms.filter(|_| !record.is_empty()) else {
+        let changed = !computed.is_empty();
+        return (computed, changed);
+    };
+    let up_today: BTreeSet<(String, String, u8, u8)> = progress(tasks, now_ms, p)
+        .into_iter()
+        .filter(|r| r.trend == Trend::Up)
+        .filter_map(|r| Some((r.job, r.task_type, r.earlier_rung?, r.recent_rung?)))
+        .collect();
+    // An entry stays through a re-read or a later analysis of its tasks, whatever rung they read now. It goes only
+    // when the person took its tasks away (a folder set aside, a prompt deleted): fewer than `MILESTONE_TASKS` counted
+    // tasks of its kind from on or before the day it was earned.
+    let still_backed = |m: &Milestone| {
+        tasks
+            .iter()
+            .filter(|t| {
+                t.first_ms <= m.earned_ms && t.job == m.job && t.task_type.as_deref() == Some(m.task_type.as_str())
+            })
+            .count()
+            >= MILESTONE_TASKS as usize
+    };
+    let mut out: Vec<Milestone> = record.iter().filter(|m| still_backed(m)).cloned().collect();
+    let dropped = out.len() != record.len();
+    let have: BTreeSet<_> = out.iter().map(milestone_key).collect();
+    for m in computed.into_iter().filter(|m| !have.contains(&milestone_key(m))) {
+        if m.kind == MilestoneKind::MovedUp
+            && !up_today.contains(&(m.job.clone(), m.task_type.clone(), m.from_rung.unwrap_or(0), m.rung))
+        {
+            continue;
+        }
+        out.push(Milestone { earned_ms: m.earned_ms.max(since), ..m });
+    }
+    let changed = dropped || out.len() != record.len();
+    out.sort_by(|a, b| {
+        b.earned_ms.cmp(&a.earned_ms).then_with(|| b.rung.cmp(&a.rung)).then_with(|| a.label.cmp(b.label))
+    });
+    (out, changed)
 }
 
 /// A milestone earned this recently still gets its one note where the person works (status line, Claude Code,
@@ -2632,9 +2721,107 @@ mod tests {
         assert!(milestones(&[], NOW, &params()).is_empty());
     }
 
+    /// A small fixed random source for the simulations (xorshift64*), so a test run is the same every time.
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> f64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            (self.0.wrapping_mul(0x2545_F491_4F6C_DD1D) >> 11) as f64 / (1u64 << 53) as f64
+        }
+    }
+
+    /// One kind's 180 days whose mix changes from `before` to `after` at day 90.
+    fn shifted_history(rng: &mut Rng, per_day: f64, before: [f64; 3], after: [f64; 3]) -> Vec<JudgedTask> {
+        let a = steady_history(rng, per_day, before);
+        let b = steady_history(rng, per_day, after);
+        a.into_iter()
+            .filter(|t| t.first_ms < NOW - 90 * DAY_MS)
+            .chain(b.into_iter().filter(|t| t.first_ms >= NOW - 90 * DAY_MS))
+            .collect()
+    }
+
+    /// One kind's 180 days with a mix that never changes: `per_day` tasks a day on average, rung 1, 2 or 3 by `mix`.
+    fn steady_history(rng: &mut Rng, per_day: f64, mix: [f64; 3]) -> Vec<JudgedTask> {
+        let mut ts = vec![];
+        for day in 0..180i64 {
+            let mut left = per_day;
+            while left > 0.0 {
+                if rng.next() < left.min(1.0) {
+                    let u = rng.next();
+                    let rung = if u < mix[0] {
+                        1
+                    } else if u < mix[0] + mix[1] {
+                        2
+                    } else {
+                        3
+                    };
+                    let id = format!("s{day}-{left}");
+                    ts.push(at(&id, 180 - day, "tests", rung, "judged"));
+                }
+                left -= 1.0;
+            }
+        }
+        ts
+    }
+
+    /// The share of steady kinds that get a "moved up" milestone by chance, per (volume, mix), at `hold` days.
+    fn false_award_shares(hold: u32, runs: usize) -> Vec<(f64, [f64; 3], f64)> {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        let mut out = vec![];
+        for per_day in [0.3, 1.0, 3.0] {
+            for mix in [[0.5, 0.5, 0.0], [0.34, 0.33, 0.33], [0.2, 0.6, 0.2], [0.45, 0.45, 0.1]] {
+                let awarded = (0..runs)
+                    .filter(|_| {
+                        let ts = steady_history(&mut rng, per_day, mix);
+                        milestones_held(&ts, NOW, &params(), hold).iter().any(|m| m.kind == MilestoneKind::MovedUp)
+                    })
+                    .count();
+                out.push((per_day, mix, awarded as f64 / runs as f64));
+            }
+        }
+        out
+    }
+
+    /// Review P: with no change in the mix, few kinds may be awarded a move by chance. Ceiling 15% per case at
+    /// `MOVE_HOLD_DAYS` on 100 histories (measured 8.5% worst on 200); at one day it was up to 67%.
     #[test]
-    fn a_move_that_holds_today_on_a_short_history_is_a_milestone() {
-        // 45 days of history: the move shows on Home today, so the record has it too (earned today).
+    fn a_steady_mix_is_rarely_awarded_a_move() {
+        for (per_day, mix, share) in false_award_shares(MOVE_HOLD_DAYS, 100) {
+            assert!(share <= 0.15, "{per_day} a day at {mix:?}: {share} of steady kinds awarded a move");
+        }
+    }
+
+    #[test]
+    #[ignore = "measurement: cargo test -p aiq-domain measure_false_awards -- --ignored --nocapture"]
+    fn measure_false_awards() {
+        for hold in [1, 3, 5, 7, 10, 14] {
+            let s = false_award_shares(hold, 200);
+            let worst = s.iter().map(|x| x.2).fold(0.0, f64::max);
+            println!("hold {hold:>2}: worst {:.3}  {:?}", worst, s.iter().map(|x| (x.0, x.2)).collect::<Vec<_>>());
+            let mut rng = Rng(7);
+            for per_day in [0.3, 1.0, 3.0] {
+                let (mut found, mut delay) = (0, 0i64);
+                for _ in 0..100 {
+                    let ts = shifted_history(&mut rng, per_day, [0.6, 0.4, 0.0], [0.3, 0.7, 0.0]);
+                    if let Some(m) = milestones_held(&ts, NOW, &params(), hold)
+                        .iter()
+                        .find(|m| m.kind == MilestoneKind::MovedUp && m.rung == 2 && m.earned_ms >= NOW - 90 * DAY_MS)
+                    {
+                        found += 1;
+                        delay += (m.earned_ms - (NOW - 90 * DAY_MS)) / DAY_MS;
+                    }
+                }
+                println!("   real move at {per_day}/day: found {found}/100, mean {} days after", delay / found.max(1));
+            }
+        }
+    }
+
+    #[test]
+    fn a_move_on_a_short_history_is_a_milestone_once_it_has_held_ten_days() {
+        // 45 days of history: the move shows on Home today, and the record has it once it has held
+        // `MOVE_HOLD_DAYS` daily checks in a row (review P: before, the first day it held was enough).
         let mut ts = vec![];
         for d in [36, 38, 40, 42, 44] {
             ts.push(at(&format!("e{d}"), d, "tests", 2, "judged"));
@@ -2643,11 +2830,82 @@ mod tests {
             ts.push(at(&format!("r{d}"), d, "tests", 3, "judged"));
         }
         assert_eq!(progress(&ts, NOW, &params())[0].trend, Trend::Up);
-        let m: Vec<_> =
-            milestones(&ts, NOW, &params()).into_iter().filter(|m| m.kind == MilestoneKind::MovedUp).collect();
+        let moved = |now: i64| -> Vec<Milestone> {
+            milestones(&ts, now, &params()).into_iter().filter(|m| m.kind == MilestoneKind::MovedUp).collect()
+        };
+        let held_days =
+            (0..30).take_while(|d| progress(&ts, NOW - d * DAY_MS, &params())[0].trend == Trend::Up).count();
+        assert!(held_days < MOVE_HOLD_DAYS as usize, "held {held_days} days so far");
+        assert!(moved(NOW).is_empty(), "not yet: it has held {held_days} days");
+        let later = NOW + (MOVE_HOLD_DAYS as i64 - held_days as i64) * DAY_MS;
+        assert!((0..MOVE_HOLD_DAYS as i64).all(|d| progress(&ts, later - d * DAY_MS, &params())[0].trend == Trend::Up));
+        let m = moved(later);
         assert_eq!(m.len(), 1, "{m:?}");
         assert_eq!((m[0].from_rung, m[0].rung), (Some(2), 3));
-        assert!(m[0].earned_ms <= NOW && m[0].earned_ms > NOW - 9 * DAY_MS, "the first day it held: {:?}", m[0]);
+        assert_eq!(m[0].earned_ms, later, "earned on the day it had held ten days");
+    }
+
+    /// Review P: an entry the person saw stays when a later analysis or a re-read changes its tasks, a new entry is
+    /// never dated before the record's last look, and its date no longer moves with each rebuild (the note was said
+    /// 13 times in 12 hours because a new move was dated "now" until the next daily tick).
+    #[test]
+    fn the_record_keeps_what_was_earned_and_never_backdates_a_new_entry() {
+        let mut ts = vec![];
+        for (i, d) in [20, 15, 10].iter().enumerate() {
+            ts.push(at(&format!("a{i}"), *d, "fix_bug", 3, "judged"));
+        }
+        let (first, changed) = record_milestones(&ts, NOW, &params(), &[], None);
+        assert!(changed);
+        assert_eq!(first.len(), 2, "reached Directed and Delegated: {first:?}");
+        // A re-read moves the tasks down: the stored entries stay.
+        let reread: Vec<JudgedTask> = ts.iter().map(|t| JudgedTask { current: 1, ..t.clone() }).collect();
+        let (kept, changed) = record_milestones(&reread, NOW + DAY_MS, &params(), &first, Some(NOW));
+        assert_eq!((kept.clone(), changed), (first.clone(), false));
+        // A re-read that finds a new rung weeks back: the new entry is dated at the last look, not 20 days ago.
+        let up: Vec<JudgedTask> = ts.iter().map(|t| JudgedTask { current: 4, ..t.clone() }).collect();
+        let (more, changed) = record_milestones(&up, NOW + DAY_MS, &params(), &first, Some(NOW));
+        assert!(changed);
+        let new: Vec<_> = more.iter().filter(|m| m.rung == 4).collect();
+        assert_eq!(new.len(), 1);
+        assert_eq!(new[0].earned_ms, NOW, "dated at the last look");
+        // The next rebuild keeps the same date.
+        let (again, changed) = record_milestones(&up, NOW + 2 * DAY_MS, &params(), &more, Some(NOW + DAY_MS));
+        assert!(!changed);
+        assert_eq!(again, more);
+        // The person sets a folder aside or deletes a prompt: an entry its remaining tasks can't back goes.
+        let (gone, changed) = record_milestones(&up[..2], NOW + 3 * DAY_MS, &params(), &again, Some(NOW + 2 * DAY_MS));
+        assert!(changed);
+        assert!(gone.is_empty(), "{gone:?}");
+    }
+
+    /// A move the replay finds after the record began enters it only while it still holds today.
+    #[test]
+    fn a_new_move_enters_the_record_only_while_it_holds() {
+        let mut ts = vec![];
+        for i in 0..6 {
+            ts.push(at(&format!("e{i}"), 2 * E + 20 - i * 4, "feature", 1, "judged"));
+            ts.push(at(&format!("r{i}"), E + 20 - i * 4, "feature", 3, "judged"));
+        }
+        assert!(milestones(&ts, NOW, &params()).iter().any(|m| m.kind == MilestoneKind::MovedUp));
+        assert!(progress(&ts, NOW, &params()).iter().all(|r| r.trend != Trend::Up), "no longer up today");
+        let older = Milestone {
+            job: "code_change".into(),
+            task_type: "tests".into(),
+            label: "Writing tests",
+            kind: MilestoneKind::Reached,
+            rung: 2,
+            from_rung: None,
+            earned_ms: NOW - 99 * DAY_MS,
+            first_ms: NOW - 99 * DAY_MS,
+        };
+        let (rec, _) = record_milestones(&ts, NOW, &params(), std::slice::from_ref(&older), Some(NOW - DAY_MS));
+        assert!(rec.iter().all(|m| m.kind != MilestoneKind::MovedUp), "{rec:?}");
+        // An empty record (nothing earned yet, or history imported after the first look) is the history's own.
+        for looked in [None, Some(NOW - DAY_MS)] {
+            let (seed, _) = record_milestones(&ts, NOW, &params(), &[], looked);
+            let moved = seed.iter().find(|m| m.kind == MilestoneKind::MovedUp).expect("the history's move");
+            assert!(moved.earned_ms < NOW - 10 * DAY_MS, "dated as it happened: {moved:?}");
+        }
     }
 
     #[test]
@@ -2702,10 +2960,10 @@ mod tests {
     }
 
     #[test]
-    fn a_typical_rung_move_is_kept_on_the_first_day_it_held() {
+    fn a_typical_rung_move_is_kept_on_the_day_it_had_held_ten_days() {
         let mut ts = vec![];
         // Assisted for 30 days, then Delegated for 30 days: the progress rule says up once both halves hold
-        // enough, and the milestone keeps that first day, not today.
+        // enough, and the milestone keeps the day the move had held `MOVE_HOLD_DAYS` checks in a row, not today.
         for i in 0..6 {
             ts.push(at(&format!("e{i}"), 2 * E + 20 - i * 4, "feature", 1, "judged"));
             ts.push(at(&format!("r{i}"), E + 20 - i * 4, "feature", 3, "judged"));
@@ -2717,8 +2975,12 @@ mod tests {
         assert_eq!((m.rung, m.from_rung, m.label), (3, Some(1), "Building or adding a feature"));
         let days_ago = (NOW - m.earned_ms) / DAY_MS;
         assert!(days_ago > 0 && days_ago < E + 20, "after the first Delegated feature, before today: {days_ago}");
-        let day_before = NOW - (days_ago + 1) * DAY_MS;
-        assert!(progress(&ts, day_before, &params()).iter().all(|r| r.trend != Trend::Up), "not held the day before");
+        for d in 0..MOVE_HOLD_DAYS as i64 {
+            let day = NOW - (days_ago + d) * DAY_MS;
+            assert!(progress(&ts, day, &params()).iter().any(|r| r.trend == Trend::Up), "held {d} days before");
+        }
+        let day_before = NOW - (days_ago + MOVE_HOLD_DAYS as i64) * DAY_MS;
+        assert!(progress(&ts, day_before, &params()).iter().all(|r| r.trend != Trend::Up), "first held the day after");
         assert_eq!(m.first_ms, NOW - (E + 20) * DAY_MS, "first Delegated feature");
         assert!(progress(&ts, NOW, &params()).iter().all(|r| r.trend != Trend::Up), "no longer comparable today");
     }

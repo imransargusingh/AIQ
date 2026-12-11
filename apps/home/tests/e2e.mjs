@@ -2097,7 +2097,10 @@ await test("Milestones: steps that held, newest first, the biggest step marked, 
     const t = await page.locator("main").innerText();
     assert.match(t, /\d kinds? of task reached Delegated: handed to the agent as a whole outcome\./);
     assert.match(t, /Before \d+ \w+, none had\./);
-    assert.match(t, /Writing tests moved up to Delegated\s*(New\s*)?Biggest step/);
+    // A move counts once it has held MOVE_HOLD_DAYS (review P): the tour's older Comparing options move has; Writing
+    // tests' 9-day-old move has not yet.
+    assert.match(t, /Comparing options moved up to Directed\s*(New\s*)?Biggest step/);
+    assert.doesNotMatch(t, /Writing tests moved up/);
     assert.match(t, /3 tasks within 30 days went to the agent as a whole outcome, with done criteria\./);
     assert.doesNotMatch(t, /badge|streak|score|judge/i, "informational, never a prize; analysis, never judging");
     // One entry per kind for its highest rung: Directed folds into the Delegated entry's way here.
@@ -2107,7 +2110,7 @@ await test("Milestones: steps that held, newest first, the biggest step marked, 
     assert.deepEqual(page.errors, []);
     if (shots) await page.screenshot({ path: join(shots, `milestones-${theme}.png`), fullPage: true });
     if (theme === "light") {
-      await page.getByRole("button", { name: "Writing tests moved up to Delegated" }).click();
+      await page.getByRole("button", { name: "Writing tests reached Delegated" }).click();
       await page.waitForSelector("main h1:text('Writing tests')");
       assert.ok(page.url().endsWith("#kind/code_change/tests"));
     }
@@ -2841,7 +2844,7 @@ await test("tour: ten steps on example data, every view found, own data back aft
     if (TOUR[i] === "Is each kind of task moving up?") assert.match(await page.locator(".hc-line").innerText(), /1 habit is growing/);
     // The example fills Tips this week (it showed all zeros before): the step's card says why tasks had no tip.
     if (TOUR[i] === "Tips show where you work") assert.match(await page.locator("section[aria-labelledby=tf]").innerText(), /Why tasks had no tip/);
-    if (TOUR[i] === "Milestones") assert.match(await page.locator("main").innerText(), /Writing tests moved up to Delegated/);
+    if (TOUR[i] === "Milestones") assert.match(await page.locator("main").innerText(), /Comparing options moved up to Directed/);
     if (TOUR[i] === "Automated, not counted") assert.equal(await page.getByRole("button", { name: "Count nightly-report" }).count(), 1);
     if (TOUR[i] === "Habits") {
       assert.match(await page.locator(".hc-sum").innerText(), /1 growing/);

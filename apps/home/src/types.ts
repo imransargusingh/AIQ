@@ -441,13 +441,15 @@ export interface Coaching {
   /** A rung counts as reached with `milestone_tasks` tasks at it within `milestone_days`. */
   milestone_tasks: number;
   milestone_days: number;
+  /** Days in a row a typical-rung move must hold before it is a "moved up" milestone. */
+  milestone_hold_days: number;
 }
 
 export interface Milestone {
   job: string;
   task_type: string;
   label: string;
-  /** reached: `milestone_tasks` tasks at `rung` or higher within `milestone_days`; moved_up: the typical rung rose by more than chance. */
+  /** reached: `milestone_tasks` tasks at `rung` or higher within `milestone_days`; moved_up: the typical rung rose by more than chance and held `milestone_hold_days`. */
   kind: "reached" | "moved_up";
   rung: number;
   from_rung: number | null;

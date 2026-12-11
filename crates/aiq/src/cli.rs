@@ -1496,10 +1496,11 @@ fn render_progress(c: &aiq_home::Coaching) -> String {
 /// earned. Before the first, the kinds closest to one.
 fn render_milestones(c: &aiq_home::Coaching, now_ms: i64, day: &dyn Fn(i64) -> String) -> String {
     use aiq_domain::rung::rung_name;
-    let (n, d) = (c.milestone_tasks, c.milestone_days);
+    let (n, d, h) = (c.milestone_tasks, c.milestone_days, c.milestone_hold_days);
     let mut o = format!(
         "\nMilestones: a step counts when {n} tasks of one kind reach a higher rung within {d} days, or when its\n\
-         typical rung moves up by more than chance. Milestones stay once earned. See them in AIQ Home.\n"
+         typical rung moves up by more than chance and stays up {h} days. Milestones stay once earned. See them in\n\
+         AIQ Home.\n"
     );
     let reached = |m: &&aiq_home::MilestoneRow| m.kind == "reached";
     let highest = |m: &aiq_home::MilestoneRow| {
@@ -1709,13 +1710,14 @@ mod tips_tests {
             ],
             milestone_tasks: 3,
             milestone_days: 30,
+            milestone_hold_days: 10,
             progress_days: 30,
             ..Default::default()
         };
         let day = |m: i64| format!("day {}", m / DAY);
         let o = render_milestones(&c, now, &day);
         assert!(o.contains("a step counts when 3 tasks of one kind reach a higher rung within 30 days"), "{o}");
-        assert!(o.contains("Milestones stay once earned. See them in AIQ Home."), "{o}");
+        assert!(o.contains("moves up by more than chance and stays up 10 days. Milestones stay once earned."), "{o}");
         assert!(
             o.ends_with(
                 "  day 99  Writing tests reached Delegated (3): 3 tasks within 30 days  New\n  \
@@ -1735,6 +1737,7 @@ mod tips_tests {
             }],
             milestone_tasks: 3,
             milestone_days: 30,
+            milestone_hold_days: 10,
             ..Default::default()
         };
         assert!(
