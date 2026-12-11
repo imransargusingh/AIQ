@@ -13,6 +13,7 @@ import { RightNow } from "./RightNow";
 import { DroughtNote } from "../funnel";
 import { GettingStartedCard, GettingStartedPage } from "./GettingStarted";
 import { AnalysisCard, analysisLine } from "./Analysis";
+import { HELD_RUNG, heldStep } from "./Guide";
 import { SyncCatchUp, SyncOffer } from "../computers";
 import { LookInside } from "../lookInside";
 
@@ -72,7 +73,7 @@ export function Home(ctx: Ctx) {
       <section
         className="mainrung"
         role="img"
-        aria-label={`Your most common rung: ${mc ? `${RUNGS[mc - 1].name}, rung ${mc} of 5. ${RUNGS[mc - 1].means} ${RUNGS.map((r, i) => `${r.name} ${plural(h.rungs[i] ?? 0, "task")}`).join(", ")}, last ${h.window_days} days.` : "not analyzed yet. The ladder runs Assisted, Directed, Delegated, Orchestrated, Factory."}`}
+        aria-label={`Your most common rung: ${mc ? `${RUNGS[mc - 1].name}, rung ${mc} of 5. ${RUNGS[mc - 1].means} ${RUNGS.map((r, i) => `${r.name} ${plural(h.rungs[i] ?? 0, "task")}`).join(", ")}, last ${h.window_days} days.` : "not analyzed yet. The ladder runs Assisted, Directed, Delegated, Orchestrated, Factory."}${RUNGS.filter((_, i) => heldStep(snap.guide, i)).map((r) => ` ${r.name}: ${HELD_RUNG}`).join("")}`}
       >
         <div className="lbl" aria-hidden="true">
           <span className="mute">Your most common rung</span>
@@ -101,10 +102,10 @@ export function Home(ctx: Ctx) {
           {RUNGS.map((r, i) => {
             const v = h.rungs[i] ?? 0;
             return (
-              <span key={i} className={mc === i + 1 ? "on" : undefined} title={r.means}>
+              <span key={i} className={mc === i + 1 ? "on" : undefined} title={heldStep(snap.guide, i) ? `${r.means} ${HELD_RUNG}` : r.means}>
                 <span className="step-bar"><i className={`rg-${i + 1}`} style={{ width: `${pct(v, onRung)}%` }} /></span>
                 <span className="step-name"><RungNo r={i + 1} />{r.name}</span>
-                <span className="step-n num">{v === 0 ? "none" : shares ? `${plural(v, "task")} · ${pct(v, onRung)}%` : plural(v, "task")}</span>
+                <span className="step-n num">{v === 0 ? (heldStep(snap.guide, i) ? "not coached yet" : "none") : shares ? `${plural(v, "task")} · ${pct(v, onRung)}%` : plural(v, "task")}</span>
               </span>
             );
           })}

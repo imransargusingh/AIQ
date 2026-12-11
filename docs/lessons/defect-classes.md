@@ -3735,3 +3735,19 @@ an area, read its rows here: they are what earlier work knew and left.
   `a_turn_analyzed_while_running_is_analyzed_again_once_when_it_ends` (crates/aiq/src/judge.rs), both failing on the
   old rule; `a_second_pass_asks_nothing` keeps the rule from asking twice.
 - **Rule:** a rule that decides when work is finished has one function, and every reader calls it.
+
+### DC-209 — A rule the person must meet that no screen states, so the first week reads as broken
+- **Signature:** whole-product review F (2026-12-01, re-checked on main 2026-12-11). Three rules decided what a new
+  person saw, and no screen said them. VS Code sends AIQ only Copilot Chat's Agent mode turns, so a person in Ask or
+  Edit mode saw an empty AIQ with no reason. Tips need 3 analyzed tasks of one kind within 30 days (pack
+  `recurring_min`), and Getting started never said so. Factory's step is on hold (`held_steps`), and only the guide
+  said it; Home's ladder showed Factory as "none", like a rung not yet used.
+- **Why it survives:** each rule was written where it is enforced (the hooks, the coaching rows, the pack), and the
+  screens were tested against the snapshot's numbers, not against the rules the numbers depend on.
+- **Sweep:** Getting started (Home's card and the empty Home page) says the Agent mode rule while VS Code is connected
+  and has sent nothing, and gains a "Your first tip" step that names the minimum and the closest kind. Home's ladder
+  says "not coached yet" for a held rung with no task, with the guide's text (`HELD_RUNG`) on hover and for screen
+  readers. Setup already said the Agent mode rule.
+- **Control (tests):** apps/home/src/firstWeek.test.ts (each case fails on the old code); the e2e checks the ladder's
+  held rung and the new step.
+- **Rule:** a threshold or a mode that decides what a person sees is said on the screen where its absence shows.

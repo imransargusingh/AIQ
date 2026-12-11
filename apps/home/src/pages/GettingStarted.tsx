@@ -15,7 +15,7 @@ interface Step {
   action?: { label: string; run: () => void };
 }
 
-function steps({ snap, go }: Pick<Ctx, "snap" | "go">): Step[] {
+export function steps({ snap, go }: Pick<Ctx, "snap" | "go">): Step[] {
   const tools = snap.setup.tools.filter((t) => t.present);
   const on = tools.filter((t) => t.hooked).map((t) => TOOL[t.tool]);
   const off = tools.filter((t) => !t.hooked).map((t) => TOOL[t.tool]);
@@ -23,6 +23,7 @@ function steps({ snap, go }: Pick<Ctx, "snap" | "go">): Step[] {
   const c = snap.coaching;
   const seen = snap.data.prompts > 0;
   const tools_seen = h.by_tool.map(([t]) => toolName(t));
+  const vscodeQuiet = on.includes(TOOL.vscode) && !h.by_tool.some(([t]) => t === "vscode");
   return [
     {
       done: on.length > 0,
@@ -33,17 +34,37 @@ function steps({ snap, go }: Pick<Ctx, "snap" | "go">): Step[] {
     {
       done: seen,
       title: seen ? "Prompts arriving" : "No prompt yet",
-      detail: seen
+      detail: (seen
         ? `${plural(snap.data.prompts, "prompt")} and ${plural(h.tasks_in_window, "task")} so far${tools_seen.length ? `, from ${listed(tools_seen)}` : ""}.${snap.status.last_event_ms ? ` Last one ${when(snap.status.last_event_ms, snap.now_ms, snap.offset_min).replace(/^(Today|Yesterday)/, (w) => w.toLowerCase())}.` : ""}`
-        : "Your next prompt in a connected tool shows here.",
+        : "Your next prompt in a connected tool shows here.") + (vscodeQuiet ? VSCODE_MODE : ""),
     },
     analysisStep(snap, go),
+    firstTipStep(snap),
     {
       done: c.split.tasks >= c.split_min,
       title: "Your first numbers",
       detail: `${c.split.tasks} of ${c.split_min} analyzed tasks. Home shows how much agents finish from ${c.split_min}, so a few tasks can't swing it.`,
     },
   ];
+}
+
+/** VS Code sends AIQ only Agent mode turns (review F, 2026-12-01): said while nothing has arrived. */
+export const VSCODE_MODE = " In VS Code, AIQ sees Copilot Chat in Agent mode. Ask and Edit modes don't reach AIQ.";
+
+/** Tips need `progress_min` analyzed tasks of one kind within the window (pack `recurring_min`, review F). Names the
+ *  kind closest to it, so "when do tips start?" has an answer in the first week. */
+function firstTipStep(snap: Snapshot): Step {
+  const min = snap.coaching.progress_min;
+  const days = snap.home.window_days;
+  const top = [...snap.coaching.kinds].sort((a, b) => b.tasks - a.tasks)[0];
+  const done = top != null && top.tasks >= min;
+  return {
+    done,
+    title: done ? "Enough tasks for tips" : "Your first tip",
+    detail: done
+      ? `${top.label} has ${plural(top.tasks, "analyzed task")}, enough for AIQ to suggest a next step.`
+      : `Tips start once ${min} tasks of one kind are analyzed within ${days} days.${top ? ` Closest: ${top.label}, ${top.tasks} of ${min}.` : ""}`,
+  };
 }
 
 /** One step for analysis, saying the same as Home's card: on and how far, or why it can't run. */
