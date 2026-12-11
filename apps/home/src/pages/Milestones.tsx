@@ -4,7 +4,7 @@
 // milestone stays once earned. Informational, never a prize: no badges, streaks or scores. Rungs carry their name
 // and number, not colour alone.
 import { RUNGS, shortDay } from "../format";
-import { byMonth, headline, record } from "../milestones";
+import { byMonth, headline, holdsMore, record } from "../milestones";
 import { Banners, Title, type Ctx } from "../ui";
 
 export function Milestones(ctx: Ctx) {
@@ -70,6 +70,28 @@ export function Milestones(ctx: Ctx) {
               ))}
             </ul>
           )}
+        </section>
+      )}
+      {c.milestones_moving.length > 0 && (
+        <section className="group" aria-labelledby="ms-moving">
+          <h3 className="ms-month" id="ms-moving">Moving up</h3>
+          <ul className="ms-near" aria-label="Moves still holding">
+            {c.milestones_moving.map((m) => (
+              <li key={`${m.job}/${m.task_type}`}>
+                <span>
+                  <button className="btnlink ms-kind" onClick={() => ctx.openKind(m.job, m.task_type)}>
+                    {m.label} is moving up to {name(m.rung)}
+                  </button>{" "}
+                  <span className="mute">from {name(m.from_rung)}. {holdsMore(m, c)}</span>
+                </span>
+                <span className="ms-pips" role="img" aria-label={`Held ${m.held_days} of ${c.milestone_hold_days} days`}>
+                  {Array.from({ length: c.milestone_hold_days }, (_, i) => (
+                    <i key={i} className={i < m.held_days ? `rg-${m.rung}` : undefined} style={{ borderColor: `var(--rung-${m.rung})` }} />
+                  ))}
+                </span>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       {byMonth(r.entries, snap.now_ms, snap.offset_min).map((g) => (

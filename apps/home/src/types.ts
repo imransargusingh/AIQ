@@ -438,6 +438,8 @@ export interface Coaching {
   milestones: Milestone[];
   /** Kinds partway to their next milestone, closest first. */
   milestones_near: NearMilestone[];
+  /** Moves still holding, highest rung first. Whole record only. */
+  milestones_moving: MovingUp[];
   /** A rung counts as reached with `milestone_tasks` tasks at it within `milestone_days`. */
   milestone_tasks: number;
   milestone_days: number;
@@ -456,6 +458,17 @@ export interface Milestone {
   earned_ms: number;
   /** The kind's first task at `rung` or higher. */
   first_ms: number;
+}
+
+/** A typical-rung move that shows today but hasn't held `milestone_hold_days` yet: "moving up", not a milestone. */
+export interface MovingUp {
+  job: string;
+  task_type: string;
+  label: string;
+  rung: number;
+  from_rung: number;
+  /** Days in a row it has held, today included. */
+  held_days: number;
 }
 
 export interface NearMilestone {

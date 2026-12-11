@@ -19,7 +19,7 @@ const m = (task_type: string, kind: Milestone["kind"], rung: number, earnedAgo: 
   first_ms: NOW - firstAgo * DAY,
 });
 const coaching = (milestones: Milestone[], near: Coaching["milestones_near"] = []): Coaching =>
-  ({ milestones, milestones_near: near, milestone_tasks: 3, milestone_days: 30, progress_days: 30 }) as unknown as Coaching;
+  ({ milestones, milestones_near: near, milestones_moving: [], milestone_tasks: 3, milestone_days: 30, milestone_hold_days: 10, progress_days: 30 }) as unknown as Coaching;
 
 describe("milestone record", () => {
   // Newest first, as the core sends them.
@@ -79,6 +79,11 @@ describe("milestone record", () => {
     const near = coaching([], [{ job: "run_ship", task_type: "release", label: "Releasing", rung: 2, have: 2 }]);
     expect(homeLine(near, NOW, short)).toEqual({ lead: "Closest milestone", rung: 2, text: "Releasing at Directed: 2 of 3 tasks.", link: "See what counts" });
     expect(homeLine(coaching([]), NOW, short)).toBeNull();
+    // Imran 2026-12-11: a move still holding shows at once, ahead of the latest milestone, with the days it needs.
+    const moving = { ...c, milestones_moving: [{ job: "code_change", task_type: "tests", label: "Writing tests", rung: 3, from_rung: 2, held_days: 6 }] };
+    expect(homeLine(moving, NOW, short)).toEqual({ lead: "Moving up", rung: 3, text: "Writing tests to Delegated. A milestone if it holds 4 more days.", link: "See all 5 milestones" });
+    const lastDay = { ...moving, milestones_moving: [{ ...moving.milestones_moving[0], held_days: 9 }] };
+    expect(homeLine(lastDay, NOW, short)?.text).toBe("Writing tests to Delegated. A milestone if it holds 1 more day.");
     expect(record(coaching([]), NOW, short)).toEqual({ entries: [], top: null, byRung: [2, 3, 4, 5].map((rung) => ({ rung, kinds: 0 })) });
   });
 });
