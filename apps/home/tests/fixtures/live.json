@@ -2840,6 +2840,7 @@
     "skills": [],
     "lines": [],
     "best": [],
+    "hidden": [],
     "sessions_read": 17,
     "sessions_with_steps": 1,
     "window_days": 60,

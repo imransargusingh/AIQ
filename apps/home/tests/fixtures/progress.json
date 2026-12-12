@@ -3080,6 +3080,7 @@
     "lines": [],
     "best": [
       {
+        "key": "write_doc/spec",
         "job": "write_doc",
         "task_type": "spec",
         "label": "Writing a spec or PRD",
@@ -3092,6 +3093,7 @@
         ]
       },
       {
+        "key": "code_change/tests",
         "job": "code_change",
         "task_type": "tests",
         "label": "Writing tests",
@@ -3106,6 +3108,7 @@
         ]
       },
       {
+        "key": "code_change/feature",
         "job": "code_change",
         "task_type": "feature",
         "label": "Building or adding a feature",
@@ -3119,6 +3122,7 @@
         ]
       }
     ],
+    "hidden": [],
     "sessions_read": 35,
     "sessions_with_steps": 0,
     "window_days": 60,

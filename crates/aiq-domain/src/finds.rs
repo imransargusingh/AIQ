@@ -44,6 +44,42 @@ pub const LINE_MAX_CHARS: usize = 200;
 pub const BEST_LOWER_MIN: usize = 3;
 /// Most cards of each find on the page.
 pub const MAX_EACH: usize = 5;
+
+/// "Not useful" on a find (Imran 2026-12-12: a way to discard a suggestion). Stored as a `guidance_flag` row with
+/// this job, the find's section as its task type and its key as its move, so a hide and its undo are append-only
+/// facts that sync to the person's other computers like "This doesn't fit". No pack job is named "found".
+pub const HIDE_JOB: &str = "found";
+/// The sections a hide names: a skill, an instructions-file line, a best example.
+pub const HIDE_SECTIONS: [&str; 3] = ["skill", "line", "best"];
+/// A key's longest form, in characters (a hidden find is matched by its key).
+pub const KEY_MAX: usize = 200;
+
+fn key_of(s: &str) -> String {
+    s.trim().to_lowercase().chars().take(KEY_MAX).collect()
+}
+
+impl SkillFind {
+    /// Stays the same while the skill's kind and shared steps do (its name says both). assume: a skill whose
+    /// name changes is a different suggestion and shows again; confirm by a hide surviving a week of new sessions;
+    /// if false, a hidden skill comes back after its steps shift.
+    pub fn key(&self) -> String {
+        key_of(&self.name)
+    }
+}
+
+impl LineFind {
+    /// The words the person typed most, not the line AIQ wrote (which grows as next steps join it).
+    pub fn key(&self) -> String {
+        key_of(self.said.first().map(String::as_str).unwrap_or(&self.line))
+    }
+}
+
+impl BestFind {
+    /// One best example per kind of task.
+    pub fn key(&self) -> String {
+        key_of(&format!("{}/{}", self.job, self.task_type))
+    }
+}
 /// Day length, for "different days".
 const DAY_MS: i64 = 86_400_000;
 

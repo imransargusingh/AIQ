@@ -2,7 +2,7 @@
 //! task in the last `finds::WINDOW_DAYS` days as a session of typed prompts and the agent's recorded steps, handed
 //! to `aiq_domain::finds`. Reads only what AIQ already stores: prompt text (`content`, `import_event`), the import's
 //! action summaries (step order, commands, tool names) and the live turns' tool names (`turn_action`). Never reads
-//! replies, never calls a model, never writes anything. Shown to the person on their own computer only.
+//! replies, never calls a model, never writes anything (a hide is written by `aiq_core::coaching::record_flag`). Shown to the person on their own computer only.
 use crate::{R, TaskRow, q};
 use aiq_contracts::judge::ActionSummary;
 use aiq_domain::finds::{self, BriefPart, Session, Step, TurnSteps};
@@ -20,6 +20,8 @@ pub struct Found {
     pub skills: Vec<SkillOut>,
     pub lines: Vec<LineOut>,
     pub best: Vec<BestOut>,
+    /// Finds the person marked "Not useful", still found today, so the page can bring each back.
+    pub hidden: Vec<HiddenOut>,
     /// Tasks read, and how many had the agent's steps recorded (a skill needs them).
     pub sessions_read: u32,
     pub sessions_with_steps: u32,
@@ -31,6 +33,14 @@ pub struct Found {
     pub line_days: u32,
 }
 
+/// A hidden find: its section (`finds::HIDE_SECTIONS`), key and the words the page names it by.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HiddenOut {
+    pub section: &'static str,
+    pub key: String,
+    pub title: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct StepOut {
     pub words: &'static str,
@@ -40,6 +50,8 @@ pub struct StepOut {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SkillOut {
+    /// What a hide names (`finds::SkillFind::key`); also on lines and best examples.
+    pub key: String,
     pub name: String,
     pub slug: String,
     pub sessions: u32,
@@ -54,6 +66,7 @@ pub struct SkillOut {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LineOut {
+    pub key: String,
     pub said: Vec<String>,
     pub times: u32,
     pub days: u32,
@@ -63,6 +76,7 @@ pub struct LineOut {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BestOut {
+    pub key: String,
     pub job: String,
     pub task_type: String,
     pub label: String,
@@ -206,11 +220,37 @@ pub fn found(
     let label = |j: &str, tt: &str| aiq_contracts::judge::task_type_label(j, tt).map(str::to_owned);
     let f = finds::finds(&sessions, &pack.reprompt, label);
     let step = |s: &Step| StepOut { words: s.words(), by_you: s.by_you() };
+    // "Not useful": the newest hide-or-undo per find wins, the same rule as "This doesn't fit".
+    let flags = aiq_core::coaching::flags(store).map_err(|e| e.to_string())?;
+    let off: std::collections::BTreeSet<(String, String)> = aiq_domain::coach::flagged_now(&flags)
+        .into_iter()
+        .filter(|(job, _, _)| job == finds::HIDE_JOB)
+        .map(|(_, section, key)| (section, key))
+        .collect();
+    let mut hidden = Vec::new();
+    let mut keep = |section: &'static str, key: &str, title: &str| {
+        let on = !off.contains(&(section.to_owned(), key.to_owned()));
+        if !on {
+            hidden.push(HiddenOut { section, key: key.to_owned(), title: title.to_owned() });
+        }
+        on
+    };
+    let skills: Vec<_> = f.skills.into_iter().filter(|s| keep("skill", &s.key(), &s.name)).collect();
+    let lines: Vec<_> = f.lines.into_iter().filter(|l| keep("line", &l.key(), &l.line)).collect();
+    let best: Vec<_> = f
+        .best
+        .into_iter()
+        .filter(|b| {
+            let title = label(&b.job, &b.task_type).unwrap_or_else(|| b.task_type.clone());
+            keep("best", &b.key(), &format!("Best example: {title}"))
+        })
+        .collect();
     Ok(Found {
-        skills: f
-            .skills
+        hidden,
+        skills: skills
             .into_iter()
             .map(|s| SkillOut {
+                key: s.key(),
                 name: s.name,
                 slug: s.slug,
                 sessions: s.sessions,
@@ -222,15 +262,21 @@ pub fn found(
                 draft: s.draft,
             })
             .collect(),
-        lines: f
-            .lines
+        lines: lines
             .into_iter()
-            .map(|l| LineOut { said: l.said, times: l.times, days: l.days, line: l.line, next_steps: l.next_steps })
+            .map(|l| LineOut {
+                key: l.key(),
+                said: l.said,
+                times: l.times,
+                days: l.days,
+                line: l.line,
+                next_steps: l.next_steps,
+            })
             .collect(),
-        best: f
-            .best
+        best: best
             .into_iter()
             .map(|b| BestOut {
+                key: b.key(),
                 label: label(&b.job, &b.task_type).unwrap_or_else(|| b.task_type.clone()),
                 job: b.job,
                 task_type: b.task_type,

@@ -7,6 +7,7 @@ use aiq_contracts::pack::PackV1;
 use aiq_domain::check::{Reading, Scope, Verdict, verdicts};
 use aiq_domain::clock::Now;
 use aiq_domain::coach::{self, Feedback, Flag, GuessCheck, Habit, JudgedTask, Neighbour, TypeRow};
+use aiq_domain::finds;
 use aiq_domain::label;
 use aiq_domain::text::features;
 use aiq_store::{GuidanceFlagRow, Store, StoreError, TipFeedbackRow};
@@ -509,6 +510,9 @@ pub fn record_flag(
     note: Option<&str>,
     now_ms: i64,
 ) -> Result<(), String> {
+    if job == finds::HIDE_JOB {
+        return record_hide(store, task_type, move_id, action, reason, now_ms);
+    }
     let job_level = task_type == coach::ANY_KIND && aiq_domain::rung::PACK_JOBS.contains(&job);
     if task_type_label(job, task_type).is_none() && !job_level {
         return Err(format!("{job}/{task_type} is not a task type"));
@@ -536,6 +540,41 @@ pub fn record_flag(
             action: action.to_owned(),
             reason,
             note,
+            utc_ms: now_ms,
+        })
+        .map_err(|e| e.code.to_string())
+}
+
+/// Hide a find on Found for you ("Not useful"), or bring it back: the section, the find's key, flag or undo.
+fn record_hide(
+    store: &Store,
+    section: &str,
+    key: &str,
+    action: &str,
+    reason: Option<&str>,
+    now_ms: i64,
+) -> Result<(), String> {
+    if !finds::HIDE_SECTIONS.contains(&section) {
+        return Err(format!("section must be one of: {}", finds::HIDE_SECTIONS.join(", ")));
+    }
+    let key = plain(key);
+    if key.is_empty() || key.chars().count() > finds::KEY_MAX {
+        return Err(format!("a find's key is 1 to {} characters", finds::KEY_MAX));
+    }
+    let reason = match (action, reason) {
+        ("flag", Some("not_useful") | None) => Some("not_useful".to_owned()),
+        ("flag", _) => return Err("a hidden find's reason is not_useful".into()),
+        ("undo", _) => None,
+        _ => return Err("action must be flag or undo".into()),
+    };
+    store
+        .insert_guidance_flag(&GuidanceFlagRow {
+            job: finds::HIDE_JOB.to_owned(),
+            task_type: section.to_owned(),
+            move_id: key,
+            action: action.to_owned(),
+            reason,
+            note: None,
             utc_ms: now_ms,
         })
         .map_err(|e| e.code.to_string())
