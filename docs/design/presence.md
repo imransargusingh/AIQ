@@ -61,6 +61,13 @@ flickers, or the "connected" line if it has shown none yet. Each late refresh co
 warning. Only Copilot's status line gets this; other surfaces keep the empty reply. Still blank: the whole request
 missing `aiq-statusline.exe`'s own 80 ms budget (core not reachable in time), which only that exe can change.
 
+Claude Code's turn end works the other way: the Stop hook waits 55 ms in all, and the core says a line only for a
+request it took within 30 ms (`STOP_WAIT_MS`). A request taken later gets no tip and no line at that turn end; the tip
+stays ready and the "AIQ is here" line or a milestone note is said at the next turn end. The reply says `late`, and
+the hook logs `late` in hook-timings.log (before 2026-12-12 it logged `no-card`, the same word as "nothing to say", so a
+slow core could not be told apart from a silent one: main 7d5ed16, linux CI). The end-to-end tests end the turn again
+only after a `late` or `stop-timeout`; any other silent turn end fails them.
+
 ## Not covered, on purpose
 
 - **AIQ not running / paused by flag on Copilot's line.** Both are decided in `aiq-statusline.exe` before it asks the

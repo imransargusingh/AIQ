@@ -91,6 +91,22 @@ impl Env {
                        "last_assistant_message": "done", "cwd": "/repo"});
         self.run(&["hook", "claude-code", "Stop"], p.to_string().as_bytes())
     }
+    /// A turn end whose answer the test asserts. On a loaded runner the core can take the hook's request after
+    /// the hook's wait (reply `late`), or the hook's own wait runs out (`stop-timeout`, `stop-timeout-spooled`):
+    /// that turn end says nothing by design, and its tip or note waits for the next one (presence.md, "A busy
+    /// core"). So end the turn again, as the next turn end would, for up to 3 s. Any other empty answer is
+    /// returned as it is and fails the caller's own assert (main 7d5ed16, linux, 2026-12-12: blank first Stop).
+    fn stop_settled(&self, session: &str, pid: &str) -> Output {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let o = self.stop(session, pid);
+            let timings = std::fs::read_to_string(self.home().join("hook-timings.log")).unwrap_or_default();
+            if !o.stdout.is_empty() || !stop_missed_budget(&timings) || Instant::now() >= deadline {
+                return o;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
     /// A Stop where a card is due. A loaded runner can miss the core's hand-over window at one turn end; the
     /// product keeps the card show-ready for the next (DC-022), so end the turn again, as Claude Code would, for
     /// up to twice the confirm hold. Every miss must leave the card show-ready, so a lost card still fails.
@@ -173,6 +189,22 @@ fn assert_hook_stdout_contract(o: &Output) {
     assert_eq!(obj.keys().collect::<Vec<_>>(), vec!["systemMessage"], "only systemMessage: {s}");
 }
 
+/// The newest Stop in the hook timings missed its budget: the core answered late or the hook's wait ran out.
+fn stop_missed_budget(timings: &str) -> bool {
+    let newest = timings.lines().rev().find(|l| l.starts_with("Stop "));
+    newest
+        .and_then(|l| l.split(' ').nth(2))
+        .is_some_and(|o| matches!(o, "late" | "stop-timeout" | "stop-timeout-spooled"))
+}
+
+#[test]
+fn a_silent_turn_end_is_forgiven_only_when_it_missed_its_budget() {
+    assert!(stop_missed_budget("Stop 900 no-card\nStop 61000 late at=5\n"));
+    assert!(stop_missed_budget("Stop 58000 stop-timeout\n"));
+    assert!(!stop_missed_budget("Stop 61000 late\nStop 900 no-card at=5\n"));
+    assert!(!stop_missed_budget("UserPromptSubmit 400 sent\n"));
+}
+
 #[test]
 fn e2e_reword_three_times_one_card_second_run_held() {
     let mut e = Env::new();
@@ -244,7 +276,7 @@ fn e2e_stop_without_signal_says_aiq_is_here_once_then_nothing() {
     e.start_core();
     e.prompt("s", "hello there, explain this module", "p0");
     e.wait_prompts(1);
-    let o = e.stop("s", "p0");
+    let o = e.stop_settled("s", "p0");
     assert_hook_stdout_contract(&o);
     let msg: Value = serde_json::from_slice(&o.stdout).expect("the AIQ-is-here line at the first Stop");
     assert_eq!(
@@ -253,7 +285,7 @@ fn e2e_stop_without_signal_says_aiq_is_here_once_then_nothing() {
     );
     e.prompt("s", "and the next one", "p1");
     e.wait_prompts(2);
-    let o = e.stop("s", "p1");
+    let o = e.stop_settled("s", "p1");
     assert!(o.status.success() && o.stdout.is_empty(), "once per session");
 }
 
@@ -908,7 +940,7 @@ fn e2e_claude_code_says_a_new_milestone_once() {
     drop(store);
     e.prompt("s1", "keep going", "s1-p0");
     e.wait_prompts(4);
-    let o = e.stop("s1", "s1-p0");
+    let o = e.stop_settled("s1", "s1-p0");
     assert_hook_stdout_contract(&o);
     let msg: Value = serde_json::from_slice(&o.stdout).expect("the milestone note at this Stop");
     let text = msg["systemMessage"].as_str().unwrap();
@@ -916,7 +948,7 @@ fn e2e_claude_code_says_a_new_milestone_once() {
     assert!(!text.contains("AIQ tip"), "{text}");
     e.prompt("s1", "and the lexer", "s1-p1");
     e.wait_prompts(5);
-    assert!(e.stop("s1", "s1-p1").stdout.is_empty(), "said once");
+    assert!(e.stop_settled("s1", "s1-p1").stdout.is_empty(), "said once");
     // `aiq progress` lists it too, the same record as the Milestones page.
     let p = String::from_utf8(e.run(&["progress"], b"").stdout).unwrap();
     assert!(p.contains(" Writing tests reached Delegated (3): 3 tasks within 30 days  New\n"), "{p}");

@@ -185,3 +185,26 @@ fn claude_code_line_is_not_said_for_copilot_while_paused_or_mid_stop_hook() {
     let e = h.stop("claude-code", "cc");
     assert!(h.svc.greet_note(&e, None, &none).is_none());
 }
+
+/// main 7d5ed16, linux CI, 2026-12-12: a session's first turn end printed nothing, and the hook logged `no-card`, the
+/// same word as "nothing to say". The core had taken the request after the hook's 30 ms wait, so it held the line
+/// back for the next turn end, by design. The reply now says `late`, so the hook logs a slow core as such, and the
+/// line still comes at the next turn end.
+#[test]
+fn a_turn_end_taken_after_the_hooks_wait_says_late_and_keeps_the_line_for_the_next() {
+    let mut h = H::new();
+    let d = TempDir::new().unwrap();
+    let paths = aiq_core::paths::Paths::at(d.path());
+    h.prompt("claude-code", "cc");
+    let e = h.stop("claude-code", "cc");
+    let ask = |h: &mut H, received: std::time::Instant| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        aiq_core::server::answer_take_card(&mut h.svc, &paths, &e, None, received, 30, tx);
+        rx.recv().unwrap()
+    };
+    let late = ask(&mut h, std::time::Instant::now() - std::time::Duration::from_millis(200));
+    assert!(late.late && late.card.is_none() && late.note.is_none(), "{late:?}");
+    let next = ask(&mut h, std::time::Instant::now());
+    assert!(!next.late, "{next:?}");
+    assert!(next.note.as_deref().is_some_and(|n| n.starts_with("AIQ: connected for this session")), "{next:?}");
+}
