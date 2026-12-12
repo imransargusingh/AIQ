@@ -145,6 +145,11 @@ pub struct TakeCardReply {
     /// The note asks the person to look (prompts missing, `presence`): its own orange, never the tips' yellow.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub note_attention: bool,
+    /// The core took the request after the hook's wait (`wait_ms`) was over, so it held back this turn end's tip
+    /// and note for the next one. The hook logs `late`, not `no-card`: a slow core, never "nothing to say".
+    /// Older cores omit it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub late: bool,
 }
 
 /// Status-line reply: the full card, or only the id of a card that is waiting to be opened, or neither.

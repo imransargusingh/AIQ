@@ -318,6 +318,8 @@ fn inner_outcome(paths: &Paths, host: &str, event: &str, start: Instant, marks: 
                             "note"
                         }
                     }
+                    // The core took the request after this hook's wait: its tip or note waits for the next turn end.
+                    Ok(TakeCardReply { card: None, late: true, .. }) => "late",
                     _ => "no-card",
                 },
                 Ok(None) => "no-card",

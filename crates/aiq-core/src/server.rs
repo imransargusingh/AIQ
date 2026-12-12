@@ -269,36 +269,7 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
         match cmd {
             Cmd::Ingest { event, trace_id } => svc.ingest(&event, trace_id.as_deref()),
             Cmd::TakeCard { event, trace_id, received, wait_ms, reply } => {
-                let fresh = received.elapsed() <= Duration::from_millis(wait_ms);
-                let card = svc.take_card(&event, trace_id.as_deref(), fresh);
-                let id = card.as_ref().map(|c| c.card_id.clone());
-                // No tip this turn: a milestone just earned is said once instead (Claude Code only).
-                // Else, at a Claude Code session's first turn end, one line that says AIQ is here (`presence`).
-                let note = if card.is_none() && fresh {
-                    svc.stop_note(&event).or_else(|| {
-                        let (waiting, gaps) = presence_facts(paths, &svc);
-                        svc.greet_note(&event, waiting, &gaps)
-                    })
-                } else {
-                    None
-                };
-                if card.is_some() || note.is_some() {
-                    svc.mark_greeted(&event);
-                }
-                let plain = !svc.switch_on(SETTING_TIP_HIGHLIGHT);
-                let text = note.as_ref().map(|n| n.text.clone());
-                let note_attention = note.as_ref().is_some_and(|n| n.attention);
-                let sent = reply.send(TakeCardReply { card, plain, team_tool: None, note: text, note_attention });
-                if sent.is_err() {
-                    // The hook's wait ended before the reply: it will never print this tip or note.
-                    if let Some(id) = id {
-                        svc.hand_back(&id);
-                    }
-                    if let Some(n) = &note {
-                        svc.unclaim_note(n);
-                    }
-                }
-                svc.after_stop(&event, trace_id.as_deref());
+                answer_take_card(&mut svc, paths, &event, trace_id.as_deref(), received, wait_ms, reply)
             }
             Cmd::Shown { card_id, surface, session } => svc.card_shown(&card_id, &surface, &session),
             Cmd::Status { reply } => {
@@ -496,6 +467,50 @@ impl HeldKeep {
     }
 }
 
+/// The writer's answer to a turn end's hook (Claude Code Stop, Copilot CLI agentStop): the tip, else a milestone
+/// note or, at a Claude Code session's first turn end, the line that says AIQ is here. A request taken after the
+/// hook's wait was over gets neither: the reply says `late`, and the tip and note wait for the next turn end.
+pub fn answer_take_card<C: aiq_domain::clock::Clock>(
+    svc: &mut Service<C>,
+    paths: &Paths,
+    event: &EventV1,
+    trace_id: Option<&str>,
+    received: Instant,
+    wait_ms: u64,
+    reply: mpsc::Sender<TakeCardReply>,
+) {
+    let fresh = received.elapsed() <= Duration::from_millis(wait_ms);
+    let card = svc.take_card(event, trace_id, fresh);
+    let id = card.as_ref().map(|c| c.card_id.clone());
+    // No tip this turn: a milestone just earned is said once instead (Claude Code only).
+    // Else, at a Claude Code session's first turn end, one line that says AIQ is here (`presence`).
+    let note = if card.is_none() && fresh {
+        svc.stop_note(event).or_else(|| {
+            let (waiting, gaps) = presence_facts(paths, svc);
+            svc.greet_note(event, waiting, &gaps)
+        })
+    } else {
+        None
+    };
+    if card.is_some() || note.is_some() {
+        svc.mark_greeted(event);
+    }
+    let plain = !svc.switch_on(SETTING_TIP_HIGHLIGHT);
+    let text = note.as_ref().map(|n| n.text.clone());
+    let note_attention = note.as_ref().is_some_and(|n| n.attention);
+    let sent = reply.send(TakeCardReply { card, plain, team_tool: None, note: text, note_attention, late: !fresh });
+    if sent.is_err() {
+        // The hook's wait ended before the reply: it will never print this tip or note.
+        if let Some(id) = id {
+            svc.hand_back(&id);
+        }
+        if let Some(n) = &note {
+            svc.unclaim_note(n);
+        }
+    }
+    svc.after_stop(event, trace_id);
+}
+
 /// The writer's answer to a poll for a tip from a renderer that cannot name its session (the VS Code extension).
 /// The tip counts as shown only when the reply could be handed to the waiting poll; a poll that stopped waiting
 /// (its [`RENDER_WAIT`] ran out during a slow store write) leaves the tip ready for the next one. Before (DC-173) the
@@ -517,7 +532,8 @@ pub fn answer_take_card_any<C: aiq_domain::clock::Clock>(
     let text = note.as_ref().map(|n| n.text.clone());
     let plain = !svc.switch_on(SETTING_TIP_HIGHLIGHT);
     let card = offered.as_ref().map(|(c, _)| c.clone());
-    let sent = reply.send(TakeCardReply { card, plain, team_tool, note: text, note_attention: false }).is_ok();
+    let sent =
+        reply.send(TakeCardReply { card, plain, team_tool, note: text, note_attention: false, late: !waiting }).is_ok();
     match offered {
         Some((c, session)) if sent => svc.card_shown(&c.card_id, surface, &session),
         Some((c, _)) => svc.hand_back(&c.card_id),

@@ -3891,3 +3891,23 @@ an area, read its rows here: they are what earlier work knew and left.
   tie each constant to its recording, so a new recording on another model fails until the constant follows it.
 - **Rule:** when AIQ sends a name that can change its meaning by itself, it records what answered and says when that
   is not what was measured.
+
+### DC-213 — A slow core's silent turn end is logged as "nothing to say"
+- **Signature:** main 7d5ed16 (Version 0.1.98), linux CI, 2026-12-12: `e2e_stop_without_signal_says_aiq_is_here_once_then_nothing`
+  got an empty Stop answer ("EOF while parsing") and the 0.1.98 draft refused to build. Half an hour before, the
+  Copilot status-line test failed the same way on #430. The Stop hook waits 55 ms; the core says a tip or a line only
+  for a request it took within 30 ms, and holds both for the next turn end otherwise (by design). But the core's reply
+  for a late request was the same as for "nothing to say", so the hook logged `no-card` for both (DC-038 measured 13 of
+  16 missed turn ends as such `no-card`), and no test could tell a slow runner from a lost line.
+- **Why it survives:** the reply had no field for "taken too late", and the tests that expect a line at a turn end
+  (the presence line, a milestone note) had no retry, unlike the card tests (`stop_until_card`).
+- **Sweep:** every turn-end reply. Claude Code Stop and Copilot CLI agentStop (`answer_take_card`, now a function the
+  core tests call) and the VS Code poll (`answer_take_card_any`) set `late` on `TakeCardReply`; the hook logs `late`.
+  The e2e tests that expect a line or silence at a turn end use `stop_settled`, which ends the turn again only after
+  `late`, `stop-timeout` or `stop-timeout-spooled` in hook-timings.log, for up to 3 s. A core that is always late still
+  fails them (checked with `STOP_WAIT_MS` set to 0). The status line's own budget miss is DC-172 and #429. A slow core
+  is a user symptom too: its count is in hook-timings.log, and `aiq status` does not sum it `accepted(the timings log already keeps each turn end's outcome; a summary waits for a field report of late lines)`.
+- **Control (tests):** `a_turn_end_taken_after_the_hooks_wait_says_late_and_keeps_the_line_for_the_next`
+  (crates/aiq-core/tests/presence_line.rs); `a_silent_turn_end_is_forgiven_only_when_it_missed_its_budget`
+  (crates/aiq/tests/e2e.rs).
+- **Rule:** a reply that can be empty for two reasons says which, so the log and the tests can tell them apart.
