@@ -16,6 +16,15 @@ pub const SETTING_LABEL_COPILOT_MODEL: &str = "kind_label_copilot_model";
 // tasks unlabelled, so without a tip, on 10-13 Nov. Labels stay at most two per task (`aiq label`).
 /// Claude Code's small model alias. Copilot uses its default model unless the person names one.
 pub const DEFAULT_CLAUDE_MODEL: &str = "haiku";
+/// The model the label scores were measured on: the model `evals/label/replay.json` recorded
+/// (`the_measured_label_model_is_the_one_the_recording_names`). The alias [`DEFAULT_CLAUDE_MODEL`] can move to a
+/// newer model by itself; the diagnostics file counts label calls by answering model against this one (DC-212).
+pub const MEASURED_CLAUDE_MODEL: &str = "claude-haiku-5-5";
+
+/// The model a provider's label scores were measured on, for the providers whose model can move under AIQ.
+pub fn measured_model(provider: &str) -> Option<&'static str> {
+    (provider == "claude-code").then_some(MEASURED_CLAUDE_MODEL)
+}
 /// The first prompt is cut to this many bytes before it is sent (the kind shows in the opening lines).
 pub const PROMPT_CAP: usize = 4_000;
 /// `type_guess.method` of a label (the word guess is `words`).

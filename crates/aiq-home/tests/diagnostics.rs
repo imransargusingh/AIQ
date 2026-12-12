@@ -278,3 +278,65 @@ fn the_coaching_measure_compares_shown_tips_with_tips_the_daily_limit_held() {
     }
     assert!(!text.contains("Ask the agent to run the tests."), "counts only, never a tip's words");
 }
+
+/// DC-212: analysis asks Claude Code for the `sonnet` alias, so a newer Sonnet can answer. The file counts calls by
+/// answering model and marks the ones that are not the model the scores were measured on.
+#[test]
+fn analysis_calls_are_counted_by_answering_model_against_the_measured_one() {
+    let (_d, p) = seeded();
+    let s = Seed::new(&p);
+    s.store
+        .insert_judge_call(&aiq_store::NewJudgeCall {
+            call_id: "call-newer-sonnet",
+            task_id: "t-newer",
+            run: 1,
+            provider: "claude-code",
+            model: Some("claude-sonnet-6"),
+            started_utc_ms: NOW - 60_000,
+            latency_ms: 9_000,
+            outcome: "ok",
+            code: None,
+            input_chars: 6_000,
+            tool_session_id: None,
+            cost_usd: Some(0.02),
+            tokens_in: None,
+            tokens_out: None,
+        })
+        .unwrap();
+    s.store
+        .insert_kind_label(&aiq_store::KindLabelRow {
+            label_id: "lbl-newer-haiku".into(),
+            task_id: "t-newer".into(),
+            surface: "claude-code".into(),
+            surface_session_id: "s-newer".into(),
+            provider: "claude-code".into(),
+            model: Some("claude-haiku-6".into()),
+            outcome: "ok".into(),
+            job: Some("code_change".into()),
+            job_confidence: Some(0.9),
+            task_type: Some("fix_bug".into()),
+            task_type_confidence: Some(0.9),
+            requested_utc_ms: NOW - 60_000,
+            started_utc_ms: NOW - 60_000,
+            latency_ms: 900,
+            tokens_in: None,
+            tokens_out: None,
+            cost_usd: None,
+            utc_ms: NOW - 59_000,
+        })
+        .unwrap();
+    drop(s);
+    let (_, v) = make(&p, false);
+    let labels = v["label_calls"]["by_model"].as_array().expect("label by_model");
+    let label = labels.iter().find(|r| r["model"] == "claude-haiku-6").expect("the newer label model is counted");
+    assert_eq!((label["measured_on"].as_str(), label["moved"].as_bool()), (Some("claude-haiku-5-5"), Some(true)));
+    let by = v["analysis_calls"]["by_model"].as_array().expect("by_model");
+    let row = |tool: &str, model: &str| by.iter().find(|r| r["tool"] == tool && r["model"] == model).cloned();
+    let moved = row("claude-code", "claude-sonnet-6").expect("the newer model is counted");
+    assert_eq!(moved["count"], 1);
+    assert_eq!(moved["measured_on"], "claude-sonnet-5-5");
+    assert_eq!(moved["moved"], true);
+    let same = row("claude-code", "claude-sonnet-5-5").expect("the measured model is counted");
+    assert_eq!(same["moved"], false);
+    assert!(by.iter().filter(|r| r["tool"] == "copilot-cli").all(|r| r["moved"].is_null()), "{by:?}");
+}
