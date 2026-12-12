@@ -71,7 +71,8 @@ with a draft skill file to copy), **lines for your instructions file** (a follow
 such as "commit your changes", as a standing rule), and **your own best examples** (a kind of task you once
 handed over whole while most of that kind still needed steering, with your prompt to reuse). Each says which
 rung it helps you reach. AIQ reads only your prompts and the agent's recorded steps, never replies, calls no
-model for this, and changes no files: you copy what you want to keep.
+model for this, and changes no files: you copy what you want to keep. **Not useful** hides a find on all your
+computers (Undo right after, or **Show again** under **Hidden by you**).
 
 ![Found for you: a skill drafted from six sessions, two lines for the instructions file, and an own best example](docs/images/readme/found.png)
 

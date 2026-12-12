@@ -3,9 +3,10 @@
 // which rung it helps reach: a skill (steps repeated across sessions), lines for the instructions file (the same
 // follow-up typed again and again), and the person's own best example of a kind. Read from their own sessions on
 // this computer; AIQ never changes their files, the page offers text to copy.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../api";
 import { plural, rungLabel } from "../format";
-import type { BestFind, LineFind, SkillFind } from "../types";
+import type { BestFind, FindSection, HiddenFind, LineFind, SkillFind } from "../types";
 import { Banners, Dialog, Title, type Ctx } from "../ui";
 
 
@@ -21,6 +22,79 @@ function useCopy(announce: (m: string) => void) {
     }
   };
   return { done, copy };
+}
+
+// "Not useful" (Imran 2026-12-12: a way to discard a suggestion). Stored as a hide AIQ keeps and syncs to the
+// person's other computers; the find stays out of the page until they choose Show again. Undo right after.
+type Hide = (section: FindSection, key: string, title: string) => void;
+
+function useHide({ announce, refresh }: Pick<Ctx, "announce" | "refresh">) {
+  const [last, setLast] = useState<HiddenFind | null>(null);
+  const set = async (h: HiddenFind, action: "flag" | "undo") => {
+    const r = await api.guidanceFlag("found", h.section, h.key, action, action === "flag" ? "not_useful" : null);
+    if (!r.ok) {
+      announce(r.message);
+      return;
+    }
+    setLast(action === "flag" ? h : null);
+    announce(action === "flag" ? `Hidden: ${h.title}` : `Back on the page: ${h.title}`);
+    refresh();
+  };
+  const hide: Hide = (section, key, title) => set({ section, key, title }, "flag");
+  const show = (h: HiddenFind) => set(h, "undo");
+  return { last, hide, show, dismiss: () => setLast(null) };
+}
+
+function NotUseful({ onClick, what }: { onClick: () => void; what: string }) {
+  return (
+    <button className="btnlink fd-hide" onClick={onClick} aria-label={`Not useful: hide ${what}`}>
+      Not useful
+    </button>
+  );
+}
+
+function JustHidden({ h, undo, dismiss }: { h: HiddenFind; undo: () => void; dismiss: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  // The card the focus was on is gone: focus moves to Undo, so the keyboard isn't left at the top of the page.
+  useEffect(() => ref.current?.focus(), [h]);
+  return (
+    <div className="card fd-hidden-now" role="status">
+      <span>
+        Hidden: <b>{h.title.replace(/\.$/, "")}</b>. It stays hidden on all your computers.
+      </span>
+      <button ref={ref} className="btn" onClick={undo}>
+        Undo
+      </button>
+      <button className="btnlink" onClick={dismiss}>
+        OK
+      </button>
+    </div>
+  );
+}
+
+function HiddenList({ hidden, show }: { hidden: HiddenFind[]; show: (h: HiddenFind) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="group fd-hidden" aria-labelledby="fd-hidden">
+      <h2 id="fd-hidden">
+        <button className="btnlink" aria-expanded={open} onClick={() => setOpen(!open)}>
+          Hidden by you ({hidden.length})
+        </button>
+      </h2>
+      {open && (
+        <ul className="fd-rows">
+          {hidden.map((h) => (
+            <li key={`${h.section}/${h.key}`}>
+              <span>{h.title}</span>
+              <button className="btnlink" onClick={() => show(h)}>
+                Show again
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
 }
 
 function Toward({ r, why }: { r: number; why: string }) {
@@ -69,7 +143,7 @@ function Draft({ s, onClose, copy, open }: { s: SkillFind; onClose: () => void; 
   );
 }
 
-function SkillCard({ s, show }: { s: SkillFind; show: () => void }) {
+function SkillCard({ s, show, hide }: { s: SkillFind; show: () => void; hide: Hide }) {
   return (
     <section className="card fd-skill" aria-labelledby={`sk-${s.slug}`}>
       <p className="fd-eyebrow">Your most repeated way of working</p>
@@ -96,12 +170,13 @@ function SkillCard({ s, show }: { s: SkillFind; show: () => void }) {
           See the draft skill
         </button>
         <span className="mute fd-note">AIQ writes the draft from your sessions. You decide whether to save it.</span>
+        <NotUseful what={s.name} onClick={() => hide("skill", s.key, s.name)} />
       </div>
     </section>
   );
 }
 
-function LineCard({ l, i, copy }: { l: LineFind; i: number; copy: ReturnType<typeof useCopy> }) {
+function LineCard({ l, i, copy, hide }: { l: LineFind; i: number; copy: ReturnType<typeof useCopy>; hide: Hide }) {
   return (
     <section className="card fd-line" aria-label={`Line to add: ${l.line}`}>
       <p className="fd-eyebrow">
@@ -114,6 +189,7 @@ function LineCard({ l, i, copy }: { l: LineFind; i: number; copy: ReturnType<typ
         <button className="btn pri" onClick={() => copy.copy(`l-${i}`, l.line, "Line copied. Paste it into your instructions file.")}>
           {copy.done === `l-${i}` ? "Copied" : "Copy line"}
         </button>
+        <NotUseful what={`the line "${l.line}"`} onClick={() => hide("line", l.key, l.line)} />
       </div>
       {l.next_steps ? (
         <Toward r={3} why="the agent finishes the whole job without waiting for you" />
@@ -124,7 +200,7 @@ function LineCard({ l, i, copy }: { l: LineFind; i: number; copy: ReturnType<typ
   );
 }
 
-function BestCard({ b, copy, open }: { b: BestFind; copy: ReturnType<typeof useCopy>; open: (id: string) => void }) {
+function BestCard({ b, copy, open, hide }: { b: BestFind; copy: ReturnType<typeof useCopy>; open: (id: string) => void; hide: Hide }) {
   const [shown, setShown] = useState(false);
   const total = b.clean + b.lower;
   return (
@@ -158,6 +234,7 @@ function BestCard({ b, copy, open }: { b: BestFind; copy: ReturnType<typeof useC
         <button className="btnlink" onClick={() => open(b.task_id)}>
           Open the task
         </button>
+        <NotUseful what={`the best example for ${b.label}`} onClick={() => hide("best", b.key, `Best example: ${b.label}`)} />
       </div>
       <Toward r={3} why="hand over the whole outcome, as you did here" />
     </section>
@@ -168,6 +245,7 @@ export function Found(ctx: Ctx) {
   const { snap, openTask, announce } = ctx;
   const f = snap.found;
   const copy = useCopy(announce);
+  const hides = useHide(ctx);
   const [draft, setDraft] = useState<SkillFind | null>(null);
   const none = f.skills.length === 0 && f.lines.length === 0 && f.best.length === 0;
   const [top, ...more] = f.skills;
@@ -181,6 +259,7 @@ export function Found(ctx: Ctx) {
           files: copy what you want to keep.
         </p>
       </header>
+      {hides.last && <JustHidden h={hides.last} undo={() => hides.show(hides.last!)} dismiss={hides.dismiss} />}
       {none && (
         <section className="card" aria-labelledby="fd-none">
           <h2 id="fd-none">Nothing to save yet.</h2>
@@ -190,7 +269,7 @@ export function Found(ctx: Ctx) {
             {f.sessions_read > 0 && f.sessions_with_steps < f.sessions_read
               ? `; the agent's steps were recorded in ${f.sessions_with_steps} of them`
               : ""}
-            .
+            .{f.hidden.length > 0 && ` You marked ${plural(f.hidden.length, "find")} not useful; they're listed below.`}
           </p>
         </section>
       )}
@@ -200,7 +279,7 @@ export function Found(ctx: Ctx) {
           <p className="mute">
             <b>A skill is steps you repeat, written down once.</b> Next time you name the skill, and the agent follows the steps on its own.
           </p>
-          <SkillCard s={top} show={() => setDraft(top)} />
+          <SkillCard s={top} show={() => setDraft(top)} hide={hides.hide} />
           {more.length > 0 && (
             <section className="card" aria-label="More skills you could save">
               <p className="fd-eyebrow">More skills you could save</p>
@@ -212,6 +291,7 @@ export function Found(ctx: Ctx) {
                     <button className="btnlink" onClick={() => setDraft(s)}>
                       See the draft
                     </button>
+                    <NotUseful what={s.name} onClick={() => hides.hide("skill", s.key, s.name)} />
                   </li>
                 ))}
               </ul>
@@ -225,7 +305,7 @@ export function Found(ctx: Ctx) {
           <p className="mute">Things you keep telling the agent by hand. Put them in your instructions file once and the agent reads them every time.</p>
           <div className="fd-pair">
             {f.lines.map((l, i) => (
-              <LineCard key={l.line} l={l} i={i} copy={copy} />
+              <LineCard key={l.key} l={l} i={i} copy={copy} hide={hides.hide} />
             ))}
           </div>
         </section>
@@ -235,10 +315,11 @@ export function Found(ctx: Ctx) {
           <h2 id="fd-best">Your own best examples</h2>
           <p className="mute">Kinds of task where you once handed the whole job over, while most still need steering. Your own prompt is the best starting point.</p>
           {f.best.map((b) => (
-            <BestCard key={b.task_id} b={b} copy={copy} open={openTask} />
+            <BestCard key={b.key} b={b} copy={copy} open={openTask} hide={hides.hide} />
           ))}
         </section>
       )}
+      {f.hidden.length > 0 && <HiddenList hidden={f.hidden} show={hides.show} />}
       <p className="mute fd-foot">Found on this computer from your own sessions. Nothing is saved or shared unless you choose to.</p>
       {draft && <Draft s={draft} onClose={() => setDraft(null)} copy={copy} open={openTask} />}
     </div>

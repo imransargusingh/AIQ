@@ -2582,10 +2582,15 @@ pub fn check_report(store: &Store) -> aiq_store::Result<String> {
     for f in store.tip_feedback_all()? {
         *answers.entry(f.answer.clone()).or_default() += 1;
     }
-    let flags = store.guidance_flags_all()?.iter().filter(|f| f.action == "flag").count();
+    // A hide on Found for you shares the flag table; it is counted on its own, never as "This doesn't fit".
+    let all = store.guidance_flags_all()?;
+    let flagged = |found: bool| {
+        all.iter().filter(|f| f.action == "flag" && (f.job == aiq_domain::finds::HIDE_JOB) == found).count()
+    };
+    let (flags, hides) = (flagged(false), flagged(true));
     let a: Vec<String> = answers.iter().map(|(k, v)| format!("{k} {v}")).collect();
     o += &format!(
-        "  Tip answers: {}; \"This doesn't fit\": {flags}\n",
+        "  Tip answers: {}; \"This doesn't fit\": {flags}; finds marked not useful: {hides}\n",
         if a.is_empty() { "none yet".to_owned() } else { a.join(", ") }
     );
 

@@ -3063,6 +3063,7 @@
     "skills": [],
     "lines": [],
     "best": [],
+    "hidden": [],
     "sessions_read": 19,
     "sessions_with_steps": 3,
     "window_days": 60,

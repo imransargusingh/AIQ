@@ -1577,6 +1577,7 @@
     "skills": [],
     "lines": [],
     "best": [],
+    "hidden": [],
     "sessions_read": 8,
     "sessions_with_steps": 0,
     "window_days": 60,

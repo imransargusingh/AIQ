@@ -1464,3 +1464,88 @@ fn found_for_you_is_empty_with_nothing_repeated() {
     assert!(f.skills.is_empty() && f.lines.is_empty() && f.best.is_empty(), "{f:?}");
     assert!(f.sessions_read > 0);
 }
+
+/// "Not useful" on a find, or its undo, written the way Home's button writes it.
+fn hide(p: &Paths, section: &str, key: &str, action: &str, at: i64) -> Result<(), String> {
+    let store = aiq_store::Store::open(&p.db()).unwrap();
+    aiq_core::coaching::record_flag(&store, &BundledPack.load().unwrap(), "found", section, key, action, None, None, at)
+}
+
+#[test]
+fn a_find_marked_not_useful_stays_hidden_until_brought_back() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    found(&p);
+    let f = snap(&p).found;
+    assert!(f.hidden.is_empty());
+    let edge = f.lines.iter().find(|l| !l.next_steps).unwrap().key.clone();
+    assert_eq!(edge, "use edge, not the browser in vs code", "a line is known by the words the person typed");
+    let skill = f.skills[0].key.clone();
+    let best = f.best[0].key.clone();
+    assert_eq!(best, "code_change/feature");
+
+    hide(&p, "line", &edge, "flag", NOW).unwrap();
+    hide(&p, "skill", &skill, "flag", NOW).unwrap();
+    hide(&p, "best", &best, "flag", NOW).unwrap();
+    // Every refresh reads the hides again: none of the three comes back by itself.
+    for _ in 0..2 {
+        let f = snap(&p).found;
+        assert!(f.lines.iter().all(|l| l.key != edge), "{:?}", f.lines);
+        assert_eq!(f.lines.len(), 1, "the other line stays");
+        assert!(f.skills.is_empty() && f.best.is_empty(), "{f:?}");
+        let h: Vec<(&str, &str)> = f.hidden.iter().map(|h| (h.section, h.key.as_str())).collect();
+        assert_eq!(h, [("skill", skill.as_str()), ("line", edge.as_str()), ("best", best.as_str())]);
+        assert_eq!(f.hidden[1].title, "Always: Use Edge, not the browser in VS Code.");
+    }
+
+    // Undo brings back the one undone, and only it.
+    hide(&p, "line", &edge, "undo", NOW + 1).unwrap();
+    let f = snap(&p).found;
+    assert_eq!(f.lines.len(), 2);
+    assert!(f.skills.is_empty() && f.best.is_empty());
+    assert_eq!(f.hidden.len(), 2);
+
+    // Not counted as "This doesn't fit": no kind of task loses a next step to a hide.
+    assert!(snap(&p).coaching.kinds.iter().all(|k| k.flagged.is_empty()));
+}
+
+#[test]
+fn a_hide_names_a_known_section_and_a_short_key() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    found(&p);
+    assert!(hide(&p, "tips", "x", "flag", NOW).unwrap_err().contains("section"));
+    assert!(hide(&p, "line", "  ", "flag", NOW).unwrap_err().contains("key"));
+    assert!(hide(&p, "line", &"x".repeat(201), "flag", NOW).unwrap_err().contains("key"));
+    assert!(hide(&p, "line", "x", "remove", NOW).is_err());
+}
+
+#[test]
+fn a_find_hidden_on_one_computer_is_hidden_on_the_other() {
+    let a = tempfile::tempdir().unwrap();
+    let pa = Paths::at(a.path());
+    let b = tempfile::tempdir().unwrap();
+    let pb = Paths::at(b.path());
+    found(&pb);
+    let key = snap(&pb).found.lines.iter().find(|l| !l.next_steps).unwrap().key.clone();
+    // Computer A holds only the hide; its change file reaches B the way sync carries every row.
+    drop(aiq_store::Store::open(&pa.db()).unwrap());
+    hide(&pa, "line", &key, "flag", NOW).unwrap();
+    let mut sa = aiq_store::Store::open(&pa.db()).unwrap();
+    let mut text = String::new();
+    sa.sync_export(
+        10_000,
+        |seg| {
+            text = seg.to_jsonl("test");
+            Ok(())
+        },
+        NOW,
+    )
+    .unwrap()
+    .expect("a change file");
+    let seg = aiq_store::sync::Segment::from_jsonl(&text).unwrap();
+    aiq_store::Store::open(&pb.db()).unwrap().sync_apply(&seg, NOW).unwrap();
+    let f = snap(&pb).found;
+    assert!(f.lines.iter().all(|l| l.key != key));
+    assert_eq!(f.hidden.len(), 1);
+}

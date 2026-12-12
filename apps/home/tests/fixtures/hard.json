@@ -15957,6 +15957,7 @@
   "found": {
     "skills": [
       {
+        "key": "making a change, through to passing checks",
         "name": "Making a change, through to passing checks",
         "slug": "making-a-change",
         "sessions": 6,
@@ -16009,6 +16010,7 @@
     ],
     "lines": [
       {
+        "key": "keep going, then run the tests",
         "said": [
           "keep going, then run the tests",
           "keep going"
@@ -16019,6 +16021,7 @@
         "next_steps": false
       },
       {
+        "key": "commit your changes",
         "said": [
           "commit your changes"
         ],
@@ -16028,6 +16031,7 @@
         "next_steps": true
       },
       {
+        "key": "use edge, not the browser in vs code",
         "said": [
           "Use Edge, not the browser in VS Code"
         ],
@@ -16039,6 +16043,7 @@
     ],
     "best": [
       {
+        "key": "write_doc/spec",
         "job": "write_doc",
         "task_type": "spec",
         "label": "Writing a spec or PRD",
@@ -16051,6 +16056,7 @@
         ]
       },
       {
+        "key": "code_change/tests",
         "job": "code_change",
         "task_type": "tests",
         "label": "Writing tests",
@@ -16065,6 +16071,7 @@
         ]
       },
       {
+        "key": "code_change/feature",
         "job": "code_change",
         "task_type": "feature",
         "label": "Building or adding a feature",
@@ -16078,6 +16085,7 @@
         ]
       }
     ],
+    "hidden": [],
     "sessions_read": 317,
     "sessions_with_steps": 9,
     "window_days": 60,

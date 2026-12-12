@@ -1304,6 +1304,7 @@
   "found": {
     "skills": [
       {
+        "key": "making a change, through to passing checks",
         "name": "Making a change, through to passing checks",
         "slug": "making-a-change",
         "sessions": 6,
@@ -1356,6 +1357,7 @@
     ],
     "lines": [
       {
+        "key": "commit your changes",
         "said": [
           "commit your changes"
         ],
@@ -1365,6 +1367,7 @@
         "next_steps": true
       },
       {
+        "key": "use edge, not the browser in vs code",
         "said": [
           "Use Edge, not the browser in VS Code"
         ],
@@ -1376,6 +1379,7 @@
     ],
     "best": [
       {
+        "key": "code_change/feature",
         "job": "code_change",
         "task_type": "feature",
         "label": "Building or adding a feature",
@@ -1389,6 +1393,7 @@
         ]
       }
     ],
+    "hidden": [],
     "sessions_read": 15,
     "sessions_with_steps": 6,
     "window_days": 60,
