@@ -756,8 +756,13 @@ dialog.pc-dlg{width:min(680px,calc(100% - 32px))}
 .fd-bar{height:12px;border-radius:var(--r-sm);background:var(--canvas-soft);overflow:hidden}
 .fd-bar span{display:block;height:100%;background:var(--primary)}
 .fd-rows{list-style:none;margin:0;padding:0}
-.fd-rows li{display:grid;grid-template-columns:1fr auto auto;gap:var(--s5);align-items:center;padding:var(--s3) 0;border-top:1px solid var(--hairline)}
+.fd-rows li{display:grid;grid-template-columns:1fr auto auto auto;gap:var(--s5);align-items:center;padding:var(--s3) 0;border-top:1px solid var(--hairline)}
 .fd-draft{font:var(--t-mono);white-space:pre-wrap;background:var(--canvas-soft);border-radius:var(--r-md);padding:var(--s4);margin:0;max-height:50vh;overflow:auto}
 .fd-dialog{max-width:720px}
 .fd-foot{font:var(--t-caption)}
+.fd-hide{margin-left:auto;color:var(--ink-mute)}
+.fd-hidden-now{display:flex;gap:var(--s4);align-items:center;flex-wrap:wrap}
+.fd-hidden-now span{flex:1}
+.fd-hidden .fd-rows li{grid-template-columns:1fr auto}
+.fd-hidden h2{font:var(--t-body)}
 @media (max-width:760px){.fd-cols{grid-template-columns:1fr}}

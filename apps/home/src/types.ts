@@ -39,6 +39,8 @@ export interface Found {
   skills: SkillFind[];
   lines: LineFind[];
   best: BestFind[];
+  /** Finds the person marked "Not useful", still found today: the page can bring each back. */
+  hidden: HiddenFind[];
   sessions_read: number;
   sessions_with_steps: number;
   window_days: number;
@@ -54,7 +56,17 @@ export interface FoundStep {
   by_you: boolean;
 }
 
+export type FindSection = "skill" | "line" | "best";
+
+export interface HiddenFind {
+  section: FindSection;
+  key: string;
+  title: string;
+}
+
 export interface SkillFind {
+  /** What "Not useful" names; lines and best examples carry one too. */
+  key: string;
   name: string;
   slug: string;
   sessions: number;
@@ -69,6 +81,7 @@ export interface SkillFind {
 }
 
 export interface LineFind {
+  key: string;
   said: string[];
   times: number;
   days: number;
@@ -78,6 +91,7 @@ export interface LineFind {
 }
 
 export interface BestFind {
+  key: string;
   job: string;
   task_type: string;
   label: string;

@@ -2198,6 +2198,41 @@ await test("Found for you: a skill with its steps and draft, lines to copy, an o
   await none.context().close();
 });
 
+await test("Found for you: Not useful hides a find, Undo and Show again bring it back, the hide is stored", async () => {
+  const page = await open("found", { hash: "#found" });
+  const lines = () => page.locator("section[aria-labelledby=fd-lines] .fd-line");
+  assert.equal(await lines().count(), 2);
+  await page.getByRole("button", { name: 'Not useful: hide the line "Always: Use Edge, not the browser in VS Code."' }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".fd-line").length === 1);
+  const status = page.locator(".fd-hidden-now");
+  assert.match(await status.innerText(), /Hidden: Always: Use Edge, not the browser in VS Code\. It stays hidden on all your computers\./);
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Undo", "focus moves to Undo, not lost");
+  const calls = () => page.evaluate(() => window.__AIQ_FIXTURE__.calls.filter((c) => c.cmd === "guidance_flag").map((c) => c.args));
+  assert.deepEqual((await calls())[0], { job: "found", taskType: "line", moveId: "use edge, not the browser in vs code", action: "flag", reason: "not_useful" });
+  assert.deepEqual(await axe(page), []);
+  if (shots) await page.screenshot({ path: join(shots, "found-hidden-light.png"), fullPage: true });
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.waitForFunction(() => document.querySelectorAll(".fd-line").length === 2);
+  assert.equal(await status.count(), 0);
+  assert.equal((await calls())[1].action, "undo");
+  // Hide the skill, leave the page and come back: it stays out, listed under Hidden by you, until Show again.
+  await page.getByRole("button", { name: /^Not useful: hide Making a change/ }).click();
+  await page.waitForFunction(() => !document.querySelector("section[aria-labelledby=fd-skills]"));
+  await page.getByRole("button", { name: "OK" }).click();
+  await page.locator("nav").getByText("Home", { exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("main h1")?.textContent !== "Found for you");
+  await page.locator("nav").getByText("Found for you", { exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "Found for you");
+  assert.equal(await page.locator("section[aria-labelledby=fd-skills]").count(), 0);
+  await page.getByRole("button", { name: "Hidden by you (1)" }).click();
+  assert.deepEqual(await axe(page), []);
+  await page.getByRole("button", { name: "Show again" }).click();
+  await page.waitForSelector("section[aria-labelledby=fd-skills]");
+  assert.equal(await page.locator("section[aria-labelledby=fd-hidden]").count(), 0);
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
 await test("kind of task: the pack's step, copy starter, analyze words as text, This doesn't fit with a reason, Undo", async () => {
   const page = await open("coaching", { hash: "#kind/code_change/tests" });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });

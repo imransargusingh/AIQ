@@ -219,6 +219,31 @@ fn imported_history_travels_a_session_that_grew_replaces_the_old_copy_and_forget
     assert_eq!(count(&b, "SELECT count(*) FROM import_event"), 0);
 }
 
+/// Whole-product review S: a reader change reads an unchanged session file again (same file time, new run). The other
+/// computer kept the copy the old reader made, because only a newer file time replaced it (DC-208).
+#[test]
+fn a_session_read_again_by_a_newer_reader_replaces_the_old_copy_on_the_other_computer() {
+    let (_a, mut a) = open();
+    let (_b, mut b) = open();
+    // Run ids are UUID v7 in AIQ, so a later run sorts after an earlier one.
+    a.put_import_session("0193a000-0000-7000-8000-000000000001", &session("x", 5, &["one", "an automated line"]))
+        .unwrap();
+    b.sync_apply(&cut(&mut a).unwrap(), 1).unwrap();
+    assert_eq!(count(&b, "SELECT count(*) FROM import_event"), 2);
+
+    a.put_import_session("0193a000-0000-7000-8000-000000000002", &session("x", 5, &["one"])).unwrap();
+    b.sync_apply(&cut(&mut a).unwrap(), 2).unwrap();
+    assert_eq!(count(&b, "SELECT count(*) FROM import_session"), 1);
+    assert_eq!(count(&b, "SELECT count(*) FROM import_event"), 1, "the newer read replaced the old one");
+
+    // An older run of the same file arriving late never replaces a newer one.
+    let (_c, mut c) = open();
+    c.put_import_session("0193a000-0000-7000-8000-000000000000", &session("x", 5, &["one", "an automated line"]))
+        .unwrap();
+    b.sync_apply(&cut(&mut c).unwrap(), 3).unwrap();
+    assert_eq!(count(&b, "SELECT count(*) FROM import_event"), 1, "an older read is not taken");
+}
+
 #[test]
 fn numbered_rows_from_both_computers_keep_their_own_numbering() {
     let (_a, mut a) = open();

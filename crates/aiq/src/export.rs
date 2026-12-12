@@ -32,7 +32,7 @@ const ABOUT: &[(&str, &str)] = &[
     ("turn_action", "what the agent did in each turn, read from the tool's own log (counts and tool names only)"),
     ("set_aside_session", "each session AIQ left out as automated (folder and time, no text)"),
     ("tip_feedback", "each answer you gave to a tip (helpful, not for me, snooze, off, on)"),
-    ("guidance_flag", "each \"This doesn't fit\" you chose or undid"),
+    ("guidance_flag", "each \"This doesn't fit\" and each \"Not useful\" on Found for you, chosen or undone"),
     ("judge_check_run", "each aiq analyze --check run"),
     ("judge_check", "each second reading in an accuracy check (ids and yes/no answers only)"),
 ];

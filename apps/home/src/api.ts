@@ -1,6 +1,6 @@
 // The bridge to the Tauri shell (apps/home/src-tauri). The shell's commands; nothing else leaves the page.
 // Outside Tauri (the UI tests) a fixture stands in, set on window by the test before the page loads.
-import type { Diagnostics, Outcome, Peek, PromptCheck, PromptCheckRow, SavedFile, Snapshot, TaskDetail, ToolFound } from "./types";
+import type { Diagnostics, FindSection, Outcome, Peek, PromptCheck, PromptCheckRow, SavedFile, Snapshot, TaskDetail, ToolFound } from "./types";
 import type { TeamAction } from "./teamSource";
 
 export type SettingKey = "daily_cap" | "copilot_tip_stays" | "copilot_tip_in_chat" | "tip_popup" | "tray_icon" | "tip_highlight" | "live_trend" | "next_rung_tips" | "judge" | "judge_daily_tasks" | "copilot_mid_turn" | "agent_actions" | "update" | "sync" | `keep_on.${string}` | `project_name.${string}`;
@@ -13,6 +13,9 @@ declare global {
     __AIQ_FIXTURE__?: { snapshot: Snapshot; task?: TaskDetail; tasks?: Record<string, TaskDetail>; peek?: Record<string, Peek>; check?: PromptCheck; calls: { cmd: string; args: unknown }[]; fail?: string[]; checkFinds?: string; checkDue?: boolean };
   }
 }
+
+/** Example data only: finds a hide took out, kept so an undo can put them back. */
+const hiddenFinds = new Map<string, { key: string }>();
 
 async function invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   if (window.__TAURI_INTERNALS__) {
@@ -105,6 +108,31 @@ function fixture<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
       break;
     }
     case "guidance_flag": {
+      if (args.job === "found") {
+        // "Not useful" on Found for you, or its undo: a hide moves the find to the hidden list, an undo moves it
+        // back (the example keeps what it took out, to put back).
+        const [sec, key] = [args.taskType as FindSection, args.moveId as string];
+        const list = ({ skill: s.found.skills, line: s.found.lines, best: s.found.best } as Record<string, { key: string }[]>)[sec];
+        const id = `${sec}/${key}`;
+        if (!list) out = { ok: false, message: "Not changed: no such kind of find." };
+        else if (args.action === "flag") {
+          const i = list.findIndex((x) => x.key === key);
+          if (i >= 0) {
+            const [item] = list.splice(i, 1);
+            hiddenFinds.set(id, item);
+            const it = item as { name?: string; line?: string; label?: string };
+            s.found.hidden.push({ section: sec, key, title: it.name ?? it.line ?? `Best example: ${it.label}` });
+          }
+          out = { ok: true };
+        } else {
+          const item = hiddenFinds.get(id);
+          if (item) list.push(item);
+          hiddenFinds.delete(id);
+          s.found.hidden = s.found.hidden.filter((h) => !(h.section === sec && h.key === key));
+          out = { ok: true };
+        }
+        break;
+      }
       // Written to the store even while the core is down (control falls back to a direct write).
       const k = s.coaching.kinds.find((x) => x.job === args.job && x.task_type === args.taskType);
       const other = k?.flagged?.find((f) => f.move_id === args.moveId);
