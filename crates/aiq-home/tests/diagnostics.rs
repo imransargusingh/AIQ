@@ -248,3 +248,33 @@ fn the_typed_check_carries_counts_and_shows_openings_only_with_prompts() {
     let (_, v) = make(&p, true);
     assert!(v["typed_check"]["groups"][0]["opening"].as_str().unwrap().starts_with("Status from the nightly job:"));
 }
+
+/// Whether coaching works (whole-product review, Plans): per habit, its use before and after each tip shown, set
+/// against tips the daily limit held. Counts only, from analyses, over the whole history.
+#[test]
+fn the_coaching_measure_compares_shown_tips_with_tips_the_daily_limit_held() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    coaching(&p);
+    let mut s = Seed::new(&p);
+    s.skip_ids(500);
+    s.held_tip("copilot-cli", "k3", NOW - 4 * 31 * 60 * MIN, vec!["k3".into()], "check_code");
+    drop(s);
+    let (text, v) = make(&p, false);
+    let m = &v["coaching_measure"];
+    assert_eq!(m["tasks_each_side"], 5);
+    let habits = m["habits"].as_array().unwrap();
+    let check = habits.iter().find(|h| h["move"] == "check_code").expect("check_code measured");
+    assert_eq!(check["shown"]["tips"], 1, "{check}");
+    assert_eq!(check["held_by_daily_limit"]["tips"], 1, "{check}");
+    for arm in ["shown", "held_by_daily_limit"] {
+        for side in ["before", "after"] {
+            let c = &check[arm][side];
+            assert!(
+                c["checked"].as_u64().unwrap() > 0 && c["seen"].as_u64() <= c["checked"].as_u64(),
+                "{arm} {side}: {c}"
+            );
+        }
+    }
+    assert!(!text.contains("Ask the agent to run the tests."), "counts only, never a tip's words");
+}

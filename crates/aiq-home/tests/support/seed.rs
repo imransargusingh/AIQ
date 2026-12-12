@@ -223,6 +223,27 @@ impl Seed {
         try_this: &str,
         opened: bool,
     ) -> String {
+        self.next_rung_card(surface, session, at, evidence, move_id, try_this, Some(opened))
+    }
+
+    /// A next-step tip the daily limit held and nothing ever showed.
+    #[allow(dead_code)]
+    pub fn held_tip(&mut self, surface: &str, session: &str, at: i64, evidence: Vec<String>, move_id: &str) -> String {
+        self.next_rung_card(surface, session, at, evidence, move_id, "Ask the agent to run the tests.", None)
+    }
+
+    /// `opened`: None for a card held by the daily limit, never delivered.
+    #[allow(clippy::too_many_arguments)]
+    fn next_rung_card(
+        &mut self,
+        surface: &str,
+        session: &str,
+        at: i64,
+        evidence: Vec<String>,
+        move_id: &str,
+        try_this: &str,
+        opened: Option<bool>,
+    ) -> String {
         let signal_id = self.id();
         let card_id = self.id();
         let decision_id = self.id();
@@ -260,8 +281,8 @@ impl Seed {
                     signal_id: &signal_id,
                     surface,
                     session,
-                    outcome: "show_ready",
-                    reason_code: "ok",
+                    outcome: if opened.is_some() { "show_ready" } else { "hold" },
+                    reason_code: if opened.is_some() { "ok" } else { "daily_cap" },
                     rule_id: "in_moment.v1",
                     pack_version: "bundled-4",
                     card_json: &card,
@@ -269,6 +290,7 @@ impl Seed {
                 at,
             )
             .unwrap();
+        let Some(opened) = opened else { return card_id };
         self.store
             .insert_delivery(&card_id, surface, session, aiq_domain::clock::Now { utc_ms: at, offset_min: 0 })
             .unwrap();
