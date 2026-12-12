@@ -233,4 +233,10 @@ if (-not $NoLaunch) {
         Write-Host 'Open AIQ from the Start menu to finish.'
     }
 }
-exit $connect
+# A tool that didn't connect is not a failed install (review M): AIQ is installed and Setup connects it. Code 3 says
+# so to site/install.ps1, which then doesn't print "AIQ install stopped".
+if ($connect -ne 0) {
+    Write-Host "AIQ is installed, but connecting your AI tools ended with code $connect. The lines above say which tool. Open AIQ home, Setup, to connect it." -ForegroundColor Yellow
+    exit 3
+}
+exit 0

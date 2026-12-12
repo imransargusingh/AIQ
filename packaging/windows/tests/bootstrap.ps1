@@ -10,6 +10,7 @@
 #   ok, api          the zip and SHA256SUMS come from one release (redirect, then the API fallback); the installer runs
 #                    with -NoLaunch forwarded; exit 0; the temp folder is gone
 #   fails            the installer exits 7: the bootstrap exits 7, never says it installed, the temp folder is gone
+#   partial          the installer exits 3 (installed, a tool didn't connect): exit 3, said as installed, not stopped
 #   mismatch, nosums, malformed, ambiguous, otherline, nozip, noinstaller, norelease
 #                    the bootstrap stops with a non-zero code and the installer never runs
 # Then the documented pipeline itself, irm | iex, with the script served as text/plain and as
@@ -47,6 +48,7 @@ function Sums([string]$scenario, [string[]]$lines) { Set-Content -Encoding ascii
 
 foreach ($s in 'ok', 'api') { $h = New-Zip $s 0; Sums $s "$h  $zipName" }
 $h = New-Zip 'fails' 7; Sums 'fails' "$h  $zipName"
+$h = New-Zip 'partial' 3; Sums 'partial' "$h  $zipName"
 $h = New-Zip 'mismatch' 0; Sums 'mismatch' "$('0' * 64)  $zipName"
 $null = New-Zip 'nosums' 0
 $h = New-Zip 'malformed' 0; Sums 'malformed' "$($h.Substring(0, 60))  $zipName"
@@ -132,7 +134,7 @@ function Run-Scenario([string]$exe, [string]$scenario, [string]$extra = '-NoLaun
 }
 function Common([string]$tag, $r) {
     if ($r.left.Count) { Fail "${tag}: temp folder left behind: $($r.left.Name -join ', ')" }
-    if ($r.out -match 'AIQ is installed' -and $r.code -ne 0) { Fail "${tag}: said installed after failing (code $($r.code))" }
+    if ($r.out -match 'AIQ is installed' -and $r.code -notin 0, 3) { Fail "${tag}: said installed after failing (code $($r.code))" }
 }
 
 try {
@@ -169,6 +171,12 @@ try {
         if (-not $r.ran) { Fail "$exe fails: installer did not run" }
         if ($r.out -match 'AIQ is installed') { Fail "$exe fails: printed success" }
         Common "$exe fails" $r
+
+        # Code 3 from install.ps1: installed, one tool didn't connect. Said as installed, never as a stopped install.
+        $r = Run-Scenario $exe 'partial'
+        if ($r.code -ne 3) { Fail "$exe partial: exit $($r.code), want 3`n$($r.out)" }
+        if ($r.out -notmatch 'AIQ is installed\. One of your AI tools did not connect' -or $r.out -match 'install stopped') { Fail "$exe partial: wrong words`n$($r.out)" }
+        Common "$exe partial" $r
 
         $why = @{
             mismatch = 'SHA256SUMS says'; nosums = 'could not download SHA256SUMS'; malformed = 'malformed'
