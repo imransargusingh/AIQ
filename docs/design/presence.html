@@ -36,6 +36,8 @@ th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); 
 <h2>Not covered, on purpose</h2>
 <ul><li><strong>AIQ not running / paused by flag on Copilot&#x27;s line.</strong> Both are decided in <code>aiq-statusline.exe</code> before it asks the</li></ul>
 <p>core. Printing there changes that exe, which Copilot starts through cmd.exe: a fresh unsigned file on the path the Defender thread names as the likeliest &quot;Risky action blocked&quot; trigger (U5n). The tray icon covers &quot;not running&quot;. Revisit when the status-line program changes for another reason, or when the exe-free status line lands.</p>
+<ul><li><strong>A refresh past the 80 ms budget.</strong> Measured on the laptop 2026-12-12 (hook-timings, 11-12 to 12-12): 7 of 1,805</li></ul>
+<p>refreshes went blank (<code>no-core</code>, 82 to 218 ms, the core reachable), at most 2 in a row, 6 right after a tip or the trend line. Keeping the session&#x27;s last line there needs the same exe change; Imran&#x27;s card 2026-12-12: bundle it with the two items above. Tests read through <code>statusline_read</code>, which looks again only after such a refresh.</p>
 <ul><li><strong>VS Code.</strong> The extension has its own surface; unchanged.</li></ul>
 <h2>Measurement</h2>
 <ul><li>Core log: <code>core.prompt_check</code> with <code>ms</code> and <code>missing</code> each hour; <code>presence line</code> with <code>attention</code> per Claude Code</li></ul>
