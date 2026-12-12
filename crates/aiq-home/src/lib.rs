@@ -2257,6 +2257,51 @@ fn tally<'a>(tasks: impl Iterator<Item = &'a TaskRow>, weeks: &[Week]) -> Tally 
     t
 }
 
+/// The coaching measure over the whole history (whole-product review, Plans): per habit, its use in the tasks
+/// before and after each next-step tip shown, against the tips the daily limit held and never showed. Counts only.
+pub fn coaching_measure(store: &Store, pack: &PackV1) -> R<Vec<aiq_domain::coach::HabitEffect>> {
+    let mut tasks = tasks(store, pack, 0)?;
+    let judgments = store.current_judgments().map_err(|e| e.to_string())?;
+    for t in tasks.iter_mut() {
+        if let Some(j) = judgments.get(&t.task_id) {
+            let first = store.task_first_prompt(&t.task_id).map_err(|e| e.to_string())?.and_then(|(_, text)| text);
+            t.attach(j, first.as_deref());
+        }
+    }
+    let judged = judged_tasks(&tasks.iter().collect::<Vec<_>>(), &judgments);
+    let mut tips = Vec::new();
+    if store.has_table("card_decision").map_err(|e| e.to_string())? {
+        // A shown tip: its delivery. A held one: a card the daily limit held first and nothing ever delivered.
+        let delivered = if store.has_table("card_delivery").map_err(|e| e.to_string())? {
+            "(SELECT MIN(d.delivered_utc_ms) FROM card_delivery d WHERE d.card_id = x.card_id)"
+        } else {
+            "NULL"
+        };
+        let sql = format!(
+            "SELECT x.card_id, MAX(x.card_json), {delivered},
+                    MIN(CASE WHEN x.reason_code = 'daily_cap' THEN x.utc_ms END)
+             FROM card_decision x GROUP BY x.card_id"
+        );
+        let mut st = q(store.raw().prepare(&sql))?;
+        let rows = q(st.query_map([], |r| {
+            Ok((r.get::<_, String>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, Option<i64>>(3)?))
+        }))?;
+        let prefix = format!("{}.", aiq_domain::coach::OPPORTUNITY);
+        for r in rows {
+            let (json, shown_ms, capped_ms) = q(r)?;
+            let Some(card) = serde_json::from_str::<CardV1>(&json).ok() else { continue };
+            let Some(move_id) = card.tip_id.strip_prefix(&prefix) else { continue };
+            let (at_ms, shown) = match (shown_ms, capped_ms) {
+                (Some(at), _) => (at, true),
+                (None, Some(at)) => (at, false),
+                (None, None) => continue,
+            };
+            tips.push(aiq_domain::coach::TipMoment { move_id: move_id.to_owned(), at_ms, shown });
+        }
+    }
+    Ok(aiq_domain::coach::coaching_effect(&judged, &pack.moves, &tips, aiq_domain::coach::EFFECT_TASKS))
+}
+
 fn judged_tasks<'a>(
     tasks: &[&'a TaskRow],
     judgments: &'a std::collections::HashMap<String, aiq_store::JudgmentRow>,

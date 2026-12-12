@@ -3802,6 +3802,21 @@ an area, read its rows here: they are what earlier work knew and left.
   held rung and the new step.
 - **Rule:** a threshold or a mode that decides what a person sees is said on the screen where its absence shows.
 
+### DC-210 — A product that claims to change behaviour with no measure of whether it does
+- **Signature:** whole-product review, Plans (2026-12-01, re-checked on main 2026-12-11). AIQ showed after each tip
+  how the next 3 tasks went, but nothing compared a habit's use before and after tips, and nothing compared it with
+  tips the rule picked but never showed. So no file could tell "coaching works" from "the person was already
+  changing".
+- **Why it survives:** each tip's own outcome looked like a measure, and the daily limit's held tips, the natural
+  comparison, were stored only as funnel steps.
+- **Sweep:** `coach::coaching_effect` reads, per habit, the `EFFECT_TASKS` analyzed tasks before and after each next-step
+  tip shown, and the same around each tip the daily limit held and nothing showed (`before_tip`, `after_tip`). The
+  diagnostics file carries it as `coaching_measure`, whole history, counts only, so each computer's file can be added
+  up. How large an effect is real is not decided here: the counts come first `accepted(a first read of the counts decides the next step; no claim is shown to users)`.
+- **Control (tests):** `the_coaching_measure_reads_the_habit_around_shown_and_held_tips` (crates/aiq-domain/src/coach.rs)
+  and `the_coaching_measure_compares_shown_tips_with_tips_the_daily_limit_held` (crates/aiq-home/tests/diagnostics.rs).
+- **Rule:** a claim that coaching changes behaviour needs a measure with a comparison group, built before the claim.
+
 ### DC-208 — A session read again by a newer reader stays the old read on every other computer
 - **Signature:** whole-product review S (2026-12-01, re-checked on main 2026-12-11). A reader change reads every
   unchanged session file again (`readers_changed`, import.rs), so the computer that holds the file stores the new read
