@@ -1330,6 +1330,13 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
     let used = tasks_today(&calls, r.now.local_midnight_utc_ms()) as u32;
     let mut rep = Report { budget_left: set.daily_tasks.saturating_sub(used), ..Default::default() };
     let mut allowed = rep.budget_left.min(r.max.unwrap_or(u32::MAX));
+    // The run line comes only when a run ends; a long run (73 tasks took ~30 min on 2026-12-12) left the log's last
+    // run line reading judged=0 budget_left=491 from an earlier empty run, as if the cap were not counting.
+    let _ = bounded_append(
+        &r.paths.data.join("judge.log"),
+        &format!("run start queue={} budget_left={}", q.len(), rep.budget_left),
+        LOG_MAX,
+    );
     let mut down: HashSet<&str> = HashSet::new();
     // Failed tasks in a row per tool. A tool already failing (the store says so) gets one task, at most once an
     // hour, before it is stopped again; the rest of the queue keeps its tries for when the tool works.
@@ -3623,6 +3630,13 @@ mod tests {
         assert!(j.contains_key("v1"), "the newest closed task goes first");
         let rep = go(&e, &Fake::ok(2), &Fake::ok(2), None);
         assert_eq!(rep.judged, 0, "budget spent for today");
+        let log = std::fs::read_to_string(e.paths.data.join("judge.log")).unwrap();
+        let starts: Vec<&str> = log.lines().filter(|l| l.starts_with("run start ")).collect();
+        assert_eq!(
+            starts,
+            ["run start queue=4 budget_left=1", "run start queue=3 budget_left=0"],
+            "each run says its queue and budget when it starts, not only when it ends"
+        );
     }
 
     #[test]
