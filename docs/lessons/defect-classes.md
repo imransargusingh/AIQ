@@ -3836,3 +3836,18 @@ an area, read its rows here: they are what earlier work knew and left.
   (crates/aiq/src/cli.rs), `a_refused_way_back_is_a_note_for_a_day` (crates/aiq-core/src/update.rs), and
   apps/home/src/updateNow.test.ts and storeTrouble.test.ts, each red before.
 - **Rule:** a step that replaces what runs checks that the replacement runs, and undoes itself when it does not.
+
+### DC-211 — A partial success reported in the words of a failure
+- **Signature:** whole-product review M (2026-12-01, re-checked on main 2026-12-11). A first install with `-NoLaunch`
+  whose `aiq install --yes` could not connect one tool exited with that code, and both the one-command install and
+  install.cmd then said "AIQ install stopped", though AIQ was installed and Setup connects the tool. The downloads in
+  the one-command install and the updater had no time limit. The landing page still said prompts are "set aside"
+  (the wording rule says "not counted").
+- **Why it survives:** the installer passed one exit code through, so "installed, one tool left" and "nothing
+  installed" read the same to every caller.
+- **Sweep:** install.ps1 exits 3 for "installed, a tool didn't connect" and says so; site/install.ps1 and install.cmd
+  say "AIQ is installed" for 3 and keep "stopped" for every other non-zero code. Both downloads give up after 300 s
+  (`-TimeoutSec 300`). The update never refreshing the VS Code extension is left for its own change `accepted(needs a design for when the extension may be replaced while VS Code runs)`.
+- **Control (tests):** the `partial` scenario of packaging/windows/tests/bootstrap.ps1 (exit 3, said as installed,
+  never "install stopped"), run on Windows in release.yml.
+- **Rule:** an exit code that callers turn into words has one value per outcome the person must act on differently.
