@@ -62,7 +62,9 @@ pub fn validate_mode(value: &str) -> Result<String, String> {
 /// `update.json`, as `upgrade.ps1` writes it. Every field is optional: a missing file is "never checked".
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct State {
-    /// current, waiting, applied, failed or rolled_back.
+    /// current, waiting, applied, failed, rolled_back (by the person, or by upgrade.ps1 when the new version's core
+    /// did not start: then `message` and `reason` say why) or back_refused (the older version's core did not start, so
+    /// the newer one was put back: `from` is the version it could not go back to).
     pub state: Option<String>,
     pub checked_at: Option<String>,
     pub check_error: Option<String>,
@@ -427,7 +429,7 @@ pub struct View {
     pub supported: bool,
     pub mode: String,
     pub running: String,
-    /// One of: none, waiting, applied, failed, rolled_back.
+    /// One of: none, waiting, applied, failed, rolled_back, back_refused.
     pub note: &'static str,
     pub available: Option<String>,
     pub blocked: Option<String>,
@@ -490,6 +492,7 @@ pub fn view(paths: &Paths, mode: Option<&str>, now_ms: i64) -> View {
         Some("applied") if recent && st.from.is_some() && !applied_to_itself => "applied",
         Some("failed") if recent => "failed",
         Some("rolled_back") if recent => "rolled_back",
+        Some("back_refused") if recent => "back_refused",
         _ => "none",
     };
     View {
@@ -952,5 +955,23 @@ mod tests {
         assert_eq!(validate_mode("ask"), Ok("ask".into()));
         assert_eq!(validate_mode("off"), Ok("off".into()));
         assert!(validate_mode("never").is_err());
+    }
+
+    /// upgrade.ps1 writes back_refused when the older version's core did not start (AIQ-UPDATE-HEALTH): it is shown
+    /// for a day like the other outcomes.
+    #[test]
+    fn a_refused_way_back_is_a_note_for_a_day() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = Paths::at(d.path());
+        paths.ensure_dirs().unwrap();
+        std::fs::write(
+            state_path(&paths),
+            format!(
+                r#"{{"state":"back_refused","from":"0.0.9","at":"{T0}","message":"AIQ couldn't go back to 0.0.9"}}"#
+            ),
+        )
+        .unwrap();
+        assert_eq!(view(&paths, None, t0() + 60_000).note, "back_refused");
+        assert_eq!(view(&paths, None, t0() + APPLIED_NOTE_MS).note, "none");
     }
 }

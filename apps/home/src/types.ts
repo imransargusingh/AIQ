@@ -319,7 +319,7 @@ export interface Update {
   supported: boolean;
   mode: "auto" | "ask" | "off";
   running: string;
-  note: "none" | "waiting" | "applied" | "failed" | "rolled_back";
+  note: "none" | "waiting" | "applied" | "failed" | "rolled_back" | "back_refused";
   available: string | null;
   blocked: string | null;
   from: string | null;

@@ -57,7 +57,11 @@ param(
     [int]$LockWaitSec = 300,
     [string]$ReasonOf,
     [int]$SparePid = 0,
-    [switch]$Handoff
+    [switch]$Handoff,
+    # How long to wait for the core after a swap (AIQ-UPDATE-HEALTH). 60 s (Imran 2026-12-11): the laptop's cores
+    # started within 4.4 s of 79 of 85 updates since 2026-11-01, and the slowest seen took 22 to 25 s (11-05 to 11-08;
+    # two outliers of 73 s and 351 s on 11-04). A healthy core ends the wait after 5 s of running. Tests pass less.
+    [int]$HealthSec = 60
 )
 $ErrorActionPreference = 'Stop'
 
@@ -248,6 +252,35 @@ function Start-Core {
     # Its start-only run must have ended before Start-Home asks whether AIQ home is running.
     Get-Process -Name 'aiq-home' -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($bin, [StringComparison]::OrdinalIgnoreCase) } |
         Wait-Process -Timeout 5 -ErrorAction SilentlyContinue
+}
+# AIQ-UPDATE-HEALTH: did the core started after a swap fail to start? A core that cannot start writes core-error
+# ("CODE: detail") and exits; one that starts removes it (crates/aiq-core/src/server.rs). This script may not run
+# aiq.exe itself (DC-170), so that file is the answer. The first line of core-error, or $null: the core is up, or it
+# was not running before the swap and so was not started, or no start was seen in the time (then nothing is known and
+# nothing is undone). Whole-product review U (2026-12-01): no update looked at the core after an install.
+$coreError = Join-Path $aiqHome 'core-error'
+$script:healthSec = $HealthSec
+function Clear-Core-Error { Remove-Item -LiteralPath $coreError -Force -ErrorAction SilentlyContinue }
+function Start-Failure {
+    if (-not $script:coreWasRunning) { return $null }
+    $up = 0
+    foreach ($i in 1..($script:healthSec * 2)) {
+        if (Test-Path -LiteralPath $coreError) {
+            $line = "$(Get-Content -LiteralPath $coreError -TotalCount 1 -ErrorAction SilentlyContinue)".Trim()
+            # AIQ home writes AIQ-HOME-CORE-START when Windows refused to start the exe (Defender ASR, DC-170): that
+            # says nothing about the version, so it is never a reason to undo a swap. Only the core's own line is.
+            if ($line -and $line -notmatch '^AIQ-HOME-CORE-START') { return $line }
+        }
+        # Up for 5 s with no core-error: it opened the store and runs.
+        if (Core-Running) { $up++; if ($up -ge 10) { return $null } } else { $up = 0 }
+        Start-Sleep -Milliseconds 500
+    }
+    return $null
+}
+# A core-error line in the words AIQ home shows: a store in a format the version cannot read, else the line itself.
+function Start-Failure-Reason([string]$line, [string]$version) {
+    if ($line -match 'newer than this aiq knows') { return "AIQ $version can't read your data, which a newer AIQ already updated" }
+    Short-Reason $line
 }
 # -Relaunch: open AIQ home again (it closed itself for the update).
 function Start-Home {
@@ -581,9 +614,24 @@ if ($Rollback) {
     try { Stop-Aiq; Swap-Old $old } finally { Clear-Swapping }
     $to = Installed-Version
     # Auto-update must not put back the version the person just left; a newer release still installs.
-    Write-State @{ state = 'rolled_back'; from = $from; installed = $to; skip = $leaving; installed_tag = $null; at = (Now-Utc); blocked = $null; message = $null }
+    Write-State @{ state = 'rolled_back'; from = $from; installed = $to; skip = $leaving; installed_tag = $null; at = (Now-Utc); blocked = $null; message = $null; reason = $null }
     Log "Rolled back to AIQ $to. AIQ won't install $from again by itself. Run -Rollback again to return to it."
+    Clear-Core-Error
     Start-Core
+    # AIQ-UPDATE-HEALTH: an older version that cannot start here (most often: the newer one already changed the
+    # store's format) is no way back. The newer exes go back in place and the record says the way back was refused.
+    $failed = Start-Failure
+    if ($failed) {
+        $why = Start-Failure-Reason $failed $to
+        Log "AIQ-UPDATE-HEALTH: AIQ $to did not start ($failed). Put AIQ $from back."
+        Set-Swapping
+        try { Stop-Aiq; Swap-Old $old } finally { Clear-Swapping }
+        Write-State @{ state = 'back_refused'; from = $to; installed = (Installed-Version); skip = $st.skip; at = (Now-Utc); blocked = $null; message = "AIQ couldn't go back to $to"; reason = $why }
+        Clear-Core-Error
+        Start-Core
+        Start-Home
+        exit 1
+    }
     Start-Home
     exit 0
 }
@@ -754,7 +802,25 @@ if ($Check -or $Apply) {
             Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
         }
         # Stop-Aiq stopped the core on both paths (updated, or put back after a failed swap).
+        Clear-Core-Error
         Start-Core
+        # AIQ-UPDATE-HEALTH: a new version whose core cannot start is taken out again, and the version before goes
+        # back in its place. It is the one the person was running, so its core is started without a second check.
+        if ($code -eq 0) {
+            $failed = Start-Failure
+            if ($failed) {
+                $back = @($exes | Where-Object { Test-Path (Join-Path $bin "$_.old") })
+                Log "AIQ-UPDATE-HEALTH: AIQ $now did not start ($failed). Putting AIQ $from back."
+                Set-Swapping
+                try { Stop-Aiq; Swap-Old $back } finally { Clear-Swapping }
+                $kept = Installed-Version
+                Write-State @{ state = 'rolled_back'; from = $now; installed = $kept; skip = $st.available; installed_tag = $null; at = (Now-Utc); blocked = $null; message = "AIQ $now didn't start"; reason = (Start-Failure-Reason $failed $now) }
+                Log "AIQ-UPDATE-HEALTH: back on AIQ $kept. AIQ won't install $($st.available) again by itself."
+                Clear-Core-Error
+                Start-Core
+                $code = 1
+            }
+        }
         Start-Home
     }
     exit $code
