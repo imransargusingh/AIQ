@@ -166,7 +166,10 @@ impl Store {
     /// Sync is on and this computer has never sent a file: queue every row recorded here, parents first, in one
     /// transaction, so the first files carry everything (the queue may have been dropped while sync was off).
     pub fn sync_queue_all_if_never_sent(&mut self) -> Result<()> {
-        let tx = self.conn.transaction().map_err(err(codes::STORE_WRITE))?;
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(err(codes::STORE_WRITE))?;
         let sent: bool = tx
             .query_row("SELECT EXISTS (SELECT 1 FROM sync_export)", [], |r| r.get(0))
             .map_err(err(codes::STORE_OPEN))?;
@@ -352,7 +355,12 @@ impl Store {
         if seg.schema > self.user_version()? {
             return Ok(Applied::Held { schema: seg.schema });
         }
-        let tx = self.conn.transaction().map_err(err(codes::SYNC_APPLY))?;
+        // A writer from the start: a transaction that reads and then writes, begun as a reader, fails to take the
+        // write lock when another connection committed in between (the core records events all the time; review S).
+        let tx = self
+            .conn
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(err(codes::SYNC_APPLY))?;
         // Foreign keys are checked when the file is all in, not line by line: a file an older AIQ cut with a row ahead
         // of the row it points to applies whole rather than holding every later file from that computer (DC-181).
         // It ends with the transaction.
@@ -363,6 +371,11 @@ impl Store {
             super::forget::Forgotten::load(&tx).map_err(|e| StoreError { code: codes::SYNC_APPLY, ..e })?;
         let mut rows = 0u64;
         let mut deletes = 0u64;
+        // Imported sessions in this file whose copy here is newer (DC-208): their events are an older read and stay out.
+        // simplify: tracked within one file. Ceiling: a session's events cut into the next file, after its session line,
+        // are taken. Upgrade trigger: a file cut between an imported session and its events (cuts follow the queue, which
+        // holds a session's events right after it).
+        let mut stale: std::collections::HashSet<(String, String)> = std::collections::HashSet::new();
         for line in &seg.lines {
             if let Some(what) = line["del"].as_str() {
                 let key = line["key"].as_str().unwrap_or_default();
@@ -415,6 +428,15 @@ impl Store {
                 cols.push(k.clone());
                 vals.push(sql_value(v));
             }
+            let import_key = || {
+                (
+                    obj.get("tool").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                    obj.get("source_session_id").and_then(Value::as_str).unwrap_or_default().to_owned(),
+                )
+            };
+            if *t == "import_event" && stale.contains(&import_key()) {
+                continue;
+            }
             if *t == "import_session" {
                 replace_older_import(&tx, obj)?;
             }
@@ -426,6 +448,13 @@ impl Store {
                 .execute(&sql, rusqlite::params_from_iter(vals))
                 .map_err(|e| StoreError { code: codes::SYNC_APPLY, detail: format!("{t}: {e}") })?;
             rows += n as u64;
+            if *t == "import_session" {
+                if n == 0 {
+                    stale.insert(import_key());
+                } else {
+                    stale.remove(&import_key());
+                }
+            }
             // The prompt row of a delete that came first: its imported copies and analyses here are cleared now.
             if *t == "event" && n > 0 {
                 let id = obj.get("event_id").and_then(Value::as_str).unwrap_or_default();
@@ -479,20 +508,23 @@ fn apply_delete(tx: &rusqlite::Transaction<'_>, what: &str, key: &str) -> Result
     Ok(())
 }
 
-/// An imported session arriving again with a newer source file time replaces the copy here (its events go with it,
-/// ON DELETE CASCADE). Returns true when an older copy was removed.
+/// An imported session arriving again with a newer source file time, or the same file read again by a later run
+/// (a reader change reads unchanged files again, DC-208), replaces the copy here (its events go with it, ON DELETE
+/// CASCADE). Run ids are UUID v7, so a later run sorts after an earlier one. Returns true when an older copy was removed.
 fn replace_older_import(tx: &rusqlite::Transaction<'_>, obj: &Map<String, Value>) -> Result<bool> {
-    let (Some(tool), Some(sid), Some(mtime)) = (
+    let (Some(tool), Some(sid), Some(mtime), Some(run)) = (
         obj.get("tool").and_then(Value::as_str),
         obj.get("source_session_id").and_then(Value::as_str),
         obj.get("source_mtime_ms").and_then(Value::as_i64),
+        obj.get("run_id").and_then(Value::as_str),
     ) else {
         return Ok(false);
     };
     let n = tx
         .execute(
-            "DELETE FROM import_session WHERE tool = ?1 AND source_session_id = ?2 AND source_mtime_ms < ?3",
-            params![tool, sid, mtime],
+            "DELETE FROM import_session WHERE tool = ?1 AND source_session_id = ?2
+             AND (source_mtime_ms < ?3 OR (source_mtime_ms = ?3 AND run_id < ?4))",
+            params![tool, sid, mtime, run],
         )
         .map_err(err(codes::SYNC_APPLY))?;
     Ok(n > 0)

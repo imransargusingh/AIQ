@@ -94,6 +94,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-58 | DC-201 | Not yet seen on the laptop: that a core a Claude desktop app prompt starts through Explorer runs outside the Claude app (its "core started" line says `app_package=none`). AIQ home started from inside an app package still starts the core directly (`autostart::spawn_core`). | The next laptop core started by a Claude app prompt logs a Claude `app_package`, or a Claude app update closes the core again. |
 | P-59 | DC-202 | Two rung rules wait for a prompt change. Directed and Delegated are told apart by the model's F4 and F13, which it answers alike in 87 of 96 recorded answers; 7 of 10 golden cases labelled Directed are placed Delegated. And "not checked" is one answer, so a "no" that only means no check was visible fails a rung at 0.6: the review asks for three answers (shown checked, shown used unchecked, not shown) and to count only "shown used unchecked". Both need new recordings from a signed-in computer. | A person whose work is Directed is shown Delegated and coached toward Orchestrated, or a task is dropped to Assisted for a check AIQ could not see. |
 | P-60 | DC-203 | The milestone replay still compares tasks read under different rules: r4, r5 and j10 were read into the last 60 days only, so a kind whose work never changed can show a move across the line where the re-read stopped. The hold rule and the dated record keep such a move from being backdated or said on one day's luck, but a move that holds 10 days across that line is still awarded. Carrying the rule versions on each task and never comparing across them is not built. | AIQ changes how it reads a kind of task and re-reads only the newest tasks: that kind can show "moved up" with no change in the work. |
+| P-62 | DC-208 | The sync folder is plain JSON and never pruned: 47.4 MB on the laptop after 20 days, where the design expected about 0.2 MB a day. A computer that joins late reads every file from the first. | A long-used computer's disk fills, or a computer that joins after months takes hours to catch up. |
 
 ---
 
@@ -3851,3 +3852,21 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Control (tests):** the `partial` scenario of packaging/windows/tests/bootstrap.ps1 (exit 3, said as installed,
   never "install stopped"), run on Windows in release.yml.
 - **Rule:** an exit code that callers turn into words has one value per outcome the person must act on differently.
+
+### DC-208 — A session read again by a newer reader stays the old read on every other computer
+- **Signature:** whole-product review S (2026-12-01, re-checked on main 2026-12-11). A reader change reads every
+  unchanged session file again (`readers_changed`, import.rs), so the computer that holds the file stores the new read
+  under the same file time. Sync replaced an imported session only for a newer file time (`replace_older_import`),
+  so every other computer kept the old reader's copy: the typed-turn fixes reached one computer. A copy arriving late
+  with an older read also added its extra events to the newer copy here (the session row was ignored, its events
+  were not). The apply transaction began as a reader and turned into a writer after its reads.
+- **Why it survives:** the sync test changed the file time with every new read, the one case the rule covered.
+- **Sweep:** `replace_older_import` also replaces a copy of the same file time read by an earlier run (run ids are
+  UUID v7, so later sorts after); the events of a session line not taken (a newer copy here) stay out of the same file
+  (`stale`). `sync_apply` and `sync_queue_all_if_never_sent` open their transactions as writers. The cut's range was
+  already fixed before writing (DC-176, DC-188) and deletes travel in order (DC-181). Left: a store copied with its
+  identity (row P-36 of DC-181); the folder is never pruned `open(P-62)`; the computer a person connects to joins the sync
+  the other computer chose `accepted(the person pressed Keep in sync on the computer they connected from)`.
+- **Control (tests):** `a_session_read_again_by_a_newer_reader_replaces_the_old_copy_on_the_other_computer`
+  (crates/aiq-store/tests/sync.rs), red on the old rule; its last step keeps an older read out.
+- **Rule:** a copy that replaces another is chosen by when it was read, not only by when its source changed.
