@@ -183,6 +183,21 @@ impl Env {
         assert!(o.status.success() && o.stderr.is_empty());
         String::from_utf8(o.stdout).unwrap()
     }
+    /// One status-line read where a line is expected, read again only after a refresh that missed
+    /// aiq-statusline's own 80 ms budget (a documented blank, `budget_missed`), for up to 3 s. Measured on the
+    /// laptop 2026-12-12: 7 of 1,805 refreshes, 82 to 218 ms; keeping the last line there waits for the next change
+    /// to that exe (Imran's card, 2026-12-12: bundle later).
+    fn statusline_read(&self, session: Option<&str>) -> String {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            let line = self.statusline(session);
+            let timings = std::fs::read_to_string(self.home().join("hook-timings.log")).unwrap_or_default();
+            if !line.is_empty() || !budget_missed(&timings) || Instant::now() >= deadline {
+                return line;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
     /// After a tip goes (opened, or the next prompt), the status line settles on "connected". A refresh the core
     /// renders late keeps the last line (DC-172), so it may still show the tip once, but never a blank.
     fn presence_settles(&self, session: &str, why: &str) {
@@ -273,7 +288,7 @@ fn e2e_copilot_reword_tip_in_status_line_after_turn_then_clears_on_next_prompt()
     let mut e = Env::new();
     e.start_core();
     e.reprompt_run("c1", 0);
-    assert_presence(&e.statusline(Some("c1")), "no tip while the agent works");
+    assert_presence(&e.statusline_read(Some("c1")), "no tip while the agent works");
     let (out, stops) = e.stop_until_card(|| e.agent_stop("c1"));
     assert_eq!(out.lines().count(), 1, "one progress line: {out}");
     let v: Value = serde_json::from_str(&out).unwrap();
@@ -298,7 +313,7 @@ fn e2e_copilot_reword_tip_in_status_line_after_turn_then_clears_on_next_prompt()
         assert!(!line.contains(t), "the tip never quotes prompt text");
     }
     assert_eq!(e.tip_line("c1", false), line, "refresh keeps it");
-    assert_presence(&e.statusline(Some("c2")), "another session never sees it");
+    assert_presence(&e.statusline_read(Some("c2")), "another session never sees it");
     e.prompt("c1", "thanks, now add a test for the empty case");
     e.wait_for("5 prompt");
     e.presence_settles("c1", "default: clears on the next prompt");
@@ -321,8 +336,8 @@ fn e2e_copilot_vscode_turn_never_reaches_the_cli_status_line() {
     c.env("COPILOT_CLI_RUN_AS_NODE", "1").env_remove("COPILOT_LOADER_PID");
     e.run_with(c, json!({"sessionId": "v1", "stopReason": "end_turn"}).to_string().as_bytes());
     e.wait_for("1 stop");
-    assert_presence(&e.statusline(Some("v1")), "tagged vscode: the extension shows it, not the CLI");
-    assert_presence(&e.statusline(None), "nor the newest CLI session");
+    assert_presence(&e.statusline_read(Some("v1")), "tagged vscode: the extension shows it, not the CLI");
+    assert_presence(&e.statusline_read(None), "nor the newest CLI session");
 }
 
 #[test]
@@ -398,7 +413,7 @@ fn e2e_claude_code_card_then_copilot_run_held_by_quiet_period() {
     e.reprompt_run("c1", 4);
     e.agent_stop("c1");
     e.wait_for(&format!("{} stop", stops + 1));
-    assert_presence(&e.statusline(Some("c1")), "held by the quiet period");
+    assert_presence(&e.statusline_read(Some("c1")), "held by the quiet period");
     assert!(e.status().contains("1 hold (quiet_period)"), "{}", e.status());
 }
 

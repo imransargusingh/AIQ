@@ -67,6 +67,10 @@ missing `aiq-statusline.exe`'s own 80 ms budget (core not reachable in time), wh
   core. Printing there changes that exe, which Copilot starts through cmd.exe: a fresh unsigned file on the path the
   Defender thread names as the likeliest "Risky action blocked" trigger (U5n). The tray icon covers "not running".
   Revisit when the status-line program changes for another reason, or when the exe-free status line lands.
+- **A refresh past the 80 ms budget.** Measured on the laptop 2026-12-12 (hook-timings, 11-12 to 12-12): 7 of 1,805
+  refreshes went blank (`no-core`, 82 to 218 ms, the core reachable), at most 2 in a row, 6 right after a tip or the
+  trend line. Keeping the session's last line there needs the same exe change; Imran's card 2026-12-12: bundle it with
+  the two items above. Tests read through `statusline_read`, which looks again only after such a refresh.
 - **VS Code.** The extension has its own surface; unchanged.
 
 ## Measurement
