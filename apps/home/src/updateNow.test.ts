@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AWAY_INSTALL_MS, awayInstallDue, checkOutcome, failedLine, minuteAsk, outcomeText } from "./updateNow";
+import { AWAY_INSTALL_MS, awayInstallDue, backLine, backRefusedLine, checkOutcome, failedLine, minuteAsk, outcomeText } from "./updateNow";
 import type { Update } from "./types";
 
 const base: Update = {
@@ -96,5 +96,24 @@ describe("failedLine", () => {
     expect(failedLine({ ...f, message: "the download of v0.1.55 did not match its checksum", reason: null })).toBe(
       "The download of v0.1.55 did not match its checksum. AIQ 0.1.54 kept; it tries again at the next check.",
     );
+  });
+});
+
+// Whole-product review U: AIQ-UPDATE-HEALTH puts the version before back when the new one's core did not start, and
+// refuses a way back to a version that cannot start here. Each line says why and which version runs.
+describe("backLine and backRefusedLine", () => {
+  const u = { running: "0.1.95", from: "0.1.96", message: null, reason: null };
+  it("words a way back the person chose as before", () => {
+    expect(backLine(u)).toBe("Back on AIQ 0.1.95. 0.1.96 won't install again by itself.");
+  });
+  it("says why when AIQ put the version before back itself", () => {
+    expect(backLine({ ...u, message: "AIQ 0.1.96 didn't start", reason: "AIQ-STORE-OPEN: database is locked." })).toBe(
+      "AIQ 0.1.96 didn't start: AIQ-STORE-OPEN: database is locked. Back on AIQ 0.1.95. 0.1.96 won't install again by itself.",
+    );
+  });
+  it("says a way back was refused, why, and that the newer version runs", () => {
+    const r = { running: "0.1.95", from: "0.1.94", message: "AIQ couldn't go back to 0.1.94", reason: "AIQ 0.1.94 can't read your data, which a newer AIQ already updated" };
+    expect(backRefusedLine(r)).toBe("AIQ couldn't go back to 0.1.94: AIQ 0.1.94 can't read your data, which a newer AIQ already updated. AIQ 0.1.95 kept.");
+    expect(backRefusedLine({ ...r, message: null, reason: null })).toBe("AIQ couldn't go back to 0.1.94. AIQ 0.1.95 kept.");
   });
 });

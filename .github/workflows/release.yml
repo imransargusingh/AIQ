@@ -394,6 +394,30 @@ jobs:
           powershell -ExecutionPolicy Bypass -File $up -Check -Apply -Feed $feed2
           if ((St).state -ne 'rolled_back' -or (Test-Path (Join-Path $aiq 'update'))) { Fail "reinstalled after rollback: $((St) | ConvertTo-Json -Compress)" }
 
+          # AIQ-UPDATE-HEALTH (whole-product review U): a way back to a version whose core cannot start here is refused
+          # and the running version is put back. The store is set to a format no build knows, so the core going back to
+          # fails with AIQ-STORE-MIGRATION, as an older AIQ does on a store a newer one changed.
+          $db = Join-Path $aiq 'aiq.db'
+          $fmt = python -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('PRAGMA user_version').fetchone()[0])" $db
+          $stBefore = Get-Content -Raw (Join-Path $aiq 'update.json')
+          $hExe = (Get-FileHash $exe).Hash
+          python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('PRAGMA user_version=999'); c.commit()" $db
+          powershell -ExecutionPolicy Bypass -File $up -Rollback -HealthSec 15
+          $refusedExit = $LASTEXITCODE
+          python -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('PRAGMA user_version=' + sys.argv[2]); c.commit()" $db $fmt
+          $s = St
+          if ($refusedExit -ne 1) { Fail "refused way back: exit $refusedExit, want 1" }
+          if ($s.state -ne 'back_refused' -or $s.reason -notmatch 'newer AIQ already updated') { Fail "refused way back: $($s | ConvertTo-Json -Compress)" }
+          if ((Get-FileHash $exe).Hash -ne $hExe) { Fail 'the running version was not put back after a refused way back' }
+          if (-not (Select-String -Quiet -Path $ulog -Pattern 'AIQ-UPDATE-HEALTH: AIQ .* did not start \(AIQ-STORE-MIGRATION')) { Fail 'no AIQ-UPDATE-HEALTH line for the refused way back' }
+          $view = (& $exe update) -join ' '
+          if ($view -notmatch "AIQ couldn't go back to") { Fail "aiq update does not say the way back was refused: $view" }
+          Set-Content -NoNewline -Path (Join-Path $aiq 'update.json') -Value $stBefore
+          Get-Process -Name 'aiq' -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $aiq 'core-error')
+          Start-Process -WindowStyle Hidden -FilePath $exe -ArgumentList 'core'
+          Start-Sleep -Seconds 2
+
           # AIQ-UPDATE-LOCK: another run (AIQ home's own check) holds the lock when AIQ home closes itself for an
           # install. The install waits for it and goes on (laptop 2026-11-09 02:52:28Z: it gave up and 0.1.29 stayed
           # waiting)...
