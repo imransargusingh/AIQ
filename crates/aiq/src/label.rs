@@ -1134,4 +1134,12 @@ mod tests {
         assert_eq!(e.passes(), Some(true), "{} of {}", e.confident_right, e.confident);
         assert!(e.confident > 19, "covers more than the kind-level rule's 19: {}", e.confident);
     }
+
+    /// DC-212: the diagnostics file marks label calls against the model the label recording was made on.
+    #[test]
+    fn the_measured_label_model_is_the_one_the_recording_names() {
+        let rec: serde_json::Value = serde_json::from_str(REPLAY).unwrap();
+        assert_eq!(rec["provider"], "claude-code");
+        assert_eq!(rec["model"].as_str(), label::measured_model("claude-code"));
+    }
 }

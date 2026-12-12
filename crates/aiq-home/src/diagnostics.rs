@@ -353,7 +353,11 @@ fn from_store(
         if has(store, "kind_label")? { store.kind_labels_since(since).map_err(|e| e.to_string())? } else { vec![] };
     let why = label_why(&store.path().with_file_name("label.log"));
     let mut label_by: BTreeMap<(String, String, String), u32> = BTreeMap::new();
+    let mut label_model_by: BTreeMap<(String, String), u32> = BTreeMap::new();
     for l in &labels {
+        if let Some(m) = &l.model {
+            *label_model_by.entry((l.provider.clone(), m.clone())).or_default() += 1;
+        }
         let msg = if l.outcome == "ok" { String::new() } else { why.get(&l.task_id).cloned().unwrap_or_default() };
         *label_by.entry((l.provider.clone(), l.outcome.clone(), msg)).or_default() += 1;
     }
@@ -362,12 +366,15 @@ fn from_store(
         json!({
             "total": labels.len(),
             "by_outcome": label_by.iter().map(|((p, o, m), n)| json!({"count": n, "tool": p, "outcome": o, "message": m})).collect::<Vec<_>>(),
+            "by_model": by_model(&label_model_by, aiq_domain::label::measured_model),
         }),
     );
 
     // Analysis calls: outcome and stable code only (the tool's words are in judge.log below).
     let mut calls: HashMap<String, Vec<Value>> = HashMap::new();
     let mut call_by: BTreeMap<(String, String, String), u32> = BTreeMap::new();
+    // DC-212: which model answered, against the one the scores were measured on (`rung::measured_model`).
+    let mut model_by: BTreeMap<(String, String), u32> = BTreeMap::new();
     if has(store, "judge_call")? {
         let mut st = q(c.prepare(
             "SELECT task_id, provider, model, outcome, code, latency_ms FROM judge_call WHERE started_utc_ms >= ?1
@@ -386,6 +393,9 @@ fn from_store(
         for r in rows {
             let (task, provider, model, outcome, code, ms) = q(r)?;
             *call_by.entry((provider.clone(), outcome.clone(), code.clone().unwrap_or_default())).or_default() += 1;
+            if let Some(m) = &model {
+                *model_by.entry((provider.clone(), m.clone())).or_default() += 1;
+            }
             calls
                 .entry(task)
                 .or_default()
@@ -397,6 +407,7 @@ fn from_store(
         json!({
             "total": call_by.values().sum::<u32>(),
             "by_outcome": call_by.iter().map(|((p, o, k), n)| json!({"count": n, "tool": p, "outcome": o, "code": k})).collect::<Vec<_>>(),
+            "by_model": by_model(&model_by, aiq_domain::rung::measured_model),
         }),
     );
 
@@ -741,4 +752,16 @@ fn copilot_facts(paths: &Paths, scrub: &Scrub) -> Value {
         "session_folders": dirs.len(),
         "newest_session_files": newest_files,
     })
+}
+
+/// Calls counted by the model that answered, each marked against the model its scores were measured on (DC-212).
+/// `moved` is null for a provider whose model AIQ names by id.
+fn by_model(counts: &BTreeMap<(String, String), u32>, measured: fn(&str) -> Option<&'static str>) -> Vec<Value> {
+    counts
+        .iter()
+        .map(|((p, m), n)| {
+            let on = measured(p);
+            json!({"count": n, "tool": p, "model": m, "measured_on": on, "moved": on.map(|x| x != m)})
+        })
+        .collect()
 }

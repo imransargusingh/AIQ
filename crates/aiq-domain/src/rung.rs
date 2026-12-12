@@ -252,6 +252,19 @@ pub const SETTING_CHECK_CLAUDE_MODEL: &str = "check_claude_model";
 pub const SETTING_CHECK_COPILOT_MODEL: &str = "check_copilot_model";
 pub const MAX_DAILY_TASKS: u32 = 500;
 pub const DEFAULT_CLAUDE_MODEL: &str = "sonnet";
+/// The model Claude Code's analysis scores were measured on: the model `evals/judge/replay.json` recorded
+/// (`the_measured_claude_model_is_the_one_the_recording_names` pins the two together). Analysis asks for the alias
+/// [`DEFAULT_CLAUDE_MODEL`], so it follows Anthropic's newest Sonnet by itself (owner's choice, 2026-12-12); when the
+/// answering model is another one, judge.log and the diagnostics file say so, because the scores were not measured
+/// on it (DC-212).
+pub const MEASURED_CLAUDE_MODEL: &str = "claude-sonnet-5-5";
+
+/// The model a provider's analysis scores were measured on, for the providers whose model can move under AIQ.
+/// Copilot's analysis names its model by id (`DEFAULT_COPILOT_MODEL`), and its second call is meant to be another
+/// model, so only Claude Code's alias can move by itself.
+pub fn measured_model(provider: &str) -> Option<&'static str> {
+    (provider == "claude-code").then_some(MEASURED_CLAUDE_MODEL)
+}
 
 /// Check one judge setting. `None` when `key` is not a judge setting; otherwise the value to store or why not.
 pub fn validate_setting(key: &str, value: &str) -> Option<Result<String, String>> {
