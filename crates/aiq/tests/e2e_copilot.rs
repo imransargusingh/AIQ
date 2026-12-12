@@ -190,6 +190,13 @@ impl Env {
         loop {
             let line = self.statusline(Some(session));
             let timings = || std::fs::read_to_string(self.home().join("hook-timings.log")).unwrap_or_default();
+            // A refresh whose whole request missed aiq-statusline's own 80 ms budget prints nothing, by design
+            // (docs/design/presence.md, "A busy core"; the exe must not change, U5n): its timing line says
+            // `no-core`. That is a slow runner, not a blank the core sent: look again. Any other blank fails.
+            if line.is_empty() && budget_missed(&timings()) && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            }
             assert!(!line.is_empty(), "{why}: blank status line; hook timings:\n{}", timings());
             if line.contains("AIQ: connected") || Instant::now() >= deadline {
                 assert_presence(&line, &format!("{why} (hook timings:\n{})", timings()));
@@ -204,6 +211,18 @@ impl Env {
         }
         self.wait_for(&format!("{} prompt", already + 4));
     }
+}
+
+/// The newest status-line timing line says the request missed aiq-statusline's own budget (`no-core`).
+fn budget_missed(timings: &str) -> bool {
+    timings.lines().rev().find(|l| l.starts_with("statusline ")).is_some_and(|l| l.split(' ').nth(2) == Some("no-core"))
+}
+
+#[test]
+fn a_blank_is_forgiven_only_when_the_status_line_missed_its_own_budget() {
+    assert!(budget_missed("statusline 967 tip sl=v1.0.0\nstatusline 80215 no-core sl=v1.0.0\n"));
+    assert!(!budget_missed("statusline 80215 no-core sl=v1.0.0\nstatusline 967 none sl=v1.0.0\n"));
+    assert!(!budget_missed("userPromptSubmitted 402 sent host_ms=1\n"));
 }
 
 impl Drop for Env {
