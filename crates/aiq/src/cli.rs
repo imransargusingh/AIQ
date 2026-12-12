@@ -1974,9 +1974,23 @@ fn update_text(v: &aiq_core::update::View, now: i64) -> String {
             v.reason.as_deref().map(|r| format!(" ({})", r.trim_end_matches('.'))).unwrap_or_default(),
             v.running
         )),
+        // The new version's core did not start, so upgrade.ps1 put the one before back (AIQ-UPDATE-HEALTH).
+        "rolled_back" if v.message.is_some() => o.push_str(&format!(
+            "{}{}, so AIQ went back to {}. AIQ won't install {} again by itself.\n",
+            aiq_core::update::failed_lead(v.message.as_deref()),
+            v.reason.as_deref().map(|r| format!(" ({})", r.trim_end_matches('.'))).unwrap_or_default(),
+            v.running,
+            v.from.as_deref().unwrap_or("that version")
+        )),
         "rolled_back" => o.push_str(&format!(
             "You went back from {}. AIQ won't install that version again by itself.\n",
             v.from.as_deref().unwrap_or("the newer version")
+        )),
+        "back_refused" => o.push_str(&format!(
+            "{}{}. AIQ {} kept.\n",
+            aiq_core::update::failed_lead(v.message.as_deref()),
+            v.reason.as_deref().map(|r| format!(": {}", r.trim_end_matches('.'))).unwrap_or_default(),
+            v.running
         )),
         _ => {}
     }
@@ -2008,6 +2022,37 @@ mod update_tests {
             latest: None,
             can_rollback: false,
         }
+    }
+
+    /// Whole-product review U: a new version whose core did not start is taken out again (AIQ-UPDATE-HEALTH), and a
+    /// way back to a version that cannot read the store is refused. Both say why and which version runs.
+    #[test]
+    fn a_put_back_and_a_refused_way_back_say_why() {
+        let back = View {
+            note: "rolled_back",
+            from: Some("0.1.96".into()),
+            message: Some("AIQ 0.1.96 didn't start".into()),
+            reason: Some("AIQ-STORE-OPEN: database is locked".into()),
+            ..v()
+        };
+        let t = update_text(&back, 0);
+        assert!(
+            t.contains("AIQ 0.1.96 didn't start (AIQ-STORE-OPEN: database is locked), so AIQ went back to 0.1.0. AIQ won't install 0.1.96 again by itself."),
+            "{t}"
+        );
+        let refused = View {
+            note: "back_refused",
+            from: Some("0.0.9".into()),
+            message: Some("AIQ couldn't go back to 0.0.9".into()),
+            reason: Some("AIQ 0.0.9 can't read your data, which a newer AIQ already updated".into()),
+            ..v()
+        };
+        let t = update_text(&refused, 0);
+        assert!(
+            t.contains("AIQ couldn't go back to 0.0.9: AIQ 0.0.9 can't read your data, which a newer AIQ already updated. AIQ 0.1.0 kept."),
+            "{t}"
+        );
+        assert!(!t.contains("tries again"), "{t}");
     }
 
     #[test]
