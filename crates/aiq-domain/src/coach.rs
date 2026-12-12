@@ -1567,6 +1567,77 @@ pub fn after_tip(tasks: &[JudgedTask], m: &MoveDef, at_ms: i64, n: usize) -> (u3
     (obs.iter().filter(|(_, s)| *s).count() as u32, obs.len() as u32)
 }
 
+/// The last `n` judged tasks before `at_ms` where the habit fits: (seen, checked). The mirror of `after_tip`.
+pub fn before_tip(tasks: &[JudgedTask], m: &MoveDef, at_ms: i64, n: usize) -> (u32, u32) {
+    let mut obs: Vec<(i64, bool)> =
+        tasks.iter().filter(|t| t.first_ms < at_ms).filter_map(|t| observe(t, m).map(|s| (t.first_ms, s))).collect();
+    obs.sort_by(|a, b| b.cmp(a));
+    obs.truncate(n);
+    (obs.iter().filter(|(_, s)| *s).count() as u32, obs.len() as u32)
+}
+
+/// Tasks read on each side of a tip for the coaching measure. More than `AFTER_TIP_TASKS`, so one task moves the
+/// share less. simplify: a fixed count per tip, so two tips close together read some tasks twice; upgrade when a
+/// person has enough tips of one habit for a per-task design (each task counted once, nearest tip).
+pub const EFFECT_TASKS: usize = 5;
+
+/// A next-step tip for one habit: shown to the person, or held back by the daily limit (never shown). The held ones
+/// are the comparison: the same rule picked them, and only the limit kept them from the person (review, Plans).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TipMoment {
+    pub move_id: String,
+    pub at_ms: i64,
+    pub shown: bool,
+}
+
+/// One side of the comparison: tips, and the habit's use in the tasks before and after them.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct EffectArm {
+    pub tips: u32,
+    pub before_seen: u32,
+    pub before_checked: u32,
+    pub after_seen: u32,
+    pub after_checked: u32,
+}
+
+/// Whether coaching works, per habit: its use before and after shown tips, against tips the daily limit held.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HabitEffect {
+    pub move_id: String,
+    pub habit: String,
+    pub shown: EffectArm,
+    pub held: EffectArm,
+}
+
+/// The coaching measure (whole-product review, Plans): per habit with at least one tip, the share of tasks showing
+/// it in the `n` tasks before and after each tip, for shown tips and for tips the daily limit held. Measured from
+/// analyses only. Habits in pack order; a tip for a move the pack no longer has is left out.
+pub fn coaching_effect(tasks: &[JudgedTask], moves: &[MoveDef], tips: &[TipMoment], n: usize) -> Vec<HabitEffect> {
+    let mut out = Vec::new();
+    for m in moves {
+        let mut e = HabitEffect {
+            move_id: m.move_id.clone(),
+            habit: m.habit.clone(),
+            shown: EffectArm::default(),
+            held: EffectArm::default(),
+        };
+        for t in tips.iter().filter(|t| t.move_id == m.move_id) {
+            let arm = if t.shown { &mut e.shown } else { &mut e.held };
+            let (bs, bc) = before_tip(tasks, m, t.at_ms, n);
+            let (as_, ac) = after_tip(tasks, m, t.at_ms, n);
+            arm.tips += 1;
+            arm.before_seen += bs;
+            arm.before_checked += bc;
+            arm.after_seen += as_;
+            arm.after_checked += ac;
+        }
+        if e.shown.tips + e.held.tips > 0 {
+            out.push(e);
+        }
+    }
+    out
+}
+
 // ------------------------------------------------------------------ type guess (D5, D10)
 
 /// One judged task's first prompt as a neighbour: its type and word set (never stored, never shown).
@@ -3082,5 +3153,40 @@ mod tests {
         // a, b, c: the first three after the tip with F6 known; d is past the three.
         assert_eq!(after_tip(&ts, &m, at, AFTER_TIP_TASKS), (2, 3));
         assert_eq!(after_tip(&ts, &m, NOW, AFTER_TIP_TASKS), (0, 0));
+    }
+
+    #[test]
+    fn the_coaching_measure_reads_the_habit_around_shown_and_held_tips() {
+        let m = mv("check_code", 1, &["F6"], "code_change");
+        let other = mv("plan_first", 1, &["F4"], "code_change");
+        let yes = facts(&[("F6", true)], None);
+        let no = facts(&[("F6", false)], None);
+        let ts = vec![
+            task("a", 20, "tests", 1, "judged", true, &no, None),
+            task("b", 19, "tests", 1, "judged", true, &no, None),
+            task("c", 15, "tests", 1, "judged", true, &yes, None),
+            task("d", 9, "tests", 1, "judged", true, &yes, None),
+            task("e", 8, "tests", 1, "judged", true, &yes, None),
+            task("unsure", 7, "tests", 1, "uncertain", false, &yes, None),
+        ];
+        let tips = vec![
+            TipMoment { move_id: "check_code".into(), at_ms: NOW - 18 * DAY_MS, shown: true },
+            TipMoment { move_id: "check_code".into(), at_ms: NOW - 10 * DAY_MS, shown: false },
+            TipMoment { move_id: "gone_from_pack".into(), at_ms: NOW - 10 * DAY_MS, shown: true },
+        ];
+        let e = coaching_effect(&ts, &[m.clone(), other], &tips, 2);
+        assert_eq!(e.len(), 1, "only habits with a tip: {e:?}");
+        assert_eq!(e[0].move_id, "check_code");
+        // Shown 18 days ago: before a, b (neither), after c, d (both).
+        assert_eq!(
+            e[0].shown,
+            EffectArm { tips: 1, before_seen: 0, before_checked: 2, after_seen: 2, after_checked: 2 }
+        );
+        // Held 10 days ago: before c, b (one), after d, e (both); the uncertain task is never read.
+        assert_eq!(
+            e[0].held,
+            EffectArm { tips: 1, before_seen: 1, before_checked: 2, after_seen: 2, after_checked: 2 }
+        );
+        assert_eq!(before_tip(&ts, &m, NOW - 30 * DAY_MS, 3), (0, 0));
     }
 }
