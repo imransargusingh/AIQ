@@ -80,7 +80,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-40 | DC-178 | No test derives the path lists of `home.yml` and `site.yml`: they were read by hand on 2026-12-05. The search behind the Rust list does not see a path built from one-word pieces, or a walk of the whole repository: the test names those by hand. | A Home or site check starts to read a file outside its list, or a Rust test reads a file in a way the search does not see: the check skips the pull request that breaks it. |
 | P-41 | DC-182 | The build tools (Rust `stable`, `windows-latest`, Node 22) can move between a pull request's run and the release run. The draft now waits for the same commit's rust and home runs on main, but the release run builds the zip again with the tools of its own day. Pinning them needs the owner to choose how often they move. | A tool update between the push to main and the release run changes the built exe: the zip's own smoke jobs are then the only test of it. |
 | P-42 | DC-179 | The code's own `assume:` lines (57 on 2026-12-05) and `simplify:` lines (35) are promises of the same kind, and the register check does not read them. | An assumption written beside the code stops being true: nothing fails. |
-| P-44 | DC-180 | Nothing compares the model that answers on a person's computer with the model of the recording. AIQ asks Claude Code for `sonnet`, `haiku` and `opus`, names that can move to a newer model by themselves. (Copilot's recording on today's prompt, `evals/judge/replay-copilot.json`, landed with #412.) | A model name starts to mean a newer model: rungs and Kinds move for people and no check says so. |
+| P-44 | DC-180 | The accuracy check's reader asks Claude Code for `opus`, a name that can move to a newer model by itself, and it has no recording to compare with. (Analysis `sonnet` and label `haiku` are compared since DC-212.) | The check's reader moves to a newer model: its verdicts on analyses change and nothing says so. |
 | P-45 | DC-180, DC-171 | The start bar of a new computer (`START_BARS`: a "Code a change" label coaches from 0.5) was measured with the label-1 prompt, and the prompt is label-5 (`evals/label/measured.json`; review R5-9). | A new computer coaches from a label at 0.5, a bar today's prompt was never measured against. To measure again needs a signed-in computer; to drop the bar changes when tips show, which is the owner's decision. |
 | P-46 | DC-183 | The hard store (`seed::hard`) does not hold: a Kind whose tips AIQ paused after an accuracy check, a team tool, a tool that keeps failing (it holds a signed-out one), a store that cannot be read, a refresh that fails. The loop draws light at 1280 px and dark at 720 px, not high contrast. The UI still runs on the TypeScript stand-in for the shell (review R9-3). | One of these states meets a screen nobody drew it on: the person is the first to see it, as with DC-083 to DC-086. |
 | P-47 | DC-184 | The old-store fixtures hold no analyses, labels, tips, deleted prompts or rows from a second computer, so an update step that loses only those passes. AIQ home reading a store before the core has updated it fails on formats before 13 (it shows an error until the core is up; how long was not measured). | A release changes a step that touches those rows, or a person opens AIQ home on an old store while the core cannot start. |
@@ -3870,3 +3870,24 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Control (tests):** `a_session_read_again_by_a_newer_reader_replaces_the_old_copy_on_the_other_computer`
   (crates/aiq-store/tests/sync.rs), red on the old rule; its last step keeps an older read out.
 - **Rule:** a copy that replaces another is chosen by when it was read, not only by when its source changed.
+
+### DC-212 — A model alias moves to a newer model and nothing says the scores were measured on another
+- **Signature:** whole-product review, smaller items (2026-12-11). Analysis asks Claude Code for `sonnet` and labels
+  ask for `haiku` (`rung::DEFAULT_CLAUDE_MODEL`, `label::DEFAULT_CLAUDE_MODEL`). Both are aliases: Anthropic points
+  them at its newest model, so a person's rungs and Kinds can start to come from a model the recordings
+  (`evals/judge/replay.json`, claude-sonnet-5-5; `evals/label/replay.json`, claude-haiku-5-5) never measured. The
+  owner chose to keep the alias (2026-12-12) and have AIQ say when the answering model differs. Row P-44 of DC-180.
+- **Why it survives:** the stored call rows name the answering model, and nothing compared it with the recording's.
+- **Sweep:** every Claude Code alias AIQ sends. Analysis: judge.log writes `model-moved provider=claude-code
+  measured=claude-sonnet-5-5 answered=<model>` once per run per model, and the diagnostics file's
+  `analysis_calls.by_model` counts calls by answering model with `measured_on` and `moved`. Labels: one process per
+  label, so only `label_calls.by_model` (a log line per label would repeat on every task). Copilot names its model by
+  id and its second call is meant to be another model, so `moved` is null for it. The accuracy check's `opus` has no
+  recording to compare with (row P-44 of DC-180 stays for it).
+- **Control (tests):** `a_run_says_once_when_claude_code_answers_with_another_model_than_the_scores_were_measured_on`
+  (crates/aiq/src/judge.rs), red with the line removed; `analysis_calls_are_counted_by_answering_model_against_the_measured_one`
+  (crates/aiq-home/tests/diagnostics.rs), red on the old file (no `by_model`); `the_measured_claude_model_is_the_one_the_recording_names`
+  (crates/aiq/src/judge_eval.rs) and `the_measured_label_model_is_the_one_the_recording_names` (crates/aiq/src/label.rs)
+  tie each constant to its recording, so a new recording on another model fails until the constant follows it.
+- **Rule:** when AIQ sends a name that can change its meaning by itself, it records what answered and says when that
+  is not what was measured.

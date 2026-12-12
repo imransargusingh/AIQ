@@ -1443,4 +1443,14 @@ mod tests {
         assert_eq!(cells.len(), 4, "{t2}");
         assert_eq!(cells[0].split(' ').next(), cells[2].split(' ').next(), "{t2}");
     }
+
+    /// DC-212: the model judge.log and the diagnostics file compare answers with is the model the Claude Code
+    /// recording was made on. A new recording on another model fails here until the constant follows it.
+    #[test]
+    fn the_measured_claude_model_is_the_one_the_recording_names() {
+        let rec: Value = serde_json::from_str(REPLAY).unwrap();
+        assert_eq!(rec["provider"], "claude-code");
+        assert_eq!(rec["model"].as_str(), rung::measured_model("claude-code"));
+        assert_eq!(rung::measured_model("copilot-cli"), None);
+    }
 }

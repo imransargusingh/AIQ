@@ -1355,6 +1355,8 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
         }
     }
     let mut judged_now = judged.clone();
+    // DC-212: each answering model that is not the one the scores were measured on, once per run.
+    let mut moved: HashSet<String> = HashSet::new();
     for t in &q {
         let Some(name) = provider_for(&t.tool) else { continue };
         if allowed == 0 {
@@ -1398,6 +1400,14 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
         allowed -= 1;
         rep.budget_left = rep.budget_left.saturating_sub(1);
         rep.cost_usd += results.iter().filter_map(|c| c.cost_usd).sum::<f64>();
+        if let Some(measured) = rung::measured_model(name) {
+            for m in results.iter().filter_map(|c| c.model.as_deref()) {
+                if m != measured && moved.insert(m.to_owned()) {
+                    let line = format!("model-moved provider={name} measured={measured} answered={m}");
+                    let _ = bounded_append(&r.paths.data.join("judge.log"), &line, LOG_MAX);
+                }
+            }
+        }
         let line = match &j {
             Some(j) => format!(
                 "analyzed {} {} rung={} potential={} state={} ms={}",
@@ -3314,6 +3324,38 @@ mod tests {
         let unknown = Checked { said: None, checks: Default::default(), inner: Fake::ok(2) };
         go(&e2, &unknown, &Fake::ok(2), Some(0));
         assert!(aiq_core::analysis_health::read(&e2.paths).is_none_or(|h| h.sign_in.is_empty()));
+    }
+
+    /// Answers like `inner`, naming `model` as the model that answered.
+    struct Answered {
+        model: &'static str,
+        inner: Fake,
+    }
+
+    impl Provider for Answered {
+        fn call(&self, req: &CallReq<'_>) -> CallResult {
+            CallResult { model: Some(self.model.into()), ..self.inner.call(req) }
+        }
+    }
+
+    /// DC-212: analysis asks Claude Code for the alias `sonnet`, so a newer Sonnet can answer without any change in
+    /// AIQ, and the scores were measured on `claude-sonnet-5-5`. judge.log names the other model once per run.
+    #[test]
+    fn a_run_says_once_when_claude_code_answers_with_another_model_than_the_scores_were_measured_on() {
+        let lines = |claude: &Answered| {
+            let e = env();
+            let rep = go(&e, claude, &Fake::ok(2), None);
+            assert!(rep.judged >= 2, "both Claude Code tasks analyzed: {rep:?}");
+            let log = std::fs::read_to_string(e.paths.data.join("judge.log")).unwrap();
+            log.lines().filter(|l| l.contains("model-moved")).map(str::to_owned).collect::<Vec<_>>()
+        };
+        let moved = lines(&Answered { model: "claude-sonnet-6", inner: Fake::ok(2) });
+        assert_eq!(
+            moved,
+            ["model-moved provider=claude-code measured=claude-sonnet-5-5 answered=claude-sonnet-6"],
+            "one line for two tasks"
+        );
+        assert!(lines(&Answered { model: rung::MEASURED_CLAUDE_MODEL, inner: Fake::ok(2) }).is_empty());
     }
 
     #[test]
