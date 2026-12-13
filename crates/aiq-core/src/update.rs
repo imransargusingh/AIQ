@@ -833,7 +833,7 @@ mod tests {
         b.extend_from_slice(
             br#"{
     "state":  "waiting",
-    "available":  "v0.2.0",
+    "available":  "v9.9.9",
     "checked_at":  "2026-11-02T21:00:00Z",
     "blocked":  "AIQ home is open",
     "unknown_key": 3
@@ -842,7 +842,7 @@ mod tests {
         std::fs::write(state_path(&p), b).unwrap();
         let s = read_state(&p);
         assert_eq!(s.state.as_deref(), Some("waiting"));
-        assert_eq!(s.available.as_deref(), Some("v0.2.0"));
+        assert_eq!(s.available.as_deref(), Some("v9.9.9"));
         let v = view(&p, None, t0());
         assert_eq!((v.note, v.mode.as_str(), v.checked_ms), ("waiting", "auto", Some(t0())));
         assert_eq!(v.blocked.as_deref(), Some("AIQ home is open"));
