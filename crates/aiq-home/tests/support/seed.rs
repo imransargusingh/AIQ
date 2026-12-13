@@ -1084,10 +1084,11 @@ pub fn hard(paths: &Paths) -> Hard {
     // The person deleted a finished task's first prompt.
     let deleted_first = first_ids[2].clone();
     assert!(s.store.forget_content(&deleted_first).unwrap());
-    // An update downloaded and waiting for AIQ home to close.
+    // An update downloaded and waiting for AIQ home to close. v9.9.9 stays ahead of every real version: v0.1.99 here
+    // stopped being newer once AIQ itself became 0.1.99, and the update note turned "none".
     std::fs::write(
         paths.data.join("update.json"),
-        r#"{"state":"waiting","available":"v0.1.99","staged":"aiq-0.1.99-windows-x64.zip","blocked":"AIQ home is open","installed":"0.1.0","checked_at":"2026-11-01T11:00:00Z"}"#,
+        r#"{"state":"waiting","available":"v9.9.9","staged":"aiq-9.9.9-windows-x64.zip","blocked":"AIQ home is open","installed":"0.1.0","checked_at":"2026-11-01T11:00:00Z"}"#,
     )
     .unwrap();
     drop(s);
