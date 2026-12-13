@@ -1675,6 +1675,7 @@ mod tips_tests {
             recent_rung: rr,
             earlier_rung: er,
             trend,
+            points: vec![],
         };
         let c = aiq_home::Coaching {
             progress: vec![
@@ -1804,6 +1805,7 @@ mod tips_tests {
                 recent_rung: Some(3),
                 earlier_rung: Some(1),
                 trend: "same",
+                points: vec![],
             }],
             habit_changes: vec![
                 hc("feature", "Keep an instructions file in the repo and point to it", 2, 12, 9, 14, "up"),

@@ -2454,7 +2454,12 @@ await test("Kind page: Moving up? draws each analyzed task's rung, says the 30-d
   const label = await page.getByRole("img", { name: /Rung of each analyzed task/ }).getAttribute("aria-label");
   const dots = await page.locator(".km-dot").count();
   assert.equal(label.split(";").length, dots, "every dot is named in the label");
-  assert.ok(dots >= 6);
+  // Both halves the move compares are drawn (it drew only the 30-day window): the earlier half sits left of the split.
+  assert.ok(dots >= 11, `${dots} dots: 5 earlier, 5 recent and 1 Uncertain`);
+  assert.equal(await card.locator(".km-split").count(), 1, "the split between the halves");
+  assert.match(await card.locator(".km-x").innerText(), /30 days ago/);
+  const lefts = await card.locator(".km-dot").evaluateAll((ds) => ds.map((d) => parseFloat(d.style.left)));
+  assert.equal(lefts.filter((l) => l < 50).length, 5, "the earlier half's 5 tasks");
   assert.deepEqual(await axe(page), []);
   await page.context().close();
   const c = await open("coaching", { hash: "#kind/code_change/tests" });

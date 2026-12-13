@@ -5,7 +5,7 @@
 // with no rung of its own (`no_rung`) is a plain block with a dash, named by its reason.
 import { useEffect, useMemo, useState } from "react";
 import { NO_RUNG, clock, day, jobOf, plural, rungLabel, stateLabel, toolName } from "../format";
-import { GAP_MIN, daySummary, lanes, taskDays, timeline, type Lane } from "../day";
+import { GAP_MIN, dayTips, daySummary, lanes, taskDays, timeline, type Lane } from "../day";
 import { projectName, projectOf } from "../project";
 import { Rung, type Ctx } from "../ui";
 import type { TaskRow } from "../types";
@@ -94,7 +94,9 @@ function LaneTip({ l, name, off }: { l: Lane; name: string; off: number }) {
   );
 }
 
-export function DayView(ctx: Ctx) {
+/** `all`: nothing narrows the tasks shown (no project, kind or computer filter), so a tip with no task recorded counts
+ *  too. Defaults to "no project filter". */
+export function DayView(ctx: Ctx & { all?: boolean }) {
   const { snap } = ctx;
   const off = snap.offset_min;
   const days = useMemo(() => taskDays(snap.tasks, off), [snap.tasks, off]);
@@ -116,7 +118,7 @@ export function DayView(ctx: Ctx) {
   const { stretches, pos: pct } = timeline(all);
   const i = days.indexOf(key);
   const sum = daySummary(all);
-  const tips = snap.tips.filter((t) => Math.floor((t.delivered_ms + off * 60_000) / 86_400_000) === key).length;
+  const tips = dayTips(snap.tips, snap.tasks, key, off, ctx.all ?? ctx.project === null);
   const hm = sum.minutes >= 60 ? `${Math.floor(sum.minutes / 60)} h ${sum.minutes % 60} min` : `${sum.minutes} min`;
   // An axis label per stretch, skipped when it would sit on the one before.
   const labels = stretches.filter((s, n) => n === 0 || s.from - stretches[n - 1].from >= 7);

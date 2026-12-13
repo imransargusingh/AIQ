@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dayKey, daySummary, lanes, taskDays, timeline } from "./day";
+import { dayKey, dayTips, daySummary, lanes, taskDays, timeline, usualRung } from "./day";
 import type { TaskJudgment, TaskRow } from "./types";
 
 const H = 3_600_000;
@@ -72,5 +72,30 @@ describe("day view", () => {
     ];
     expect(lanes(ts, dayKey(D0, 0), 0)[0].usual_rung).toBe(3);
     expect(daySummary(ts).usual).toBe(3);
+  });
+});
+
+describe("day view: one rule for its numbers", () => {
+  const sure = (r: number) => ({ ...j(r, "Writing tests"), state: "judged" }) as TaskJudgment;
+  const unsure = (r: number) => ({ ...j(r, "Writing tests"), state: "uncertain" }) as TaskJudgment;
+
+  it("a session's Mostly and the day's mostly both leave Uncertain tasks out", () => {
+    // Two Uncertain tasks at Factory and one sure task at Directed: the session line said Factory, the day Directed.
+    const ts = [t("a", "s", D0 + 9 * H, D0 + 9 * H, unsure(5)), t("b", "s", D0 + 10 * H, D0 + 10 * H, unsure(5)), t("c", "s", D0 + 11 * H, D0 + 11 * H, sure(2))];
+    expect(lanes(ts, dayKey(D0, 0), 0)[0].usual_rung).toBe(2);
+    expect(daySummary(ts).usual).toBe(2);
+    expect(usualRung([t("d", "s", D0, D0, unsure(4))])).toBeNull();
+  });
+
+  it("counts the tips of the tasks shown, so a project filter narrows the tips too", () => {
+    const shown = [t("a", "s", D0 + 9 * H, D0 + 9 * H, sure(2))];
+    const tips = [
+      { delivered_ms: D0 + 10 * H, task_id: "a" },
+      { delivered_ms: D0 + 11 * H, task_id: "other-project" },
+      { delivered_ms: D0 + 12 * H, task_id: null },
+      { delivered_ms: D0 + 30 * H, task_id: "a" }, // the next day
+    ];
+    expect(dayTips(tips, shown, dayKey(D0, 0), 0, false)).toBe(1);
+    expect(dayTips(tips, shown, dayKey(D0, 0), 0, true)).toBe(2);
   });
 });

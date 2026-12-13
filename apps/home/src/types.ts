@@ -576,6 +576,16 @@ export interface ProgressRow {
   recent_rung: number | null;
   earlier_rung: number | null;
   trend: Trend;
+  /** Each analyzed task of this kind in both halves, oldest first: the Kind page's "Moving up?" chart. Older
+   *  snapshots omit it. */
+  points?: ProgressPoint[];
+}
+
+export interface ProgressPoint {
+  task_id: string;
+  first_ms: number;
+  rung: number;
+  uncertain: boolean;
 }
 
 export type KindState = "coach" | "too_few" | "right_rung" | "blocked" | "not_sure" | "flagged";

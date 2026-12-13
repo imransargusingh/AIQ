@@ -43,14 +43,11 @@ export function lanes(tasks: TaskRow[], key: number, offsetMin: number): Lane[] 
   for (const [k, ts] of by) {
     ts.sort((a, b) => a.first_ms - b.first_ms);
     const kinds: string[] = [];
-    const count = new Map<number, number>();
     for (const t of ts) {
       const label = t.judgment?.task_type_label;
       if (label && !kinds.includes(label)) kinds.push(label);
-      if (t.judgment && !t.judgment.no_rung) count.set(t.judgment.current, (count.get(t.judgment.current) ?? 0) + 1);
     }
-    let usual: number | null = null;
-    for (const [r, n] of [...count].sort((a, b) => a[0] - b[0])) if (usual === null || n > count.get(usual)!) usual = r;
+    const usual = usualRung(ts);
     out.push({
       key: k,
       tool: ts[0].tool,
@@ -115,10 +112,7 @@ export function timeline(tasks: { first_ms: number; last_ms: number }[]): { stre
 /** The day in one line (item 5a): tasks, kinds, the usual rung of judged tasks (Uncertain left out, lower wins a
  *  tie), minutes inside tasks (first to last prompt, measured), and how many aren't judged yet. */
 export function daySummary(tasks: TaskRow[]): { tasks: number; kinds: number; usual: number | null; minutes: number; not_judged: number } {
-  const count = new Map<number, number>();
-  for (const t of tasks) if (t.judgment && t.judgment.state !== "uncertain" && !t.judgment.no_rung) count.set(t.judgment.current, (count.get(t.judgment.current) ?? 0) + 1);
-  let usual: number | null = null;
-  for (const [r, n] of [...count].sort((a, b) => a[0] - b[0])) if (usual === null || n > count.get(usual)!) usual = r;
+  const usual = usualRung(tasks);
   return {
     tasks: tasks.length,
     kinds: new Set(tasks.flatMap((t) => (t.judgment?.task_type_label ? [t.judgment.task_type_label] : []))).size,
@@ -126,4 +120,26 @@ export function daySummary(tasks: TaskRow[]): { tasks: number; kinds: number; us
     minutes: Math.round(tasks.reduce((n, t) => n + Math.max(t.last_ms - t.first_ms, 0), 0) / MIN),
     not_judged: tasks.filter((t) => !t.judgment).length,
   };
+}
+
+/** The rung most of these tasks sit at, lower wins a tie: analyzed tasks only, Uncertain and tasks with no rung of
+ *  their own left out. One rule for a session's "Mostly" and the day's "mostly" (whole-product review: the session
+ *  line counted Uncertain tasks and the day line didn't). null when no task counts. */
+export function usualRung(tasks: TaskRow[]): number | null {
+  const count = new Map<number, number>();
+  for (const t of tasks) {
+    const j = t.judgment;
+    if (j && j.state !== "uncertain" && !j.no_rung) count.set(j.current, (count.get(j.current) ?? 0) + 1);
+  }
+  let usual: number | null = null;
+  for (const [r, n] of [...count].sort((a, b) => a[0] - b[0])) if (usual === null || n > count.get(usual)!) usual = r;
+  return usual;
+}
+
+/** Tips shown on day `key` that belong to the tasks shown (a project, kind or computer filter narrows both). A tip
+ *  with no task recorded counts only when nothing is filtered (`all`). Before, every tip of the day counted under
+ *  any filter. */
+export function dayTips(tips: { delivered_ms: number; task_id: string | null }[], shown: TaskRow[], key: number, offsetMin: number, all: boolean): number {
+  const ids = new Set(shown.map((t) => t.task_id));
+  return tips.filter((t) => dayKey(t.delivered_ms, offsetMin) === key && (t.task_id === null ? all : ids.has(t.task_id))).length;
 }

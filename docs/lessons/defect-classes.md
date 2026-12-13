@@ -3911,3 +3911,22 @@ an area, read its rows here: they are what earlier work knew and left.
   (crates/aiq-core/tests/presence_line.rs); `a_silent_turn_end_is_forgiven_only_when_it_missed_its_budget`
   (crates/aiq/tests/e2e.rs).
 - **Rule:** a reply that can be empty for two reasons says which, so the log and the tests can tell them apart.
+
+### DC-214 — A Home figure reads another set of tasks than the words beside it
+- **Signature:** whole-product review, smaller items (2026-12-01, re-checked on main 2026-12-13). The Kind page's
+  "Moving up?" said "last 30 days against the 30 before" and drew only the 30-day task window, so the earlier half and
+  the split it named were never on it (the split was drawn only when `progress_days` < the window, never true). The Day
+  view's session line "Mostly" counted Uncertain tasks and the day line "mostly" didn't, so the two could name different
+  rungs for the same tasks. "N tips shown" on the Day view counted every tip of the day under a project, kind or
+  computer filter.
+- **Why it survives:** each figure computed its own set inline, and the fixtures had no Uncertain task in a session
+  and no tip from another project on a filtered day.
+- **Sweep:** the chart now draws `ProgressRow.points`, the very tasks `coach::progress` read (both halves, Uncertain
+  marked); `movingUpChart` falls back to the window's tasks for a kind with no row. One `usualRung` for both "mostly"
+  lines. `dayTips` counts the tips of the tasks shown; a tip with no task recorded counts only with no filter. The other
+  tip counts (Home's "Tips today", the Tips page) are the day's cap and the tip history, which a project does not narrow
+  `accepted(the daily cap is per person, not per project)`.
+- **Control (tests):** `progress_compares_each_kinds_typical_rung_over_two_30_day_halves` (crates/aiq-home/tests/snapshot.rs,
+  points per half); apps/home/src/movingUp.test.ts; apps/home/src/day.test.ts ("one rule for its numbers"); the Kind page
+  e2e in apps/home/tests/e2e.mjs (both halves and the split drawn).
+- **Rule:** a figure and the sentence that explains it read one list of tasks, from one function.

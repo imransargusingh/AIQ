@@ -1838,7 +1838,51 @@
         "uncertain": 1,
         "recent_rung": 3,
         "earlier_rung": null,
-        "trend": "too_few"
+        "trend": "too_few",
+        "points": [
+          {
+            "task_id": "019000000013-0000-7000-8000-000000000000",
+            "first_ms": 1792753200000,
+            "rung": 3,
+            "uncertain": true
+          },
+          {
+            "task_id": "019000000011-0000-7000-8000-000000000000",
+            "first_ms": 1792864800000,
+            "rung": 3,
+            "uncertain": false
+          },
+          {
+            "task_id": "019000000009-0000-7000-8000-000000000000",
+            "first_ms": 1792976400000,
+            "rung": 3,
+            "uncertain": false
+          },
+          {
+            "task_id": "019000000007-0000-7000-8000-000000000000",
+            "first_ms": 1793088000000,
+            "rung": 3,
+            "uncertain": false
+          },
+          {
+            "task_id": "019000000005-0000-7000-8000-000000000000",
+            "first_ms": 1793199600000,
+            "rung": 3,
+            "uncertain": false
+          },
+          {
+            "task_id": "019000000003-0000-7000-8000-000000000000",
+            "first_ms": 1793311200000,
+            "rung": 3,
+            "uncertain": false
+          },
+          {
+            "task_id": "019000000001-0000-7000-8000-000000000000",
+            "first_ms": 1793422800000,
+            "rung": 3,
+            "uncertain": false
+          }
+        ]
       },
       {
         "job": "write_doc",
@@ -1849,7 +1893,33 @@
         "uncertain": 0,
         "recent_rung": 2,
         "earlier_rung": null,
-        "trend": "too_few"
+        "trend": "too_few",
+        "points": [
+          {
+            "task_id": "019000000021-0000-7000-8000-000000000000",
+            "first_ms": 1792306800000,
+            "rung": 2,
+            "uncertain": false
+          },
+          {
+            "task_id": "019000000019-0000-7000-8000-000000000000",
+            "first_ms": 1792418400000,
+            "rung": 2,
+            "uncertain": false
+          },
+          {
+            "task_id": "019000000017-0000-7000-8000-000000000000",
+            "first_ms": 1792530000000,
+            "rung": 2,
+            "uncertain": false
+          },
+          {
+            "task_id": "019000000015-0000-7000-8000-000000000000",
+            "first_ms": 1792641600000,
+            "rung": 2,
+            "uncertain": false
+          }
+        ]
       },
       {
         "job": "code_change",
@@ -1860,7 +1930,27 @@
         "uncertain": 0,
         "recent_rung": 1,
         "earlier_rung": null,
-        "trend": "too_few"
+        "trend": "too_few",
+        "points": [
+          {
+            "task_id": "019000000027-0000-7000-8000-000000000000",
+            "first_ms": 1791972000000,
+            "rung": 1,
+            "uncertain": false
+          },
+          {
+            "task_id": "019000000025-0000-7000-8000-000000000000",
+            "first_ms": 1792083600000,
+            "rung": 1,
+            "uncertain": false
+          },
+          {
+            "task_id": "019000000023-0000-7000-8000-000000000000",
+            "first_ms": 1792195200000,
+            "rung": 1,
+            "uncertain": false
+          }
+        ]
       },
       {
         "job": "code_change",
@@ -1871,7 +1961,21 @@
         "uncertain": 0,
         "recent_rung": 2,
         "earlier_rung": null,
-        "trend": "too_few"
+        "trend": "too_few",
+        "points": [
+          {
+            "task_id": "019000000031-0000-7000-8000-000000000000",
+            "first_ms": 1791748800000,
+            "rung": 2,
+            "uncertain": false
+          },
+          {
+            "task_id": "019000000029-0000-7000-8000-000000000000",
+            "first_ms": 1791860400000,
+            "rung": 2,
+            "uncertain": false
+          }
+        ]
       },
       {
         "job": "code_change",
@@ -1882,7 +1986,15 @@
         "uncertain": 0,
         "recent_rung": 3,
         "earlier_rung": null,
-        "trend": "too_few"
+        "trend": "too_few",
+        "points": [
+          {
+            "task_id": "019000030001-0000-7000-8000-000000000000",
+            "first_ms": 1793524200000,
+            "rung": 3,
+            "uncertain": false
+          }
+        ]
       }
     ],
     "progress_days": 30,
@@ -2260,7 +2372,51 @@
             "uncertain": 1,
             "recent_rung": 3,
             "earlier_rung": null,
-            "trend": "too_few"
+            "trend": "too_few",
+            "points": [
+              {
+                "task_id": "019000000013-0000-7000-8000-000000000000",
+                "first_ms": 1792753200000,
+                "rung": 3,
+                "uncertain": true
+              },
+              {
+                "task_id": "019000000011-0000-7000-8000-000000000000",
+                "first_ms": 1792864800000,
+                "rung": 3,
+                "uncertain": false
+              },
+              {
+                "task_id": "019000000009-0000-7000-8000-000000000000",
+                "first_ms": 1792976400000,
+                "rung": 3,
+                "uncertain": false
+              },
+              {
+                "task_id": "019000000007-0000-7000-8000-000000000000",
+                "first_ms": 1793088000000,
+                "rung": 3,
+                "uncertain": false
+              },
+              {
+                "task_id": "019000000005-0000-7000-8000-000000000000",
+                "first_ms": 1793199600000,
+                "rung": 3,
+                "uncertain": false
+              },
+              {
+                "task_id": "019000000003-0000-7000-8000-000000000000",
+                "first_ms": 1793311200000,
+                "rung": 3,
+                "uncertain": false
+              },
+              {
+                "task_id": "019000000001-0000-7000-8000-000000000000",
+                "first_ms": 1793422800000,
+                "rung": 3,
+                "uncertain": false
+              }
+            ]
           },
           {
             "job": "code_change",
@@ -2271,7 +2427,27 @@
             "uncertain": 0,
             "recent_rung": 1,
             "earlier_rung": null,
-            "trend": "too_few"
+            "trend": "too_few",
+            "points": [
+              {
+                "task_id": "019000000027-0000-7000-8000-000000000000",
+                "first_ms": 1791972000000,
+                "rung": 1,
+                "uncertain": false
+              },
+              {
+                "task_id": "019000000025-0000-7000-8000-000000000000",
+                "first_ms": 1792083600000,
+                "rung": 1,
+                "uncertain": false
+              },
+              {
+                "task_id": "019000000023-0000-7000-8000-000000000000",
+                "first_ms": 1792195200000,
+                "rung": 1,
+                "uncertain": false
+              }
+            ]
           },
           {
             "job": "code_change",
@@ -2282,7 +2458,21 @@
             "uncertain": 0,
             "recent_rung": 2,
             "earlier_rung": null,
-            "trend": "too_few"
+            "trend": "too_few",
+            "points": [
+              {
+                "task_id": "019000000031-0000-7000-8000-000000000000",
+                "first_ms": 1791748800000,
+                "rung": 2,
+                "uncertain": false
+              },
+              {
+                "task_id": "019000000029-0000-7000-8000-000000000000",
+                "first_ms": 1791860400000,
+                "rung": 2,
+                "uncertain": false
+              }
+            ]
           },
           {
             "job": "code_change",
@@ -2293,7 +2483,15 @@
             "uncertain": 0,
             "recent_rung": 3,
             "earlier_rung": null,
-            "trend": "too_few"
+            "trend": "too_few",
+            "points": [
+              {
+                "task_id": "019000030001-0000-7000-8000-000000000000",
+                "first_ms": 1793524200000,
+                "rung": 3,
+                "uncertain": false
+              }
+            ]
           }
         ],
         "progress_days": 30,
@@ -2554,7 +2752,33 @@
             "uncertain": 0,
             "recent_rung": 2,
             "earlier_rung": null,
-            "trend": "too_few"
+            "trend": "too_few",
+            "points": [
+              {
+                "task_id": "019000000021-0000-7000-8000-000000000000",
+                "first_ms": 1792306800000,
+                "rung": 2,
+                "uncertain": false
+              },
+              {
+                "task_id": "019000000019-0000-7000-8000-000000000000",
+                "first_ms": 1792418400000,
+                "rung": 2,
+                "uncertain": false
+              },
+              {
+                "task_id": "019000000017-0000-7000-8000-000000000000",
+                "first_ms": 1792530000000,
+                "rung": 2,
+                "uncertain": false
+              },
+              {
+                "task_id": "019000000015-0000-7000-8000-000000000000",
+                "first_ms": 1792641600000,
+                "rung": 2,
+                "uncertain": false
+              }
+            ]
           }
         ],
         "progress_days": 30,
