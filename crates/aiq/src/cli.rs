@@ -2087,7 +2087,7 @@ mod update_tests {
     fn waiting_names_what_it_waits_for() {
         let w = View {
             note: "waiting",
-            available: Some("v0.2.0".into()),
+            available: Some("v9.9.9".into()),
             blocked: Some("AIQ home is open".into()),
             checked_ms: Some(0),
             ..v()
@@ -2095,7 +2095,7 @@ mod update_tests {
         let t = update_text(&w, 3_600_000 * 3);
         assert!(t.contains("Last checked 3 h ago."), "{t}");
         assert!(
-            t.contains("v0.2.0 is downloaded and checked. It installs when AIQ is idle (last try: AIQ home is open)."),
+            t.contains("v9.9.9 is downloaded and checked. It installs when AIQ is idle (last try: AIQ home is open)."),
             "{t}"
         );
         let off = update_text(&View { mode: "off".into(), ..w.clone() }, 0);
