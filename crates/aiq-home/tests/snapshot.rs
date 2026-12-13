@@ -392,6 +392,17 @@ fn progress_compares_each_kinds_typical_rung_over_two_30_day_halves() {
     );
     // The earlier half reaches progress only: the window's tasks stay the last 30 days.
     assert!(s.tasks.iter().all(|t| t.first_ms >= NOW - 30 * DAY));
+    // The Kind page's chart draws what the trend compared: both halves, Uncertain marked (whole-product review: it
+    // drew only the 30-day window, so the earlier half was never on it).
+    for r in &c.progress {
+        let pts = &r.points;
+        assert_eq!(pts.len() as u32, r.recent + r.earlier + r.uncertain, "{}", r.task_type);
+        assert!(pts.windows(2).all(|w| w[0].first_ms <= w[1].first_ms), "oldest first");
+        let earlier = pts.iter().filter(|x| !x.uncertain && x.first_ms < NOW - 30 * DAY).count() as u32;
+        assert_eq!(earlier, r.earlier, "{}: the earlier half is on the chart", r.task_type);
+    }
+    let tests = c.progress.iter().find(|r| r.task_type == "tests").unwrap();
+    assert_eq!(tests.points.iter().filter(|x| x.uncertain).count(), 1);
     let hc: Vec<_> = c
         .habit_changes
         .iter()

@@ -37,6 +37,7 @@ export function Tasks({ start, ...ctx }: Ctx & { start?: View }) {
     () => sortTasks(snap.tasks.filter((t) => (job === "All" || jobOf(t) === job) && computers.keep(pc, t)), sort.key, sort.dir),
     [snap.tasks, job, sort, pc, computers],
   );
+  const shownDay = useMemo(() => snap.tasks.filter((t) => (job === "All" || jobOf(t) === job) && computers.keep(pc, t)), [snap.tasks, job, pc, computers]);
 
   const onKey = (e: KeyboardEvent) => {
     if (e.key === "Enter" && rows[sel] && (e.target as HTMLElement).tagName === "TR") {
@@ -103,7 +104,7 @@ export function Tasks({ start, ...ctx }: Ctx & { start?: View }) {
       {snap.tasks.length > 0 && view === "kinds" ? (
         <Kinds {...ctx} rows={snap.coaching.kinds.filter((k) => job === "All" || jobName(k.job) === job)} />
       ) : snap.tasks.length > 0 && view === "day" ? (
-        <DayView {...ctx} snap={{ ...snap, tasks: snap.tasks.filter((t) => (job === "All" || jobOf(t) === job) && computers.keep(pc, t)) }} />
+        <DayView {...ctx} snap={{ ...snap, tasks: shownDay }} all={ctx.project === null && shownDay.length === snap.tasks.length} />
       ) : snap.tasks.length === 0 ? (
         <div className="empty">
           <b>No tasks yet.</b>

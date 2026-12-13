@@ -8,6 +8,7 @@ import { api, type FlagReason } from "../api";
 import { KIND_STATE, perWeek } from "../coach";
 import { day, jobName, plural, rungLabel, sentence, taskTool, when } from "../format";
 import type { Coaching, KindRow, TaskRow } from "../types";
+import { movingUpChart } from "../movingUp";
 import { Banners, Chip, Rung, RungNo, Title, type Ctx } from "../ui";
 import { TeamToolLine, teamTool } from "../team";
 
@@ -216,21 +217,20 @@ export function Kind(ctx: Ctx & { kindId: string }) {
   );
 }
 
-/** Rung of each judged task of this kind over the window, oldest left: dots joined by a line (Uncertain shown
- *  hollow and left off the line), and a dashed line where the kind could reach. The move in the header is the
- *  same comparison Home and Tasks use (last `progress_days` against the `progress_days` before, beyond chance);
- *  its split is drawn only when it falls inside the window. */
+/** Rung of each judged task of this kind over the two halves the move compares (last `progress_days` against the
+ *  `progress_days` before), oldest left: dots joined by a line (Uncertain shown hollow and left off the line), the
+ *  split between the halves, and a dashed line where the kind could reach. The move in the header is the same
+ *  comparison Home and Tasks use, beyond chance. */
 function MovingUp({ k, tasks, c, now, days, off }: { k: KindRow; tasks: TaskRow[]; c: Coaching; now: number; days: number; off: number }) {
-  const judged = tasks.filter((t) => t.judgment).sort((a, b) => a.first_ms - b.first_ms);
-  if (judged.length === 0) return null;
   const p = c.progress.find((x) => x.job === k.job && x.task_type === k.task_type);
-  const from = now - days * 86_400_000;
+  const { from, split: splitMs, points } = movingUpChart(p, tasks, now, c.progress_days, days);
+  if (points.length === 0) return null;
   const x = (ms: number) => Math.min(100, Math.max(0, ((ms - from) / (now - from)) * 100));
-  const top = Math.min(5, Math.max(k.potential ?? 1, ...judged.map((t) => t.judgment!.current)) + 1);
+  const top = Math.min(5, Math.max(k.potential ?? 1, ...points.map((t) => t.rung)) + 1);
   const rows = Array.from({ length: top }, (_, i) => top - i);
   const y = (r: number) => ((top - r) / (top - 1)) * 100;
-  const sure = judged.filter((t) => t.judgment!.state !== "uncertain");
-  const split = c.progress_days < days ? x(now - c.progress_days * 86_400_000) : null;
+  const sure = points.filter((t) => !t.uncertain);
+  const split = x(splitMs);
   const move = !p || p.trend === "too_few"
     ? `Too few tasks to say: each half of ${c.progress_days} days needs ${c.progress_min} analyzed tasks.`
     : p.trend === "same" && p.recent_rung !== p.earlier_rung
@@ -238,8 +238,8 @@ function MovingUp({ k, tasks, c, now, days, off }: { k: KindRow; tasks: TaskRow[
       : p.trend === "same"
       ? `Same rung, ${rungLabel(p.recent_rung!)}, in the last ${c.progress_days} days and the ${c.progress_days} before.`
       : `${rungLabel(p.earlier_rung!)} → ${rungLabel(p.recent_rung!)}, last ${c.progress_days} days against the ${c.progress_days} before.`;
-  const label = `Rung of each analyzed task of this kind, oldest first: ${judged
-    .map((t) => `${day(t.first_ms, off)} ${rungLabel(t.judgment!.current)}${t.judgment!.state === "uncertain" ? " (uncertain)" : ""}`)
+  const label = `Rung of each analyzed task of this kind over the last ${Math.round((now - from) / 86_400_000)} days, oldest first: ${points
+    .map((t) => `${day(t.first_ms, off)} ${rungLabel(t.rung)}${t.uncertain ? " (uncertain)" : ""}`)
     .join("; ")}.${k.potential != null && k.today != null && k.potential > k.today ? ` Could reach ${rungLabel(k.potential)}.` : ""}`;
   return (
     <section className="card" aria-labelledby="km">
@@ -261,21 +261,21 @@ function MovingUp({ k, tasks, c, now, days, off }: { k: KindRow; tasks: TaskRow[
             <i key={r} className="km-grid" style={{ top: `${y(r)}%` }} />
           ))}
           {k.potential != null && k.today != null && k.potential > k.today && <i className="km-could" style={{ top: `${y(k.potential)}%` }} />}
-          {split != null && <i className="km-split" style={{ left: `${split}%` }} />}
+          <i className="km-split" style={{ left: `${split}%` }} />
           <svg viewBox="0 0 100 100" preserveAspectRatio="none">
-            <polyline points={sure.map((t) => `${x(t.first_ms)},${y(t.judgment!.current)}`).join(" ")} />
+            <polyline points={sure.map((t) => `${x(t.first_ms)},${y(t.rung)}`).join(" ")} />
           </svg>
-          {judged.map((t) => (
+          {points.map((t) => (
             <i
               key={t.task_id}
-              className={`km-dot${t.judgment!.state === "uncertain" ? " unsure" : ""}`}
-              style={{ left: `${x(t.first_ms)}%`, top: `${y(t.judgment!.current)}%` }}
+              className={`km-dot${t.uncertain ? " unsure" : ""}`}
+              style={{ left: `${x(t.first_ms)}%`, top: `${y(t.rung)}%` }}
             />
           ))}
         </div>
         <div className="km-x meta" aria-hidden="true">
           <span style={{ left: 0 }}>{day(from, off)}</span>
-          {split != null && <span style={{ left: `${split}%` }}>{c.progress_days} days ago</span>}
+          <span style={{ left: `${split}%` }}>{c.progress_days} days ago</span>
           <span style={{ right: 0 }}>Today</span>
         </div>
       </figure>

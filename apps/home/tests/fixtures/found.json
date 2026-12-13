@@ -728,7 +728,33 @@
         "uncertain": 0,
         "recent_rung": 1,
         "earlier_rung": null,
-        "trend": "too_few"
+        "trend": "too_few",
+        "points": [
+          {
+            "task_id": "import:claude-code:found-low-2:0",
+            "first_ms": 1792598400000,
+            "rung": 1,
+            "uncertain": false
+          },
+          {
+            "task_id": "import:claude-code:found-low-1:0",
+            "first_ms": 1792944000000,
+            "rung": 1,
+            "uncertain": false
+          },
+          {
+            "task_id": "import:claude-code:found-best:0",
+            "first_ms": 1793120400000,
+            "rung": 3,
+            "uncertain": false
+          },
+          {
+            "task_id": "import:claude-code:found-low-0:0",
+            "first_ms": 1793289600000,
+            "rung": 1,
+            "uncertain": false
+          }
+        ]
       }
     ],
     "progress_days": 30,
@@ -916,7 +942,33 @@
             "uncertain": 0,
             "recent_rung": 1,
             "earlier_rung": null,
-            "trend": "too_few"
+            "trend": "too_few",
+            "points": [
+              {
+                "task_id": "import:claude-code:found-low-2:0",
+                "first_ms": 1792598400000,
+                "rung": 1,
+                "uncertain": false
+              },
+              {
+                "task_id": "import:claude-code:found-low-1:0",
+                "first_ms": 1792944000000,
+                "rung": 1,
+                "uncertain": false
+              },
+              {
+                "task_id": "import:claude-code:found-best:0",
+                "first_ms": 1793120400000,
+                "rung": 3,
+                "uncertain": false
+              },
+              {
+                "task_id": "import:claude-code:found-low-0:0",
+                "first_ms": 1793289600000,
+                "rung": 1,
+                "uncertain": false
+              }
+            ]
           }
         ],
         "progress_days": 30,

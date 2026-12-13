@@ -357,6 +357,19 @@ pub struct ProgressRow {
     pub earlier_rung: Option<u8>,
     /// up, down, same, too_few
     pub trend: &'static str,
+    /// Each analyzed task of this kind in both halves, oldest first: what the Kind page's "Moving up?" chart draws,
+    /// so it shows the two halves the trend compares, not only the 30-day window.
+    pub points: Vec<ProgressPoint>,
+}
+
+/// One analyzed task on the "Moving up?" chart.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ProgressPoint {
+    pub task_id: String,
+    pub first_ms: i64,
+    pub rung: u8,
+    /// AIQ isn't sure: drawn hollow, left out of the line and of the trend.
+    pub uncertain: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Default)]
@@ -2445,6 +2458,7 @@ fn coach_view(
     c.progress = coach::progress(&wide, now.utc_ms, p)
         .into_iter()
         .map(|r| ProgressRow {
+            points: progress_points(&wide, &r.job, &r.task_type, now.utc_ms),
             job: r.job,
             task_type: r.task_type,
             label: r.label,
@@ -2456,6 +2470,28 @@ fn coach_view(
             trend: r.trend.as_str(),
         })
         .collect();
+}
+
+/// The tasks `coach::progress` read for one kind: both halves of 2 × `PROGRESS_DAYS`, oldest first.
+fn progress_points(
+    wide: &[aiq_domain::coach::JudgedTask],
+    job: &str,
+    task_type: &str,
+    now_ms: i64,
+) -> Vec<ProgressPoint> {
+    let start = now_ms - 2 * aiq_domain::coach::PROGRESS_DAYS as i64 * 86_400_000;
+    let mut out: Vec<ProgressPoint> = wide
+        .iter()
+        .filter(|t| t.first_ms >= start && t.first_ms <= now_ms && t.kind() == Some((job, task_type)))
+        .map(|t| ProgressPoint {
+            task_id: t.task_id.clone(),
+            first_ms: t.first_ms,
+            rung: t.current,
+            uncertain: t.uncertain(),
+        })
+        .collect();
+    out.sort_by(|a, b| a.first_ms.cmp(&b.first_ms).then_with(|| a.task_id.cmp(&b.task_id)));
+    out
 }
 
 /// Each folder key's project name and whether the person chose it (design project-filter P2): the person's
