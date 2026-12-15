@@ -57,12 +57,36 @@ function Stamp-Now([string]$path) {
     try { (Get-Item -LiteralPath $path).LastWriteTimeUtc = [DateTime]::UtcNow } catch { }
 }
 
-# The version Windows reads from the exe's own version details (crates/aiq/build.rs), or $null when it has none (an
-# aiq.exe from before 0.1.82). Starts nothing (DC-170).
+# aiq.exe's ProductVersion (its version details, crates/aiq/build.rs), read from the file's bytes as data, or $null
+# (an aiq.exe from before 0.1.82 has none). Starts nothing (DC-170). The same function is in upgrade.ps1.
+# Never through Windows' version API: (Get-Item).VersionInfo maps the exe as an image, which Defender's ransomware ASR
+# rule (C1DB55AB) logs as powershell.exe starting it (event 1121) and blocks like a start (DC-218). A plain read is a
+# read. The value follows its UTF-16 key "ProductVersion" and padding; both byte alignments are tried.
 function Exe-Version([string]$exe) {
-    $v = $null
-    try { $v = (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion } catch { }
-    if ("$v".Trim() -match '^\d+(\.\d+)+$') { "$v".Trim() } else { $null }
+    try {
+        $fs = [IO.File]::Open($exe, 'Open', 'Read', 'ReadWrite, Delete')
+        try {
+            $bytes = New-Object byte[] $fs.Length
+            $n = 0
+            while ($n -lt $bytes.Length) { $r = $fs.Read($bytes, $n, $bytes.Length - $n); if ($r -le 0) { break }; $n += $r }
+        } finally { $fs.Dispose() }
+        $key = "ProductVersion$([char]0)"
+        foreach ($skew in 0, 1) {
+            $text = [Text.Encoding]::Unicode.GetString($bytes, $skew, $n - $skew)
+            $at = 0
+            while (($at = $text.IndexOf($key, $at, [StringComparison]::Ordinal)) -ge 0) {
+                $i = $at + $key.Length
+                while ($i -lt $text.Length -and $text[$i] -eq [char]0) { $i++ }
+                $end = $text.IndexOf([char]0, $i)
+                if ($end -gt $i) {
+                    $v = $text.Substring($i, $end - $i).Trim()
+                    if ($v -match '^\d+(\.\d+)+$') { return $v }
+                }
+                $at = $i
+            }
+        }
+    } catch { }
+    $null
 }
 # Start $target through Explorer, the parent the Start menu gives it, never from this script (DC-041, DC-170). A
 # shortcut carries arguments, since Explorer passes none. Never throws; $true when Explorer took it.
