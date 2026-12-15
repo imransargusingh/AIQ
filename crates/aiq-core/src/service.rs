@@ -1131,8 +1131,8 @@ impl<C: Clock> Service<C> {
         info!(trace_id = trace_id.unwrap_or(""), found = found.len(), stored, others, copies, again, "claude.mid_turn");
     }
 
-    /// Store the turn's actions as one `turn_action` row, keyed by its stop: counts and tool names only. Only for
-    /// a stop the store kept (a set-aside or paused session records nothing). A replayed stop stores nothing.
+    /// Store the turn's actions as one `turn_action` row, keyed by its stop: counts, tool names and (v15) the same
+    /// summary import keeps, commands with secrets removed and file names. Only for a stop the store kept (a set-aside or paused session records nothing). A replayed stop stores nothing.
     fn record_turn_actions(&mut self, ev: &EventV1, turn: Option<TurnRead>, trace_id: Option<&str>) {
         let Some(t) = turn else { return };
         if !self.store.has_event(&ev.event_id).unwrap_or(false) {
@@ -1156,6 +1156,7 @@ impl<C: Clock> Service<C> {
             bytes_read: t.bytes as i64,
             read_ms: t.ms as i64,
             utc_ms: now,
+            actions: a.cloned().and_then(|mut a| a.take_json()),
         };
         match self.store.insert_turn_action(&row) {
             Ok(true) => {

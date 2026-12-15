@@ -113,10 +113,18 @@ fn every_released_store_format_has_a_fixture_written_by_a_release() {
                 .unwrap()
         })
         .collect();
-    // Format 8 is the first AIQ released (0.1.0); every format since has shipped, today's included.
+    // Format 8 is the first AIQ released (0.1.0); every format since has shipped. Today's may still wait for its first
+    // release, and only while the README's table says so in a row of its own (a released aiq must write the fixture).
     let mut have = have;
     have.sort();
-    let want: Vec<i64> = (8..=MIGRATIONS.len() as i64).collect();
+    let newest = MIGRATIONS.len() as i64;
+    let readme = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../aiq-store/tests/fixtures/stores/README.md"),
+    )
+    .unwrap();
+    let waiting = readme.lines().any(|l| l.starts_with(&format!("| (waits for its first release) | - | {newest} |")));
+    let upto = if waiting && !have.contains(&newest) { newest - 1 } else { newest };
+    let want: Vec<i64> = (8..=upto).collect();
     assert_eq!(
         have, want,
         "one fixture per released store format: make the missing one with make.py (README.md there)"

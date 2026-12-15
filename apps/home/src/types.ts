@@ -73,6 +73,8 @@ export interface SkillFind {
   days: number;
   steps: FoundStep[];
   usual_rung: number | null;
+  /** The repo its sessions ran in. */
+  repo: string | null;
   commands: string[];
   /** Newest first. */
   task_ids: string[];
@@ -86,8 +88,12 @@ export interface LineFind {
   times: number;
   days: number;
   line: string;
-  /** Next steps after a plan ("implement it", "commit"): toward Delegated; otherwise a standing rule. */
-  next_steps: boolean;
+  /** reminder: typed again and again; check: a check that kept failing in one repo. */
+  source: "reminder" | "check";
+  /** The repo it belongs to; null: every repo (the user-level file). */
+  repo: string | null;
+  /** The instructions file that repo already has ("AGENTS.md"). */
+  file: string | null;
 }
 
 export interface BestFind {

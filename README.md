@@ -66,13 +66,17 @@ Milestones from more than a week ago stay on the page only.
 ![Milestones: two kinds of task reached Delegated, writing tests moved up to Delegated](docs/images/readme/milestones.png)
 
 **Found for you.** Things you repeat across whole sessions, from your last 60 days, that you could save once:
-a **skill** (the same steps you and the agent took in 4 or more sessions on 3 or more days, shown in order,
-with a draft skill file to copy), **lines for your instructions file** (a follow-up you typed 5 or more times,
-such as "commit your changes", as a standing rule), and **your own best examples** (a kind of task you once
-handed over whole while most of that kind still needed steering, with your prompt to reuse). Each says which
-rung it helps you reach. AIQ reads only your prompts and the agent's recorded steps, never replies, calls no
-model for this, and changes no files: you copy what you want to keep. **Not useful** hides a find on all your
-computers (Undo right after, or **Show again** under **Hidden by you**).
+a **skill** (a way of working you repeated in one repo, in 4 or more sessions on 3 or more days, with a draft skill
+file written only from what those sessions had in particular: the commands they ran, the checks that kept failing,
+the folders the work went to, what you asked for every time and what you had to say again, each with how many
+sessions it comes from; steps alone are no skill), **lines for your instructions file** (a follow-up you typed 5 or
+more times, or a check that failed in 3 or more sessions in one repo, with the repo and file it belongs in; a line
+your instructions file already says is left out, and "commit" or "push" belongs to a skill's end, not a line), and
+**your own best examples** (a kind of task you once handed over whole while most of that kind still needed steering,
+with your prompt to reuse). Each says which rung it helps you reach. AIQ reads only your prompts, the agent's
+recorded steps and commands, and your instructions files, never replies, calls no model for this, and changes no
+files: you copy what you want to keep. **Not useful** hides a find on all your computers (Undo right after, or
+**Show again** under **Hidden by you**).
 
 ![Found for you: a skill drafted from six sessions, two lines for the instructions file, and an own best example](docs/images/readme/found.png)
 
