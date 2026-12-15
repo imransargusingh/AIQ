@@ -131,8 +131,8 @@ jobs:
           # FILES-SHA256SUMS: each exe in the zip, so the installed AIQ can say its files match this release as
           # published on GitHub (upgrade.ps1 Check-Files; Home's Windows Security explanation). A file of its own, so
           # SHA256SUMS keeps exactly one line, which every published updater and install.ps1 read.
-          foreach ($f in 'aiq.exe', 'aiq-home.exe', 'aiq-statusline.exe') {
-            "$((Get-FileHash (Join-Path $stage $f) -Algorithm SHA256).Hash.ToLower())  $f"
+          'aiq.exe', 'aiq-home.exe', 'aiq-statusline.exe' | ForEach-Object {
+            "$((Get-FileHash (Join-Path $stage $_) -Algorithm SHA256).Hash.ToLower())  $_"
           } | Set-Content -Encoding ascii dist/FILES-SHA256SUMS
           Get-Content dist/FILES-SHA256SUMS
       - name: Smoke test - install.cmd (double-click path) from the zip on this runner, then uninstall
