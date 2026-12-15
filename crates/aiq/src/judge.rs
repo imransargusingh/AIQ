@@ -1261,6 +1261,15 @@ pub struct Report {
     /// Providers that could not be used this run, with why.
     pub unavailable: Vec<(String, String)>,
     pub cost_usd: f64,
+    /// Stopped early because an update asked analysis to stand aside (AIQ-UPDATE-YIELD, DC-217).
+    pub yielded: bool,
+}
+
+/// Has an AIQ update asked analysis to stand aside so it can install (DC-217)? Read by the wall clock: upgrade.ps1
+/// writes the marker in real UTC seconds.
+fn update_waits(paths: &Paths) -> bool {
+    let now_s = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    aiq_core::update::yield_asked(paths, now_s)
 }
 
 pub struct Run<'a> {
@@ -1359,6 +1368,19 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
     let mut moved: HashSet<String> = HashSet::new();
     for t in &q {
         let Some(name) = provider_for(&t.tool) else { continue };
+        // DC-217: an update waiting to install goes first; the rest of the queue waits for the next run.
+        if !rep.yielded && update_waits(r.paths) {
+            rep.yielded = true;
+            let _ = bounded_append(
+                &r.paths.data.join("judge.log"),
+                &format!("{}: stopped early so an AIQ update can install", codes::UPDATE_YIELD),
+                LOG_MAX,
+            );
+        }
+        if rep.yielded {
+            rep.waiting += 1;
+            continue;
+        }
         if allowed == 0 {
             rep.waiting += 1;
             continue;
@@ -1555,7 +1577,7 @@ pub fn start_background(paths: Paths) {
                 .and_then(|s| s.setting(rung::SETTING_JUDGE).ok().flatten())
                 .is_some_and(|v| v == "auto");
             let busy = judge_running(&lock_path(&paths));
-            if on && !busy && !aiq_core::control::is_paused(&paths) {
+            if on && !busy && !aiq_core::control::is_paused(&paths) && !update_waits(&paths) {
                 let _ = crate::spawn::detached(&["judge", "--auto"]);
             }
             std::thread::sleep(BACKGROUND_EVERY);
@@ -1813,6 +1835,10 @@ pub fn cli(args: &[&str]) -> ExitCode {
     if auto && set.mode.as_deref() != Some("auto") {
         return ExitCode::SUCCESS;
     }
+    // DC-217: a background run never starts while an update waits to install.
+    if auto && update_waits(&paths) {
+        return ExitCode::SUCCESS;
+    }
     if args.iter().any(|a| *a == "--check" || *a == "--check-report") {
         return check_cli(args, &paths, &store);
     }
@@ -1880,7 +1906,7 @@ pub fn cli(args: &[&str]) -> ExitCode {
             if !auto {
                 print!("{}", render(&rep, set.daily_tasks));
             }
-            if auto && task.is_none() {
+            if auto && task.is_none() && !rep.yielded && !update_waits(&paths) {
                 let done = with_check_providers(&paths, &store, |claude, copilot| {
                     weekly_recheck(&store, &paths, &homes, claude, copilot, now_ms())
                 });
@@ -1919,6 +1945,9 @@ pub fn render(rep: &Report, daily: u32) -> String {
     o += ".\n";
     if rep.failed > 0 {
         o += &format!("{} could not be analyzed this time; AIQ tries again later.\n", rep.failed);
+    }
+    if rep.yielded {
+        o += "Stopped early so an AIQ update can install. The rest is analyzed at the next run.\n";
     }
     if rep.restamped > 0 {
         o += &format!("{} kept their analysis: today's rules read them the same, so no model call.\n", rep.restamped);
@@ -3282,6 +3311,49 @@ mod tests {
         assert!(second.read.contains(&format!(r#""turn_end_ms":{}"#, NOW + 60 * MIN)), "{}", second.read);
         assert!(second.read.contains(r#""turn_open":false"#), "{}", second.read);
         assert!(!queued_at(&e, "run2", later + 10 * 24 * 60 * MIN), "not a third time");
+    }
+
+    /// Writes the update's yield marker (as upgrade.ps1 does, real UTC seconds) during its first call.
+    struct UpdateArrives<'a> {
+        inner: Fake,
+        paths: &'a Paths,
+    }
+
+    impl Provider for UpdateArrives<'_> {
+        fn call(&self, req: &CallReq<'_>) -> CallResult {
+            let now_s = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+            std::fs::write(aiq_core::update::yield_path(self.paths), format!("\u{feff}{now_s}\r\n")).unwrap();
+            self.inner.call(req)
+        }
+    }
+
+    /// DC-217: an update that waits to install goes first. Laptop, 2026-12-15: the away installs of 0.1.99 and 0.1.100
+    /// both found "AIQ is busy (judge)" and waited 30 minutes each. The run stops after the task it is on, says so,
+    /// and the rest of the queue is analyzed once the update has installed (marker gone).
+    #[test]
+    fn analysis_stops_after_its_current_task_when_an_update_waits_to_install() {
+        let e = env();
+        // The update arrives during the first model call, whichever tool's task comes first.
+        let claude = UpdateArrives { inner: Fake::ok(2), paths: &e.paths };
+        let copilot = UpdateArrives { inner: Fake::ok(2), paths: &e.paths };
+        let rep = go(&e, &claude, &copilot, None);
+        assert!(rep.yielded, "{rep:?}");
+        assert_eq!(rep.judged, 1, "only the task already started is finished: {rep:?}");
+        assert!(rep.waiting >= 2, "the rest waits: {rep:?}");
+        assert_eq!(claude.inner.calls().min(copilot.inner.calls()), 0, "no second task starts once the update asked");
+        let log = std::fs::read_to_string(e.paths.data.join("judge.log")).unwrap();
+        assert!(log.contains("AIQ-UPDATE-YIELD"), "{log}");
+        assert!(render(&rep, 500).contains("update can install"));
+
+        // Still waiting: the next run starts no task either.
+        let (c, p) = (Fake::ok(2), Fake::ok(2));
+        let rep = go(&e, &c, &p, None);
+        assert_eq!((rep.judged, c.calls() + p.calls()), (0, 0), "{rep:?}");
+
+        // Installed: upgrade.ps1 removed the marker, and the rest is analyzed.
+        std::fs::remove_file(aiq_core::update::yield_path(&e.paths)).unwrap();
+        let rep = go(&e, &c, &p, None);
+        assert!(!rep.yielded && rep.judged >= 2, "{rep:?}");
     }
 
     /// A Claude Code whose sign-in check answers, and whose analysis calls are never needed by the test.

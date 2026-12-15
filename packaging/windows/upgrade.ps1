@@ -11,13 +11,16 @@
 #                   waiting is kept until a newer one is downloaded and checked, then replaced by it; the same
 #                   release is not downloaded again. With -Apply, a failed check still installs what waits.
 #   -Apply          install the release -Check left waiting, only when AIQ is idle: AIQ home closed and no
-#                   hook, judge or import running. Swaps the exes only (tool connections are left as they
+#                   hook, judge or import running. Background analysis (judge) is first asked to stop after its
+#                   current task (-YieldWaitSec). Swaps the exes only (tool connections are left as they
 #                   are). If the swap fails part-way, the exes it changed are put back.
 #   -WaitPid <id>   first wait up to 20 s for that process to end (AIQ home closing itself).
 #   -Relaunch       start AIQ home at the end (tried again for up to 15 s if Windows refuses it; never an error).
 #                   With -Apply or -Rollback, a run that finds another update running waits for it (up to
 #                   -LockWaitSec, 300 s) instead of giving up: AIQ home closed itself for this run.
 #   -LockWaitSec <s>   tests: how long that wait lasts.
+#   -YieldWaitSec <s>  how long -Apply waits for background analysis to stop after its current task (AIQ-UPDATE-YIELD,
+#                   300 s: a task is at most two 120 s model calls). Tests pass less.
 #   -FailLaunches <n>  tests only: the first n starts of the core or AIQ home fail as if Windows refused them.
 #   -FailExplorer      tests only: with -FailLaunches, only the starts through Explorer fail.
 #   -Feed <folder>  tests only: latest.json and the files in that folder stand in for GitHub.
@@ -56,6 +59,7 @@ param(
     [string]$Site = 'https://github.com',
     [string]$Api = 'https://api.github.com',
     [int]$LockWaitSec = 300,
+    [int]$YieldWaitSec = 300,
     [string]$ReasonOf,
     [string]$FilesOf,
     [int]$SparePid = 0,
@@ -157,6 +161,19 @@ function Set-Swapping {
     try { Set-Content -LiteralPath $swapMark -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -Encoding ASCII -ErrorAction Stop } catch { }
 }
 function Clear-Swapping { Remove-Item -LiteralPath $swapMark -Force -ErrorAction SilentlyContinue }
+# AIQ-UPDATE-YIELD (DC-217): an install that finds only background analysis running writes update-yield (UTC seconds).
+# The analysis run stops after the task it is on and the core starts no new run while it is there (crates/aiq-core/src/
+# update.rs `yield_asked`, 40 minutes at most), so the install goes first. Laptop, 2026-12-15: the away installs of
+# 0.1.99 and 0.1.100 both found "AIQ is busy (judge)" and waited 30 minutes each; a run can take ~30 minutes and a
+# new one starts every 10. Kept when this run gives up waiting, so the next try finds analysis stopped; removed
+# once the install ran or nothing waits. Never throws.
+$yieldMark = Join-Path $aiqHome 'update-yield'
+function Set-Yield {
+    try { Set-Content -LiteralPath $yieldMark -Value ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds()) -Encoding ASCII -ErrorAction Stop } catch { }
+}
+function Clear-Yield { Remove-Item -LiteralPath $yieldMark -Force -ErrorAction SilentlyContinue }
+# Is this Busy-Reason only background analysis (`aiq judge`, or `aiq analyze` typed by the person)?
+function Analysis-Busy([string]$why) { return $why -match '^AIQ is busy \((judge|analyze)\)$' }
 # Start the core again after Stop-Aiq stopped one. Without it AIQ stayed down until the next hook started it (laptop,
 # 2026-11-04: Home's Install now swapped at 04:17:03Z, core back at 04:22:53Z; Home said "AIQ isn't running").
 # A second core exits at once (CORE_ALREADY_RUNNING), so a start is harmless when one is already up; still, a core
@@ -799,6 +816,7 @@ if ($Check -or $Apply) {
         $st = Read-State
         $zipPath = if ($st.staged) { Join-Path $stage $st.staged } else { '' }
         if ($st.state -ne 'waiting' -or -not $zipPath -or -not (Test-Path $zipPath)) {
+            Clear-Yield
             Start-Home
             exit $code
         }
@@ -812,12 +830,22 @@ if ($Check -or $Apply) {
             Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
             Write-State @{ state = 'current'; installed = $have; available = $null; staged = $null; blocked = $null }
             Log "AIQ-UPDATE-NOT-NEWER: the waiting $($st.available) is not newer than AIQ $have. Dropped it; nothing changed."
+            Clear-Yield
             Start-Home
             exit 0
         }
         if ($WaitPid) { Wait-Process -Id $WaitPid -Timeout 20 -ErrorAction SilentlyContinue }
         $busy = Busy-Reason
+        if (Analysis-Busy $busy) {
+            Set-Yield
+            Log "AIQ-UPDATE-YIELD: analysis is running; asked it to stop after its current task, waiting up to $YieldWaitSec s."
+            $until = (Get-Date).AddSeconds($YieldWaitSec)
+            while ((Analysis-Busy $busy) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 2; $busy = Busy-Reason }
+            if (-not $busy) { Log 'AIQ-UPDATE-YIELD: analysis stopped; installing.' }
+        }
         if ($busy) {
+            # Still analyzing: the marker stays, so the next try finds no run. Anything else: analysis carries on.
+            if (-not (Analysis-Busy $busy)) { Clear-Yield }
             Write-State @{ blocked = $busy }
             Log "AIQ $($st.available) is waiting: $busy."
             Start-Home
@@ -828,6 +856,7 @@ if ($Check -or $Apply) {
             Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
             Write-State @{ state = 'failed'; available = $null; staged = $null; blocked = $null; at = (Now-Utc); message = "the downloaded $($st.available) changed after it was checked" }
             Log "AIQ-UPGRADE-CHECKSUM: staged $($st.staged) no longer matches SHA256SUMS. Deleted; nothing changed."
+            Clear-Yield
             exit 1
         }
         if (-not $Handoff) { Handoff-To-Staged $zipPath (Join-Path $stage 'SHA256SUMS') "$($st.available)" }
@@ -881,6 +910,7 @@ if ($Check -or $Apply) {
             $code = 1
         } finally {
             Clear-Swapping
+            Clear-Yield
             Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
         }
         # Stop-Aiq stopped the core on both paths (updated, or put back after a failed swap).

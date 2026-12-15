@@ -3983,6 +3983,28 @@ an area, read its rows here: they are what earlier work knew and left.
 - **Rule:** when Windows stops part of AIQ, the person hears it from a part of AIQ that is still running, in plain
   words, with what it affected and their choices; never only a log line.
 
+### DC-217 — Background analysis keeps an update from installing
+- **Signature:** laptop, 2026-12-14 and 12-15: the away installs of 0.1.99 and 0.1.100 were both skipped with "AIQ
+  is busy (judge)" in upgrade-log.txt (0.1.100 at 06:23:35Z), and each waited 30 minutes for the next try. Busy-Reason
+  says "(judge)" only for an `aiq.exe judge` from bin: the background analysis run the core starts every 10 minutes.
+  One run took ~30 minutes for 73 tasks (2026-12-12), so an install tried every 30 minutes could keep meeting one.
+- **Why it survives:** -Apply treated any running analysis like an open AIQ home, a reason to wait for later, though
+  analysis can stop between tasks and lose nothing. Analysis had no way to hear that an update was waiting, and the
+  core started a new run whatever the update's state. The smoke tests covered an open AIQ home and a held aiq.exe,
+  never a running analysis.
+- **Sweep:** the other `aiq.exe` commands Busy-Reason names are short (hooks, `aiq import` started by a person); only
+  analysis runs for many minutes on its own schedule. `aiq judge --auto` also runs the history catch-up and the weekly
+  check; both are skipped while an update waits.
+- **Control (tests):** `analysis_stops_after_its_current_task_when_an_update_waits_to_install` (crates/aiq/src/judge.rs,
+  fails on the old code: all four tasks analyzed), `a_yield_marker_holds_analysis_back_past_the_next_away_try_and_no_longer`
+  (crates/aiq-core/src/update.rs); the release.yml Windows smoke step with a stand-in `aiq.exe judge` under bin:
+  `--auto` stops and the install goes through, `--stubborn` leaves the update waiting with the marker kept.
+  `AIQ-UPDATE-YIELD` lines in upgrade-log.txt and judge.log show it on real computers. The release that carries this
+  installs with the script of the release before, so it first acts on the update after it `accepted(every -Apply change
+  first runs one release later, U5p)`.
+- **Rule:** an update waiting to install goes before background work that can stop and resume; the install asks it to
+  stop, waits a bounded time, and the work starts no new run until the install is done.
+
 ### DC-218 — A "starts nothing" read that Windows counts as a start
 - **Signature:** 2026-12-14 and 15, Imran's laptop: Defender's ransomware ASR rule (C1DB55AB, event 1121) logged 43
   blocks of powershell.exe "starting" `%USERPROFILE%\.aiq\bin\aiq.exe`, about one update check in three. Measured from

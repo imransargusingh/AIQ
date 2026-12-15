@@ -9,7 +9,7 @@
 use crate::paths::Paths;
 use crate::sysclock::parse_rfc3339_ms as parse_utc_ms;
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 /// Store key of the person's choice: `auto` (default) installs by itself; `ask` downloads and tells first;
@@ -104,10 +104,32 @@ pub const SWAPPING_MAX_S: u64 = 120;
 /// Is an update swapping the exes right now? False for no marker, an unreadable one, or one older than
 /// [`SWAPPING_MAX_S`] (degrades to "start the core", the behaviour before the marker existed).
 pub fn swapping(paths: &Paths, now_s: u64) -> bool {
-    std::fs::read_to_string(swapping_path(paths))
+    marker_fresh(&swapping_path(paths), now_s, SWAPPING_MAX_S)
+}
+
+/// A marker upgrade.ps1 writes (UTC seconds, maybe a byte-order mark and a line end) that is younger than `max_s`.
+fn marker_fresh(path: &Path, now_s: u64, max_s: u64) -> bool {
+    std::fs::read_to_string(path)
         .ok()
         .and_then(|s| s.trim().trim_start_matches('\u{feff}').parse::<u64>().ok())
-        .is_some_and(|t| (now_s >= t && now_s - t < SWAPPING_MAX_S) || (t > now_s && t - now_s < 5))
+        .is_some_and(|t| (now_s >= t && now_s - t < max_s) || (t > now_s && t - now_s < 5))
+}
+
+/// AIQ-UPDATE-YIELD (DC-217): written by upgrade.ps1 (UTC seconds) when an install finds only background analysis
+/// running. The analysis run stops after the task it is on, and the core starts no new run while it is fresh.
+/// Laptop, 2026-12-15: the away installs of 0.1.99 and 0.1.100 both met "AIQ is busy (judge)"; a run can take ~30
+/// minutes (73 tasks, 2026-12-12) and a new one starts every 10, so a try every 30 minutes could keep missing.
+pub fn yield_path(paths: &Paths) -> PathBuf {
+    paths.data.join("update-yield")
+}
+/// Longer than the 30 minutes between away-install tries, so the next try finds no analysis running even if this
+/// one gave up waiting. A marker the script left behind holds analysis back this long at most.
+pub const YIELD_MAX_S: u64 = 40 * 60;
+
+/// Has an update asked analysis to stand aside? False for no marker, an unreadable one, or one older than
+/// [`YIELD_MAX_S`] (degrades to "analyze", the behaviour before the marker existed).
+pub fn yield_asked(paths: &Paths, now_s: u64) -> bool {
+    marker_fresh(&yield_path(paths), now_s, YIELD_MAX_S)
 }
 
 pub fn state_path(paths: &Paths) -> PathBuf {
@@ -894,6 +916,20 @@ mod tests {
         assert!(!swapping(&p, now - 3 + SWAPPING_MAX_S), "a script that ended mid-swap holds starts 2 minutes at most");
         std::fs::write(swapping_path(&p), "garbage").unwrap();
         assert!(!swapping(&p, now), "unreadable: start the core as before");
+    }
+
+    #[test]
+    fn a_yield_marker_holds_analysis_back_past_the_next_away_try_and_no_longer() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths::at(d.path());
+        let now = 1_794_528_000;
+        assert!(!yield_asked(&p, now), "no marker: analysis runs");
+        std::fs::write(yield_path(&p), format!("\u{feff}{}\r\n", now - 3)).unwrap();
+        assert!(yield_asked(&p, now));
+        assert!(yield_asked(&p, now - 3 + 31 * 60), "still held when the next away try comes, 30 minutes later");
+        assert!(!yield_asked(&p, now - 3 + YIELD_MAX_S), "a marker left behind holds analysis 40 minutes at most");
+        std::fs::write(yield_path(&p), "garbage").unwrap();
+        assert!(!yield_asked(&p, now), "unreadable: analyze as before");
     }
 
     #[test]
