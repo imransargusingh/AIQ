@@ -591,6 +591,54 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or (St).state -ne 'applied') { Fail "third install: exit $LASTEXITCODE" }
           if (Get-ChildItem $bin -Filter '*.del') { Fail '.del files left once nothing ran them' }
 
+          # AIQ-UPDATE-YIELD (DC-216): an install that finds only background analysis running asks it to stop after its
+          # current task, waits, then installs. Laptop 2026-12-15: the away installs of 0.1.99 and 0.1.100 both found
+          # "AIQ is busy (judge)" and gave up for 30 minutes each; before, -Apply exited 3 here at once. A stand-in
+          # `aiq.exe judge` under bin (a process list sees it as AIQ's analysis) does what `aiq judge` does: --auto
+          # stops a moment after update-yield appears; --stubborn never does.
+          $yieldMark = Join-Path $aiq 'update-yield'
+          $fj = Join-Path $bin 'fake-judge'
+          New-Item -ItemType Directory -Force $fj | Out-Null
+          $src = Join-Path $env:RUNNER_TEMP 'fake-judge.cs'
+          Set-Content -Path $src -Value @'
+          class FakeJudge {
+            static int Main(string[] a) {
+              string mark = System.IO.Path.Combine(System.Environment.GetEnvironmentVariable("USERPROFILE"), ".aiq\\update-yield");
+              bool obeys = a.Length > 1 && a[1] == "--auto";
+              for (int i = 0; i < 1500; i++) {
+                if (obeys && System.IO.File.Exists(mark)) { System.Threading.Thread.Sleep(1500); return 0; }
+                System.Threading.Thread.Sleep(200);
+              }
+              return 0;
+            }
+          }
+          '@
+          & (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /out:(Join-Path $fj 'aiq.exe') $src
+          if ($LASTEXITCODE -ne 0) { Fail 'could not build the stand-in aiq.exe judge' }
+          $judge = Start-Process -PassThru -WindowStyle Hidden -FilePath (Join-Path $fj 'aiq.exe') -ArgumentList 'judge', '--auto'
+          Start-Sleep -Seconds 1
+          Stage 'v99.4.3' "dist/aiq-$v-windows-x64.zip"
+          powershell -ExecutionPolicy Bypass -File $up -Apply -YieldWaitSec 60
+          if ($LASTEXITCODE -ne 0) { Fail "install while analysis ran: exit $LASTEXITCODE, want 0 (analysis asked to stop first): $((St) | ConvertTo-Json -Compress)" }
+          if ((St).state -ne 'applied' -or (St).installed_tag -ne 'v99.4.3') { Fail "install while analysis ran: $((St) | ConvertTo-Json -Compress)" }
+          if (-not $judge.HasExited) { Fail 'the analysis stand-in was never asked to stop' }
+          if (-not (Select-String -Quiet -Path $ulog -Pattern 'AIQ-UPDATE-YIELD: analysis stopped; installing')) { Fail 'no AIQ-UPDATE-YIELD line' }
+          if (Test-Path $yieldMark) { Fail 'update-yield left after the install: analysis would stay held back' }
+          # Analysis that does not stop in time: the update waits as before (exit 3, says why), and the marker stays so
+          # no new run starts before the next try; once nothing analyzes, the install goes through and removes it.
+          $judge = Start-Process -PassThru -WindowStyle Hidden -FilePath (Join-Path $fj 'aiq.exe') -ArgumentList 'judge', '--stubborn'
+          Start-Sleep -Seconds 1
+          Stage 'v99.4.4' "dist/aiq-$v-windows-x64.zip"
+          powershell -ExecutionPolicy Bypass -File $up -Apply -YieldWaitSec 4
+          if ($LASTEXITCODE -ne 3) { Fail "analysis that did not stop: exit $LASTEXITCODE, want 3" }
+          if ((St).state -ne 'waiting' -or (St).blocked -ne 'AIQ is busy (judge)') { Fail "analysis that did not stop: $((St) | ConvertTo-Json -Compress)" }
+          if (-not (Test-Path $yieldMark)) { Fail 'update-yield removed while the update still waits' }
+          Stop-Process -Id $judge.Id -Force
+          Start-Sleep -Seconds 1
+          powershell -ExecutionPolicy Bypass -File $up -Apply -YieldWaitSec 4
+          if ($LASTEXITCODE -ne 0 -or (St).state -ne 'applied' -or (Test-Path $yieldMark)) { Fail "install once analysis stopped: exit $LASTEXITCODE, $((St) | ConvertTo-Json -Compress)" }
+          Remove-Item -Recurse -Force $fj
+
           # AIQ-UPDATE-HANDOFF: a release installs itself with its own upgrade.ps1 (devbox 2026-11-13: 0.1.54's script
           # failed every try, so 0.1.56's fix never arrived). This release's script with one proof line added stands in
           # for a newer release whose script differs from the one in bin; before, the installed script did the work
