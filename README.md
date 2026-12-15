@@ -190,7 +190,8 @@ This downloads and runs [`install.ps1`](site/install.ps1) ([as served](https://i
 so read it first if you like. It finds the latest published release, downloads its
 `aiq-<version>-windows-x64.zip` and `SHA256SUMS`, stops unless the zip's SHA-256 matches, then runs the
 installer inside. The checksum shows the download is intact; it does not prove who published it. AIQ is not
-code-signed, so Windows may warn you, and a company policy that blocks scripts still applies. To install
+code-signed, so Windows Security may stop or flag it (see [If Windows Security stops AIQ](#if-windows-security-stops-aiq)),
+and a company policy that blocks scripts still applies. To install
 without opening AIQ home afterwards:
 `& ([scriptblock]::Create((irm https://imransargusingh.github.io/AIQ/install.ps1))) -NoLaunch`
 
@@ -213,6 +214,25 @@ installs a waiting update by itself while AIQ is idle, then starts again. Change
 
 **Undo.** `aiq uninstall --all` disconnects AIQ from every tool and keeps your data; `aiq forget --all`
 deletes everything AIQ stored.
+
+### If Windows Security stops AIQ
+
+AIQ isn't code-signed, and each update brings new files Windows hasn't seen yet. So Windows Security may show
+one of two messages about it. AIQ home explains whichever happened (a note on Home, or Settings > Updates); the
+tray opens [the same answers on the install page](https://imransargusingh.github.io/AIQ/#windows-security).
+
+- **"Risky action blocked".** A Windows Security rule on your computer, often set by your organization, stops new
+  programs that a script or command window starts. AIQ keeps working. A stopped start can mean a tip doesn't show,
+  and AIQ home tells you if a prompt goes missing. There's nothing you need to do.
+- **"Unwanted software" about an AIQ file.** Windows Security's antivirus flagged an AIQ file. If it was AIQ home,
+  it may not open until the file is allowed; the rest of AIQ keeps saving your prompts. Not sure? Leave it as it is.
+  If you trust it, allow it in Windows Security, **Protection history** (some computers need an administrator for
+  this). You can also report it to Microsoft as a mistake at
+  [microsoft.com/wdsi/filesubmission](https://www.microsoft.com/wdsi/filesubmission).
+- **Is AIQ safe to allow?** AIQ is open source. It keeps your prompts on your computer, and its analysis uses your
+  own Claude or Copilot sign-in. Every release lists the SHA-256 of its zip (`SHA256SUMS`) and of each program in it
+  (`FILES-SHA256SUMS`), and AIQ home says whether the files on your computer match them (`aiq security` too).
+- **Please don't** turn off Windows Security or its rules to make AIQ work.
 
 ## Use
 

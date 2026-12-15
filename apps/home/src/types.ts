@@ -859,6 +859,22 @@ export interface PromptCheck {
   save_errors: number;
 }
 
+/** What Windows Security did to AIQ in the last 7 days (`aiq security --json`, crates/aiq/src/security.rs `Report`). */
+export interface WindowsSecurity {
+  /** False when Defender's log couldn't be read: Home says nothing. */
+  read: boolean;
+  /** "Risky action blocked" (event 1121) naming AIQ. */
+  blocked: number;
+  /** Antivirus detections naming an AIQ file (1116/1117, once per detection). */
+  flagged: number;
+  first_ms: number | null;
+  newest_ms: number | null;
+  home_flagged_ms: number | null;
+  /** From the last prompt check: true every prompt arrived, false some didn't, null no fresh check. */
+  prompts_arrived: boolean | null;
+  files: { state: "match" | "differ" | "unknown"; version: string; checked_at: string | null };
+}
+
 export interface PromptCheckRow {
   tool: "claude-code" | "copilot" | "vscode";
   name: string;

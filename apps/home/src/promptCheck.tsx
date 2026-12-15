@@ -7,6 +7,7 @@ import { api } from "./api";
 import { DiagnosticsDialog } from "./pages/Data";
 import { ago } from "./pages/RightNow";
 import type { PromptCheck as Check, PromptCheckRow } from "./types";
+import { SecurityExplain } from "./securityNote";
 import { Dialog, type Ctx } from "./ui";
 
 const WORD: Record<PromptCheckRow["state"], string> = {
@@ -30,6 +31,7 @@ export function PromptCheck({ ctx, onClose }: { ctx: Ctx; onClose: () => void })
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [diag, setDiag] = useState(false);
+  const [sec, setSec] = useState(false);
   const run = () => {
     setErr(null);
     setC(null);
@@ -56,6 +58,7 @@ export function PromptCheck({ ctx, onClose }: { ctx: Ctx; onClose: () => void })
     go("home");
     requestAnimationFrame(() => document.getElementById("hb")?.scrollIntoView({ behavior: "smooth" }));
   };
+  if (sec) return <SecurityExplain offsetMin={snap.offset_min} onClose={() => setSec(false)} />;
   if (diag)
     return (
       <DiagnosticsDialog
@@ -117,7 +120,7 @@ export function PromptCheck({ ctx, onClose }: { ctx: Ctx; onClose: () => void })
                         </button>
                       )}
                       {r.fix === "diagnostics" && (
-                        <button className="btn small" onClick={() => setDiag(true)}>Save a diagnostics file…</button>
+                        <button className="btn small" onClick={() => setSec(true)}>What this means</button>
                       )}
                       {r.left_out_today > 0 && r.state === "ok" && (
                         <button className="btnlink" onClick={seeAside}>See what's not counted</button>

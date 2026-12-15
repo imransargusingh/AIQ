@@ -41,11 +41,24 @@ pub enum Action {
     Hide,
     /// Stop AIQ until sign-in or AIQ home, after [`quit_confirm`] (Imran 2026-12-08, "Stop until sign-in or Home").
     Quit,
+    /// Open the install page's "If Windows Security stops AIQ" answers ([`SECURITY_URL`]) in the browser: AIQ home
+    /// may be the file Windows stopped, so the explanation can't rely on it (Imran 2026-12-15).
+    AboutSecurity,
 }
 
+/// Where the tray's Windows Security explanation is: the same answers as README and AIQ home's explanation.
+pub const SECURITY_URL: &str = "https://imransargusingh.github.io/AIQ/#windows-security";
+
 impl Action {
-    pub const ALL: [Action; 6] =
-        [Action::OpenHome, Action::RunCheck, Action::Pause, Action::Resume, Action::Hide, Action::Quit];
+    pub const ALL: [Action; 7] = [
+        Action::OpenHome,
+        Action::RunCheck,
+        Action::Pause,
+        Action::Resume,
+        Action::Hide,
+        Action::Quit,
+        Action::AboutSecurity,
+    ];
     /// The menu command id (never 0: TrackPopupMenu returns 0 for "dismissed").
     pub fn id(self) -> u16 {
         Action::ALL.iter().position(|a| *a == self).map_or(0, |i| i as u16 + 1)
@@ -82,6 +95,8 @@ pub struct View {
 pub struct Note {
     pub title: String,
     pub body: String,
+    /// What a click on the notification does; None does nothing.
+    pub click: Option<Action>,
 }
 
 /// The facts the core reads for the icon.
@@ -99,6 +114,8 @@ pub struct Facts {
     /// A downloaded update waiting to install ("0.1.82").
     pub update: Option<String>,
     pub hidden: bool,
+    /// Windows Security stopped or flagged AIQ in the last 7 days: the menu offers the explanation.
+    pub security: bool,
 }
 
 fn first_upper(s: &str) -> String {
@@ -165,6 +182,9 @@ pub fn view(f: &Facts) -> View {
         Some(v) => menu.push(act(&format!("Update {v} ready · install in AIQ Home"), Action::OpenHome, false)),
         None => menu.push(act("Check for updates", Action::OpenHome, false)),
     }
+    if f.security {
+        menu.push(act("About the Windows Security message", Action::AboutSecurity, false));
+    }
     menu.push(Item::Separator);
     if f.paused {
         menu.push(act("Turn tips back on", Action::Resume, false));
@@ -188,6 +208,20 @@ pub fn quit_confirm() -> Note {
         body: "Tips and analysis stop until you sign in to Windows or open AIQ Home.\n\nYour prompts are still kept, \
                so nothing is lost."
             .into(),
+        click: None,
+    }
+}
+
+/// Windows Security flagged AIQ home as unwanted software, so AIQ home can't open to say so (alpha user, 2026-12-01:
+/// it never opened again and only the update log said why; DC-215). The rest of AIQ keeps saving prompts. A click
+/// opens the explanation. Nothing to do: no IT follow-up is asked (Imran 2026-12-15).
+pub fn security_note() -> Note {
+    Note {
+        title: "Windows Security stopped AIQ Home".into(),
+        body: "It flagged the new AIQ Home file as unwanted software. AIQ is still saving your prompts. Click to see \
+               what this means."
+            .into(),
+        click: Some(Action::AboutSecurity),
     }
 }
 
@@ -196,11 +230,16 @@ pub fn check_note(missing: &[(String, u32)]) -> Note {
     let gone: Vec<String> =
         missing.iter().filter(|(_, n)| *n > 0).map(|(tool, n)| format!("{n} from {tool}")).collect();
     if gone.is_empty() {
-        Note { title: "AIQ is getting your prompts".into(), body: "Every prompt from the last 7 days arrived.".into() }
+        Note {
+            title: "AIQ is getting your prompts".into(),
+            body: "Every prompt from the last 7 days arrived.".into(),
+            click: None,
+        }
     } else {
         Note {
             title: "Some prompts didn't reach AIQ".into(),
             body: format!("{} in the last 7 days. Open AIQ Home to fix it in one click.", gone.join(", ")),
+            click: Some(Action::OpenHome),
         }
     }
 }
@@ -416,6 +455,31 @@ mod tests {
         assert_eq!(check_note(&[("Copilot".into(), 0)]).title, "AIQ is getting your prompts");
         let n = check_note(&[("Copilot".into(), 3), ("Claude Code".into(), 0)]);
         assert_eq!(n.body, "3 from Copilot in the last 7 days. Open AIQ Home to fix it in one click.");
+    }
+
+    #[test]
+    fn a_stopped_aiq_home_is_said_from_the_tray_and_its_click_opens_the_explanation() {
+        let n = security_note();
+        assert_eq!(n.title, "Windows Security stopped AIQ Home");
+        assert!(n.body.contains("still saving your prompts"), "{}", n.body);
+        assert_eq!(n.click, Some(Action::AboutSecurity));
+        let all = format!("{} {}", n.title, n.body);
+        for bad in [" IT ", "IT team", "watch", "monitor", "judge", "virus"] {
+            assert!(!all.contains(bad), "{bad}: {all}");
+        }
+        // Windows keeps 63 characters of a notification title and 255 of its text.
+        assert!(n.title.chars().count() <= 63 && n.body.chars().count() <= 255);
+        assert!(SECURITY_URL.ends_with("#windows-security"));
+    }
+
+    #[test]
+    fn the_menu_offers_the_explanation_only_after_windows_security_stopped_aiq() {
+        let about = "About the Windows Security message".to_owned();
+        assert!(!labels(&view(&facts())).contains(&about));
+        let v = view(&Facts { security: true, ..facts() });
+        assert!(labels(&v).contains(&about));
+        assert!(v.menu.iter().any(|i| matches!(i, Item::Act { action: Action::AboutSecurity, .. })));
+        assert_eq!(v.look, Look::Connected, "a block alone isn't a gap: the icon stays calm");
     }
 
     #[test]

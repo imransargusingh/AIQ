@@ -13,6 +13,7 @@ import { canRefresh, refreshLine, refreshSaid, teamTipsText } from "../team";
 import { TeamSource, type TeamAction } from "../teamSource";
 import { TIP_RULES, TipsCap } from "../tipsCap";
 import { YourComputers } from "../computers";
+import { SecurityExplain } from "../securityNote";
 
 const STAYS: { v: S["copilot_tip_stays"]; label: string; note?: string }[] = [
   { v: "next-prompt", label: "Until your next prompt", note: "Default" },
@@ -73,6 +74,7 @@ export function Settings(ctx: Ctx & { singleKeys: boolean; setSingleKeys: (on: b
   const { snap, announce, refresh, singleKeys, setSingleKeys, update } = ctx;
   const [msg, setMsg] = useState<string | null>(null);
   const [teamBusy, setTeamBusy] = useState(false);
+  const [secOpen, setSecOpen] = useState(false);
   const down = !snap.status.core;
   const halted = stuck(snap);
   const st = snap.settings;
@@ -512,7 +514,7 @@ export function Settings(ctx: Ctx & { singleKeys: boolean; setSingleKeys: (on: b
             <span className="meta">
               {up.checked_ms != null ? `Last checked ${when(up.checked_ms, snap.now_ms, snap.offset_min)}.` : "Not checked yet."}
               {up.check_error ? " That check didn't reach GitHub; AIQ tries again within the hour." : ""} AIQ asks GitHub every 15 minutes, with
-              AIQ home open or not, whether a newer version is out, checks the download's fingerprint, and keeps the version before so you can go back. Nothing about you is sent.
+              AIQ home open or not, whether a newer version is out, checks the download's fingerprint and that AIQ's files match the release, and keeps the version before so you can go back. Nothing about you is sent.
             </span>
             )}
             <div className="row">
@@ -528,6 +530,11 @@ export function Settings(ctx: Ctx & { singleKeys: boolean; setSingleKeys: (on: b
             <span className="meta" data-testid="update-progress">
               {update.msg ?? (up.note === "waiting" ? `AIQ ${ver(up.available)} is downloaded and checked.${up.mode === "auto" ? " It installs by itself when AIQ home has been in the background for 10 minutes, or when you close it." : ""}${up.blocked ? ` Last try waited: ${up.blocked}.` : ""}` : "Checks for a newer AIQ and installs it.")}
             </span>
+            <span className="meta" data-testid="security-about">
+              AIQ isn't code-signed, so Windows Security may stop or flag it.{" "}
+              <button className="btnlink" onClick={() => setSecOpen(true)}>About the Windows Security message</button>
+            </span>
+            {secOpen && <SecurityExplain offsetMin={snap.offset_min} onClose={() => setSecOpen(false)} />}
           </>
         ) : (
           <p className="mute">This copy of AIQ wasn't installed from a release, so it doesn't update itself.</p>

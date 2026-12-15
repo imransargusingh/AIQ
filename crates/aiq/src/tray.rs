@@ -21,7 +21,8 @@ fn connected() -> Vec<String> {
 }
 
 /// Every fact the icon shows. Best-effort: an unreadable source reads as "nothing to say", never as a warning.
-pub fn facts(paths: &Paths) -> Facts {
+/// `security`: Windows Security stopped or flagged AIQ in the last 7 days (read less often, `SECURITY_EVERY`).
+pub fn facts(paths: &Paths, security: bool) -> Facts {
     let now = aiq_domain::clock::Clock::now(&aiq_core::sysclock::SystemClock);
     let store = aiq_store::Store::open_read_only(&paths.db()).ok();
     let setting = |k: &str| store.as_ref().and_then(|s| s.setting(k).ok().flatten());
@@ -46,7 +47,24 @@ pub fn facts(paths: &Paths) -> Facts {
         paused: paths.pause_flag().exists() || setting(aiq_core::service::SETTING_PAUSED).as_deref() == Some("true"),
         update,
         hidden: setting(aiq_core::service::SETTING_TRAY_ICON).as_deref() == Some("off"),
+        security,
     }
+}
+
+/// Windows Security's report, and the notification it calls for: AIQ home flagged since the last one shown.
+fn security(paths: &Paths) -> (bool, Option<Note>) {
+    let r = crate::security::gather(paths);
+    let note = crate::security::home_note_due(paths, &r).then(|| {
+        crate::security::mark_home_note_shown(paths, &r);
+        tracing::info!(at_ms = r.home_flagged_ms, "core.tray_security_note");
+        aiq_tray::security_note()
+    });
+    (r.any(), note)
+}
+
+/// The install page's answers, in the browser, through Explorer (AIQ home may be the file Windows stopped).
+fn about_security() -> std::io::Result<()> {
+    std::process::Command::new("explorer.exe").arg(aiq_tray::SECURITY_URL).spawn().map(|_| ())
 }
 
 /// The check's result in the icon's words: per tool, the prompts that never arrived.
@@ -73,13 +91,15 @@ pub fn start_background(paths: Paths) {
 
 #[cfg(windows)]
 mod win {
-    use super::{Paths, check_note, facts, open_home};
+    use super::{Paths, about_security, check_note, facts, open_home, security};
     use aiq_tray::{Action, Note, View};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
     /// How often the facts are read again (two small files and three store reads). A menu choice reads them at once.
     const FACTS_EVERY: Duration = Duration::from_secs(30);
+    /// How often Defender's log is read (one `wevtutil` run).
+    const SECURITY_EVERY: Duration = Duration::from_secs(600);
     const CONTROL_TIMEOUT: Duration = Duration::from_secs(3);
 
     struct Shared {
@@ -91,14 +111,22 @@ mod win {
         let shared = Arc::new(Mutex::new(Shared { note: None, stale: true }));
         let (src_paths, src_shared) = (paths.clone(), shared.clone());
         let mut cached: Option<(Instant, View)> = None;
+        let mut sec: Option<(Instant, bool)> = None;
         let source = move || {
-            let (stale, note) = {
+            let (stale, mut note) = {
                 let mut s = src_shared.lock().unwrap_or_else(|e| e.into_inner());
                 (std::mem::take(&mut s.stale), s.note.take())
             };
-            let due = stale || cached.as_ref().is_none_or(|(at, _)| at.elapsed() >= FACTS_EVERY);
+            let mut due = stale || cached.as_ref().is_none_or(|(at, _)| at.elapsed() >= FACTS_EVERY);
+            if sec.as_ref().is_none_or(|(at, _)| at.elapsed() >= SECURITY_EVERY) {
+                let (any, n) = security(&src_paths);
+                sec = Some((Instant::now(), any));
+                note = note.or(n);
+                due = true;
+            }
             if due {
-                cached = Some((Instant::now(), aiq_tray::view(&facts(&src_paths))));
+                let any = sec.as_ref().is_some_and(|(_, a)| *a);
+                cached = Some((Instant::now(), aiq_tray::view(&facts(&src_paths, any))));
             }
             (cached.as_ref().map(|(_, v)| v.clone()).expect("set above"), note)
         };
@@ -109,6 +137,7 @@ mod win {
                 let started = Instant::now();
                 let ok = match a {
                     Action::OpenHome => open_home().is_ok(),
+                    Action::AboutSecurity => about_security().is_ok(),
                     Action::RunCheck => {
                         let n = check_note(&paths);
                         shared.lock().unwrap_or_else(|e| e.into_inner()).note = Some(n);
@@ -151,7 +180,7 @@ mod tests {
     fn facts_from_an_empty_folder_say_nothing_alarming() {
         let d = tempfile::tempdir().unwrap();
         let paths = Paths::at(d.path());
-        let f = facts(&paths);
+        let f = facts(&paths, false);
         assert_eq!(f.gap, None);
         assert!(!f.paused && !f.tip_waiting && !f.hidden);
         assert_eq!(f.update, None);
@@ -170,7 +199,7 @@ mod tests {
         };
         presence::write_gaps(&paths, &g).unwrap();
         std::fs::write(paths.pause_flag(), b"").unwrap();
-        let f = facts(&paths);
+        let f = facts(&paths, false);
         assert!(f.gap.as_deref().unwrap().starts_with("some prompts from Copilot didn't arrive"), "{:?}", f.gap);
         assert!(f.paused);
         assert_eq!(aiq_tray::view(&f).look, aiq_tray::Look::Gap, "a gap outranks paused");

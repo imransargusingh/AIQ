@@ -3930,3 +3930,28 @@ an area, read its rows here: they are what earlier work knew and left.
   points per half); apps/home/src/movingUp.test.ts; apps/home/src/day.test.ts ("one rule for its numbers"); the Kind page
   e2e in apps/home/tests/e2e.mjs (both halves and the split drawn).
 - **Rule:** a figure and the sentence that explains it read one list of tasks, from one function.
+
+### DC-215 — Windows stops part of AIQ and only a log knows
+- **Signature:** an alpha user's upgrade-log (2026-12-01 16:56:56Z): Defender's antivirus flagged `aiq-home.exe` 0.1.71
+  ("could not start AIQ home (... virus or potentially unwanted software)"). AIQ home never opened again, and nothing
+  told the person why: the line sat in `upgrade-log.txt`. On 2026-12-04 the same computer showed "Risky action
+  blocked" (event 1121) and AIQ home said nothing; `aiq check` named Defender only inside a missing-prompts row, and
+  sent the person to "your IT team" with a diagnostics file though there was nothing for them to do (Imran
+  2026-12-15: "there is no action the user needs to take to follow up with IT").
+- **Why it survives:** every Defender fix (DC-033, DC-041, DC-170) was about not tripping the rule; none was about what
+  the person sees when it trips anyway, and without signing it still can. The events were read only when prompts went
+  missing, and the one surface that could speak when AIQ home is the stopped file (the tray in the core) never read
+  them.
+- **Sweep:** `aiq security` (crates/aiq/src/security.rs) reads 1121 and the antivirus pair 1116/1117 naming `\.aiq\`
+  once, for Home's note and explanation, the tray and `aiq check` (whose own text reader is gone). The tray says a
+  flagged AIQ home once per detection and opens the install page's answers. README, README.txt, the install page and
+  the one-command install say the same four answers. The explanation claims the files match the release only when the
+  update check compared them with that version's FILES-SHA256SUMS (upgrade.ps1 Check-Files). Releases before 0.1.100
+  have no such file and say nothing about it `accepted(an older release can't gain a file list after it was published)`.
+- **Control (tests):** `report_counts_blocks_and_one_flag_per_detection_and_names_aiq_home`,
+  `the_tray_says_a_flagged_aiq_home_once_per_detection`, `files_match_only_for_the_version_running`
+  (crates/aiq/src/security.rs); `a_stopped_aiq_home_is_said_from_the_tray_and_its_click_opens_the_explanation`
+  (crates/aiq-tray/src/lib.rs); apps/home/src/security.test.ts (note, explanation, no IT follow-up, README and install
+  page carry the same answers); packaging/windows/tests/upgrade-network.ps1 (Check-Files match, differ, unlisted).
+- **Rule:** when Windows stops part of AIQ, the person hears it from a part of AIQ that is still running, in plain
+  words, with what it affected and their choices; never only a log line.

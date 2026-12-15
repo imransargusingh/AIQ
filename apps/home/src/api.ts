@@ -1,6 +1,6 @@
 // The bridge to the Tauri shell (apps/home/src-tauri). The shell's commands; nothing else leaves the page.
 // Outside Tauri (the UI tests) a fixture stands in, set on window by the test before the page loads.
-import type { Diagnostics, FindSection, Outcome, Peek, PromptCheck, PromptCheckRow, SavedFile, Snapshot, TaskDetail, ToolFound } from "./types";
+import type { Diagnostics, FindSection, Outcome, Peek, PromptCheck, PromptCheckRow, SavedFile, Snapshot, TaskDetail, ToolFound, WindowsSecurity } from "./types";
 import type { TeamAction } from "./teamSource";
 
 export type SettingKey = "daily_cap" | "copilot_tip_stays" | "copilot_tip_in_chat" | "tip_popup" | "tray_icon" | "tip_highlight" | "live_trend" | "next_rung_tips" | "judge" | "judge_daily_tasks" | "copilot_mid_turn" | "agent_actions" | "update" | "sync" | `keep_on.${string}` | `project_name.${string}`;
@@ -10,7 +10,7 @@ export type FlagReason = "evidence_wrong" | "not_useful" | "blocked" | "other";
 declare global {
   interface Window {
     __TAURI_INTERNALS__?: unknown;
-    __AIQ_FIXTURE__?: { snapshot: Snapshot; task?: TaskDetail; tasks?: Record<string, TaskDetail>; peek?: Record<string, Peek>; check?: PromptCheck; calls: { cmd: string; args: unknown }[]; fail?: string[]; checkFinds?: string; checkDue?: boolean };
+    __AIQ_FIXTURE__?: { snapshot: Snapshot; task?: TaskDetail; tasks?: Record<string, TaskDetail>; peek?: Record<string, Peek>; check?: PromptCheck; security?: WindowsSecurity; calls: { cmd: string; args: unknown }[]; fail?: string[]; checkFinds?: string; checkDue?: boolean };
   }
 }
 
@@ -218,6 +218,10 @@ function fixture<T>(cmd: string, args: Record<string, unknown>): Promise<T> {
       out = structuredClone(f.check);
       break;
     }
+    case "windows_security":
+      if (f.fail?.includes(cmd)) return Promise.reject(new Error("AIQ couldn't read Windows Security's log."));
+      out = f.security ?? { read: true, blocked: 0, flagged: 0, first_ms: null, newest_ms: null, home_flagged_ms: null, prompts_arrived: null, files: { state: "unknown", version: "", checked_at: null } };
+      break;
     case "judge_preview":
       out = { ok: true, text: "AIQ analyzes each task you finish with AI.\n\n1 task is waiting to be analyzed. Nothing was sent.\n\nThe next task would be sent to your Copilot CLI like this:\n\n<task>refactor the login handler</task>" };
       break;
@@ -296,6 +300,8 @@ export const api = {
   promptCheck: () => invoke<PromptCheck>("prompt_check"),
   /** The check's Reconnect / Connect: `aiq check --fix <tool>`, then the check again. */
   promptCheckFix: (tool: PromptCheckRow["tool"]) => invoke<PromptCheck>("prompt_check_fix", { tool }),
+  /** What Windows Security did to AIQ in the last 7 days, and whether AIQ's files match the release (`aiq security --json`). Reads only. */
+  windowsSecurity: () => invoke<WindowsSecurity>("windows_security"),
   /** What judging would send for the next task (`aiq judge --dry-run`). Nothing is sent. */
   judgePreview: () => invoke<{ ok: boolean; text: string }>("judge_preview"),
   /** The diagnostics file as it would be saved, for the dialog's preview. Nothing is saved or sent. */
