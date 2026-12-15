@@ -13,7 +13,7 @@ each one, updates it with today's `Store::open` and checks that nothing is lost 
 | v12-0.1.66.sql | aiq 0.1.66 | 12 |
 | v13-0.1.80.sql | aiq 0.1.80 | 13 |
 | v14-0.1.83.sql | aiq 0.1.83 | 14 |
-| (waits for its first release) | - | 15 |
+| v15-0.1.100.sql | aiq 0.1.100 | 15 |
 
 ## When a release adds a store format
 
