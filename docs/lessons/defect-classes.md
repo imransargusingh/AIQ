@@ -4054,6 +4054,9 @@ an area, read its rows here: they are what earlier work knew and left.
   have wide margins and no failure in the 46 failed rust runs read, `accepted(no failure measured, margins 3 to 4 times)`.
   A test in `crates/aiq-core/tests/service.rs` checks an answer comes back in under 30 ms where the slow path waits 30 ms, and
   `tip_line_late.rs` in under 3 times the render wait: neither failed in those runs `accepted(no failure measured)`.
+  The UI job on this PR (job 152753213372) timed out `rarely names a trend that isn't there, and still finds a real
+  one` (`apps/home/src/mix.test.ts`) at vitest's default 5 s: a correctness check of 5,000 looks that took 2.5 s on
+  the run before. It now has its own 30 s limit. It is the only UI test file over one second.
 - **Control (tests):** the core-down Stop test runs up to three rounds of 50 and passes on the first within both
   budgets: the whole process (100 ms, widened on Windows CI) and AIQ's own part from the hook's timing log, 100 ms
   on every runner. A slower AIQ is slow in every round, so it still fails (shown with the budget set to 0: all three
