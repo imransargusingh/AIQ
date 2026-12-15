@@ -87,12 +87,29 @@ def main():
             time.sleep(0.2)
         else:
             sys.exit("the core did not answer")
+        # The live session's transcript, grown one turn at a time as Claude Code writes it: from store format 15 a
+        # turn end keeps the turn's commands and file names (turn_action.actions); older releases ignore it.
+        transcript = home / "live" / "seed-live.jsonl"
+        transcript.parent.mkdir(parents=True, exist_ok=True)
+        transcript.write_text("", encoding="utf-8")
         for p in range(1, 4):
             n += 1
+            words = f"Add input checks to the export command, case {p} (old-store-{n})"
+            ts = iso(SEED_NOW + p * MIN)
+            with transcript.open("a", encoding="utf-8") as f:
+                for row in (
+                    {"type": "user", "entrypoint": "cli", "cwd": "/seed/live", "timestamp": ts, "message": {"content": words}},
+                    {"type": "assistant", "timestamp": ts, "message": {"content": [
+                        {"type": "tool_use", "id": f"live-e{p}", "name": "Edit", "input": {"file_path": f"src/export{p}.rs"}},
+                        {"type": "tool_use", "id": f"live-b{p}", "name": "Bash", "input": {"command": "cargo test -p export"}},
+                    ]}},
+                ):
+                    f.write(json.dumps(row) + "\n")
             for event, payload in (
                 ("UserPromptSubmit", {"session_id": "seed-live", "hook_event_name": "UserPromptSubmit",
-                                      "prompt": f"Add input checks to the export command, case {p} (old-store-{n})", "cwd": "/seed/live"}),
-                ("Stop", {"session_id": "seed-live", "hook_event_name": "Stop", "cwd": "/seed/live"}),
+                                      "prompt": words, "cwd": "/seed/live", "transcript_path": str(transcript)}),
+                ("Stop", {"session_id": "seed-live", "hook_event_name": "Stop", "cwd": "/seed/live",
+                          "transcript_path": str(transcript)}),
             ):
                 r = run("hook", "claude-code", event, input=json.dumps(payload))
                 if r.returncode != 0:
