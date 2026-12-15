@@ -4,7 +4,8 @@ Install with one command (no admin rights needed), in a normal (not administrato
   irm https://imransargusingh.github.io/AIQ/install.ps1 | iex
 It downloads and runs a script (read it first: https://imransargusingh.github.io/AIQ/install.ps1) that gets
 the latest release, checks the zip's SHA-256 against SHA256SUMS and runs the install.ps1 inside. AIQ is not
-code-signed, so Windows may warn you; a company policy that blocks scripts still applies.
+code-signed, so Windows Security may stop or flag it; what that means and your choices:
+https://imransargusingh.github.io/AIQ/#windows-security. A company policy that blocks scripts still applies.
 
 Or install from this zip (no admin rights needed):
   1. Unzip this folder anywhere.

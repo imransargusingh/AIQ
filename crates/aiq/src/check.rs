@@ -354,7 +354,7 @@ pub fn rows(f: &Facts) -> Check {
         let defender = missing.iter().any(|r| r.fix == Some(Fix::Diagnostics));
         let sub = if defender {
             format!(
-                "AIQ found {} in the tools' own history that never arrived. Windows Defender stops AIQ there; a diagnostics file gives your IT team the details.",
+                "AIQ found {} in the tools' own history that never arrived. Windows Security stopped AIQ in that time; \"What this means\" explains it.",
                 n(lost, "prompt", "prompts")
             )
         } else {
@@ -429,7 +429,9 @@ pub fn render(c: &Check, when: &dyn Fn(i64) -> String) -> String {
         match r.fix {
             Some(Fix::Reconnect) => out += &format!("    Fix: aiq check --fix {}\n", r.tool),
             Some(Fix::Connect) => out += &format!("    Fix: aiq check --fix {}\n", r.tool),
-            Some(Fix::Diagnostics) => out += "    Save a diagnostics file in Home > Your data for your IT team.\n",
+            Some(Fix::Diagnostics) => {
+                out += "    Windows Security stopped AIQ: aiq security says what it did. Nothing for you to do.\n"
+            }
             None => {}
         }
         if r.maybe_automated > 0 {
@@ -544,33 +546,11 @@ fn gather_with(paths: &Paths, why: bool) -> Facts {
     f
 }
 
-/// Windows Defender's attack surface reduction blocks (event 1121) that name AIQ's folder, last `days` days.
-/// None when not on Windows or the log can't be read.
-/// assume: a person's own account may read Defender's Operational log. To confirm: run `aiq check` on the laptop
-/// without admin rights while a 1121 exists. If false: this stays None and the row names no cause.
+/// Windows Defender's "Risky action blocked" events (1121) that name AIQ's folder, last `days` days. None when not on
+/// Windows or the log can't be read. One reader for this and Home's note (`security::read_events`).
 pub fn defender_blocks(days: i64) -> Option<u32> {
-    if !cfg!(windows) {
-        return None;
-    }
-    let query = format!("*[System[(EventID=1121) and TimeCreated[timediff(@SystemTime) <= {}]]]", days * DAY_MS);
-    let mut c = std::process::Command::new("wevtutil");
-    c.args(["qe", "Microsoft-Windows-Windows Defender/Operational", &format!("/q:{query}"), "/f:text", "/c:500"])
-        .stdin(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
-    let o = c.output().ok()?;
-    if !o.status.success() {
-        return None;
-    }
-    Some(count_aiq_blocks(&String::from_utf8_lossy(&o.stdout)))
-}
-
-/// Events in `wevtutil /f:text` output that name a path under `.aiq`.
-pub fn count_aiq_blocks(text: &str) -> u32 {
-    text.split("Event[").skip(1).filter(|e| e.to_lowercase().contains("\\.aiq\\")).count() as u32
+    let v = crate::security::read_events(days)?;
+    Some(v.iter().filter(|e| e.id == crate::security::ASR_BLOCK).count() as u32)
 }
 
 // ------------------------------------------------------------------ cli
@@ -857,7 +837,8 @@ mod tests {
         let r = &c.rows[0];
         assert_eq!(r.fix, Some(Fix::Diagnostics));
         assert!(r.say.ends_with("Windows Defender blocked AIQ 4 times in that time."));
-        assert!(c.sub.contains("IT team"));
+        assert!(c.sub.contains("Windows Security stopped AIQ"));
+        assert!(!c.sub.contains("IT"), "nothing for the person to take to IT (Imran 2026-12-15)");
     }
 
     #[test]
@@ -875,13 +856,6 @@ mod tests {
         f.core = true;
         f.save_errors = 2;
         assert!(rows(&f).sub.ends_with("2 prompts couldn't be saved; a diagnostics file shows why."));
-    }
-
-    #[test]
-    fn defender_blocks_count_only_events_naming_aiq() {
-        let text = "Event[0]:\n  Path: C:\\Users\\a\\.aiq\\bin\\aiq.exe\nEvent[1]:\n  Path: C:\\Tools\\other.exe\nEvent[2]:\n  Path: c:\\users\\a\\.AIQ\\bin\\aiq-home.exe\n";
-        assert_eq!(count_aiq_blocks(text), 2);
-        assert_eq!(count_aiq_blocks(""), 0);
     }
 
     #[test]

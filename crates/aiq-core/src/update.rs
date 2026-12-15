@@ -115,7 +115,7 @@ fn marker_fresh(path: &Path, now_s: u64, max_s: u64) -> bool {
         .is_some_and(|t| (now_s >= t && now_s - t < max_s) || (t > now_s && t - now_s < 5))
 }
 
-/// AIQ-UPDATE-YIELD (DC-216): written by upgrade.ps1 (UTC seconds) when an install finds only background analysis
+/// AIQ-UPDATE-YIELD (DC-217): written by upgrade.ps1 (UTC seconds) when an install finds only background analysis
 /// running. The analysis run stops after the task it is on, and the core starts no new run while it is fresh.
 /// Laptop, 2026-12-15: the away installs of 0.1.99 and 0.1.100 both met "AIQ is busy (judge)"; a run can take ~30
 /// minutes (73 tasks, 2026-12-12) and a new one starts every 10, so a try every 30 minutes could keep missing.

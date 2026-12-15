@@ -1261,11 +1261,11 @@ pub struct Report {
     /// Providers that could not be used this run, with why.
     pub unavailable: Vec<(String, String)>,
     pub cost_usd: f64,
-    /// Stopped early because an update asked analysis to stand aside (AIQ-UPDATE-YIELD, DC-216).
+    /// Stopped early because an update asked analysis to stand aside (AIQ-UPDATE-YIELD, DC-217).
     pub yielded: bool,
 }
 
-/// Has an AIQ update asked analysis to stand aside so it can install (DC-216)? Read by the wall clock: upgrade.ps1
+/// Has an AIQ update asked analysis to stand aside so it can install (DC-217)? Read by the wall clock: upgrade.ps1
 /// writes the marker in real UTC seconds.
 fn update_waits(paths: &Paths) -> bool {
     let now_s = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -1368,7 +1368,7 @@ pub fn run(r: &Run<'_>) -> Result<Report, String> {
     let mut moved: HashSet<String> = HashSet::new();
     for t in &q {
         let Some(name) = provider_for(&t.tool) else { continue };
-        // DC-216: an update waiting to install goes first; the rest of the queue waits for the next run.
+        // DC-217: an update waiting to install goes first; the rest of the queue waits for the next run.
         if !rep.yielded && update_waits(r.paths) {
             rep.yielded = true;
             let _ = bounded_append(
@@ -1835,7 +1835,7 @@ pub fn cli(args: &[&str]) -> ExitCode {
     if auto && set.mode.as_deref() != Some("auto") {
         return ExitCode::SUCCESS;
     }
-    // DC-216: a background run never starts while an update waits to install.
+    // DC-217: a background run never starts while an update waits to install.
     if auto && update_waits(&paths) {
         return ExitCode::SUCCESS;
     }
@@ -3327,7 +3327,7 @@ mod tests {
         }
     }
 
-    /// DC-216: an update that waits to install goes first. Laptop, 2026-12-15: the away installs of 0.1.99 and 0.1.100
+    /// DC-217: an update that waits to install goes first. Laptop, 2026-12-15: the away installs of 0.1.99 and 0.1.100
     /// both found "AIQ is busy (judge)" and waited 30 minutes each. The run stops after the task it is on, says so,
     /// and the rest of the queue is analyzed once the update has installed (marker gone).
     #[test]

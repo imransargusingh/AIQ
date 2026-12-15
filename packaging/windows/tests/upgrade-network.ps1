@@ -4,6 +4,8 @@
 #   1. The releases/latest redirect names the tag: the zip and SHA256SUMS come from releases/download; no API call.
 #   2. No tag from the redirect, the API answers: the API's asset URLs are used.
 #   3. No tag from the redirect, the API refuses for its rate limit: check_error plus retry_at = the reset time.
+#   4. Check-Files (-FilesOf): bin's exes against the release's FILES-SHA256SUMS: match, then differ after a change,
+#      and unlisted for a release with no such file (404). Nothing is started.
 param([Parameter(Mandatory = $true)][string]$Upgrade)
 $ErrorActionPreference = 'Stop'
 
@@ -15,6 +17,7 @@ Set-Content -Path (Join-Path $root 'aiq.exe') -Value 'stand-in'
 Compress-Archive -Path (Join-Path $root 'aiq.exe') -DestinationPath (Join-Path $files $zipName)
 $h = (Get-FileHash (Join-Path $files $zipName) -Algorithm SHA256).Hash.ToLower()
 "$h  $zipName" | Set-Content -Encoding ascii (Join-Path $files 'SHA256SUMS')
+"$((Get-FileHash (Join-Path $root 'aiq.exe') -Algorithm SHA256).Hash.ToLower())  aiq.exe" | Set-Content -Encoding ascii (Join-Path $files 'FILES-SHA256SUMS')
 
 $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $l.Start(); $port = $l.LocalEndpoint.Port; $l.Stop()
@@ -37,6 +40,7 @@ $server = Start-Job -ArgumentList $base, $files, $hits, $reset -ScriptBlock {
             '^/stop$' { $r.StatusCode = 200; $r.Close(); $http.Stop(); return }
             '^/o/redirect/releases/latest$' { $r.StatusCode = 302; $r.RedirectLocation = "$base/o/redirect/releases/tag/v99.0.0" }
             '^/o/(api|limited)/releases/latest$' { $r.StatusCode = 302; $r.RedirectLocation = "$base/o/$($Matches[1])/releases" }
+            '^/o/nolist/releases/download/v99\.0\.0/FILES-SHA256SUMS$' { $r.StatusCode = 404 }
             '^/o/\w+/releases/download/v99\.0\.0/(.+)$' { $body = [IO.File]::ReadAllBytes((Join-Path $files $Matches[1])) }
             '^/api/repos/o/api/releases/latest$' {
                 $body = [Text.Encoding]::UTF8.GetBytes((@{ tag_name = 'v99.0.0'; assets = @(
@@ -74,6 +78,18 @@ function Run([string]$repo) {
     }
 }
 
+function Files([string]$repo, [scriptblock]$prepare) {
+    $profileDir = Join-Path $root "files-$repo"
+    $bin = Join-Path $profileDir '.aiq\bin'
+    New-Item -ItemType Directory -Force $bin | Out-Null
+    & $prepare $bin
+    $saved = $env:USERPROFILE
+    $env:USERPROFILE = $profileDir
+    try { powershell -NoProfile -ExecutionPolicy Bypass -File $Upgrade -FilesOf 99.0.0 -Repo "o/$repo" -Site $base -Api "$base/api" | Out-Host }
+    finally { $env:USERPROFILE = $saved }
+    Get-Content -Raw (Join-Path $profileDir '.aiq\files-check.json') | ConvertFrom-Json
+}
+
 try {
     # Wait for the listener.
     $up = $false
@@ -103,6 +119,14 @@ try {
     if (-not $c.state.check_error) { Fail "limited: no check_error: $($c.state | ConvertTo-Json -Compress)" }
     if ($c.state.retry_at -ne '2026-11-04T02:40:00Z') { Fail "limited: retry_at '$($c.state.retry_at)', want 2026-11-04T02:40:00Z" }
     if ($c.staged) { Fail 'limited: something was staged' }
+
+    $same = { param($bin) Copy-Item (Join-Path $root 'aiq.exe') (Join-Path $bin 'aiq.exe') }
+    $d = Files 'redirect' $same
+    if ($d.result -ne 'match' -or $d.version -ne '99.0.0') { Fail "files match: $($d | ConvertTo-Json -Compress)" }
+    $e = Files 'redirect' { param($bin) Set-Content -Path (Join-Path $bin 'aiq.exe') -Value 'changed' }
+    if ($e.result -ne 'differ' -or @($e.differ) -notcontains 'aiq.exe') { Fail "files differ: $($e | ConvertTo-Json -Compress)" }
+    $f = Files 'nolist' $same
+    if ($f.result -ne 'unlisted') { Fail "files unlisted: $($f | ConvertTo-Json -Compress)" }
 } finally {
     try { Invoke-WebRequest -UseBasicParsing "$base/stop" | Out-Null } catch { }
     Stop-Job $server -ErrorAction SilentlyContinue
@@ -110,4 +134,4 @@ try {
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
 }
 if ($failed) { exit 1 }
-Write-Host 'upgrade.ps1 network path: redirect, API fallback and rate-limit reset all as expected.'
+Write-Host 'upgrade.ps1 network path: redirect, API fallback, rate-limit reset and the files check all as expected.'

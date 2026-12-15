@@ -40,7 +40,7 @@ async function test(name, fn) {
   }
 }
 
-async function open(fixture, { theme, hash = "", width = 1280, height = 800, forced = false, edit, editTask, fail = [], clock = false, peek, check } = {}) {
+async function open(fixture, { theme, hash = "", width = 1280, height = 800, forced = false, edit, editTask, fail = [], clock = false, peek, check, security } = {}) {
   const ctx = await browser.newContext({ viewport: { width, height }, forcedColors: forced ? "active" : "none" });
   const page = await ctx.newPage();
   const errors = [];
@@ -53,9 +53,9 @@ async function open(fixture, { theme, hash = "", width = 1280, height = 800, for
   const tasks = existsSync(pagesFile) ? JSON.parse(readFileSync(pagesFile, "utf8")) : null;
   if (edit) edit(snapshot);
   if (editTask) editTask(task);
-  await page.addInitScript(([s, t, ts, f, p, c]) => {
-    window.__AIQ_FIXTURE__ = { snapshot: s, task: t, tasks: ts ?? undefined, calls: [], fail: f, peek: p, check: c };
-  }, [snapshot, task, tasks, fail, peek ?? null, check ?? null]);
+  await page.addInitScript(([s, t, ts, f, p, c, w]) => {
+    window.__AIQ_FIXTURE__ = { snapshot: s, task: t, tasks: ts ?? undefined, calls: [], fail: f, peek: p, check: c, security: w ?? undefined };
+  }, [snapshot, task, tasks, fail, peek ?? null, check ?? null, security ?? null]);
   if (clock) await page.clock.install();
   await page.goto(base + hash);
   if (theme) await page.evaluate((t) => (document.documentElement.dataset.theme = t), theme);
@@ -1847,7 +1847,7 @@ await test("setup: first run walks five steps with Back; Start only after I unde
   await page.waitForFunction(() => document.querySelector("main h1")?.textContent === "AIQ is getting to know your work");
   await page.waitForFunction(() => document.querySelector("[role=status]")?.textContent === "Setup done. AIQ is on.");
   assert.equal(await page.locator("nav").count(), 1);
-  const calls = await page.evaluate(() => window.__AIQ_FIXTURE__.calls.filter((c) => !String(c.args?.action ?? "").startsWith("check_")).map((c) => c.cmd).filter((c) => c !== "snapshot"));
+  const calls = await page.evaluate(() => window.__AIQ_FIXTURE__.calls.filter((c) => !String(c.args?.action ?? "").startsWith("check_")).map((c) => c.cmd).filter((c) => c !== "snapshot" && c !== "windows_security"));
   assert.deepEqual(calls, ["connect_tools", "set_setting", "set_setting", "set_setting", "set_setting", "finish_setup"], "connected once, not again on Back");
   await page.context().close();
 });
@@ -2903,7 +2903,7 @@ await test("projects: Your projects ranks folders on Tasks, the picker scopes Ho
 
 // The tour (design home-tour): offered once after setup, ten steps on the example snapshot, Esc on any step.
 const TOUR = ["Right now", "How you work with agents", "Is each kind of task moving up?", "Automated, not counted", "Tasks, by kind", "Your day", "Milestones", "Found for you", "Habits", "Tips show where you work", "Settings"];
-const READS = new Set(["snapshot", "run_update", "task"]);
+const READS = new Set(["snapshot", "run_update", "task", "windows_security"]);
 
 await test("tour: offered once after setup; Not now means never again", async () => {
   const page = await open("empty");
@@ -2966,6 +2966,35 @@ await test("tour: eleven steps on example data, every view found, own data back 
   assert.equal(await page.locator(".tour-offer").count(), 0, "taking the tour counts as seen");
   const writes = await page.evaluate(() => window.__AIQ_FIXTURE__.calls.map((c) => c.cmd));
   assert.deepEqual([...new Set(writes.filter((c) => !READS.has(c)))], ["tour_seen"], "the tour writes nothing but its flag");
+  assert.deepEqual(page.errors, []);
+  await page.context().close();
+});
+
+await test("Windows Security: Home's note says what happened, the explanation gives choices with no IT follow-up, Dismiss holds until a newer block", async () => {
+  const now = JSON.parse(readFileSync(join(fixtures, "coaching.json"), "utf8")).now_ms;
+  const security = { read: true, blocked: 3, flagged: 0, first_ms: now - 4 * 86_400_000, newest_ms: now - 3_600_000, home_flagged_ms: null, prompts_arrived: true, files: { state: "match", version: "0.1.100", checked_at: "2026-12-15T05:00:00Z" } };
+  const page = await open("coaching", { edit: (s) => (s.setup.tour_seen = true), security });
+  const note = page.getByTestId("security-note");
+  await note.waitFor();
+  assert.match(await note.innerText(), /Windows Security stopped part of AIQ 3 times in the last 7 days/);
+  await note.getByRole("button", { name: "What this means" }).click();
+  const dlg = page.getByTestId("security-explain");
+  await dlg.waitFor();
+  const text = await dlg.innerText();
+  assert.match(text, /Why Windows showed "Risky action blocked"/);
+  assert.match(text, /match AIQ 0\.1\.100 as published on GitHub/);
+  assert.match(text, /Nothing to do\./);
+  assert.doesNotMatch(text, /note for IT|ask (your )?IT|exception|help ?desk/i);
+  assert.deepEqual(await axe(page), []);
+  await dlg.getByRole("button", { name: "Got it" }).click();
+  await note.getByRole("button", { name: "Dismiss" }).click();
+  assert.equal(await note.count(), 0, "dismissed");
+  await page.reload();
+  await page.waitForSelector("main h1");
+  await page.waitForTimeout(300);
+  assert.equal(await page.getByTestId("security-note").count(), 0, "stays dismissed for the same block");
+  const writes = await page.evaluate(() => window.__AIQ_FIXTURE__.calls.map((c) => c.cmd));
+  assert.ok(writes.includes("windows_security"));
   assert.deepEqual(page.errors, []);
   await page.context().close();
 });

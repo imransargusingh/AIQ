@@ -17,7 +17,7 @@ pub const INGEST_BACKPRESSURE: &str = "AIQ-INGEST-BACKPRESSURE";
 /// session last showed, or the "connected" line, went out instead of a blank (DC-172). A count; should stay rare.
 pub const TIP_LINE_LATE: &str = "AIQ-TIP-LINE-LATE";
 /// An AIQ update waited to install, so background analysis stopped after its current task and started no new run
-/// until it installed (DC-216). Logged once per run that stopped early.
+/// until it installed (DC-217). Logged once per run that stopped early.
 pub const UPDATE_YIELD: &str = "AIQ-UPDATE-YIELD";
 /// A prompt or stop of an automated session (import spec US-12): recorded nothing.
 pub const INGEST_AUTOMATED: &str = "AIQ-INGEST-AUTOMATED";

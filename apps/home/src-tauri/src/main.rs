@@ -581,6 +581,19 @@ async fn prompt_check_fix(tool: String) -> Result<serde_json::Value, String> {
     .await?
 }
 
+/// Home's Windows Security note and explanation: `aiq security --json`, Defender's own log on this computer (events
+/// naming AIQ, last 7 days) and the update check's compare of AIQ's files with the release. Reads only; nothing sent.
+#[tauri::command]
+async fn windows_security() -> Result<serde_json::Value, String> {
+    blocking(|| {
+        let t = Instant::now();
+        let r = check_json(&["security", "--json"]);
+        log(&Paths::from_env(), "windows_security", t, if r.is_ok() { "ok" } else { "error" });
+        r
+    })
+    .await?
+}
+
 fn check_json(args: &[&str]) -> Result<serde_json::Value, String> {
     match run_aiq(args) {
         Ok((true, out, _)) => {
@@ -996,6 +1009,7 @@ fn main() {
             set_aside_peek,
             prompt_check,
             prompt_check_fix,
+            windows_security,
             judge_preview,
             open_privacy,
             open_sign_in,

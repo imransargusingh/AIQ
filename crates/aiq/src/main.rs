@@ -19,6 +19,7 @@ mod install_vscode;
 mod judge;
 mod judge_eval;
 mod label;
+mod security;
 mod spawn;
 mod statusline;
 mod team_tips;
@@ -183,6 +184,7 @@ fn main() -> ExitCode {
         ["progress", ..] => cli::progress(),
         ["typed-check", rest @ ..] => cli::typed_check(rest),
         ["check", rest @ ..] => check::cli(rest),
+        ["security", rest @ ..] => security::cli(rest),
         ["flag", rest @ ..] => cli::flag(rest, false),
         ["unflag", rest @ ..] => cli::flag(rest, true),
         ["statusline", "copilot", ..] => statusline::run(),
