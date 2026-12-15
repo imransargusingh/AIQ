@@ -4032,3 +4032,35 @@ an area, read its rows here: they are what earlier work knew and left.
   real aiq.exe.
 - **Rule:** for Defender, "starts nothing" means the script never asks Windows to load the exe. Read its bytes as data,
   and let a check fail on any API that loads it.
+
+### DC-219 — A timing test that one slow round on a shared runner fails
+- **Signature:** 2026-12-15, main f48743b, Windows CI (job 152722290627, the 0.1.102 draft's run):
+  `e2e_core_down_stop_exits_zero_within_budget_p95_and_spools` measured the core-down Stop hook's p95 at 241 ms against
+  the job's 200 ms. Measured from the rust runs' logs: the same test failed on Windows 6 times before (p95 241, 257,
+  362, 393, 692 and 912 ms), while 40 passing runs measured 28 to 182 ms (32 of them 28 to 50 ms). One Linux run failed
+  `secrets::tests::hostile_input_stays_fast` the same way (598 ms for one `cookie:` input against 500 ms).
+- **Cause:** each test took one sample (one round of 50 hook runs, or one timed call) on a shared runner where three
+  other test threads and the runner's own scanning run at once. Measured on PR #444's Windows job: 16 rounds of 50 in
+  one run gave p95 9 to 30 ms, single runs up to 289 ms, and one round's in-process part reached 50 ms, so a busy
+  runner slows both the process start and AIQ's own part, in some rounds only. Timing the test with the other tests
+  held off made no clear difference (alone 9 to 25 ms, beside them 11 to 30 ms), so that was not kept.
+- **Why it survives:** the test read one round as the verdict, and its only budget was the whole process, which the
+  Windows job had already widened to 200 ms; nothing checked AIQ's own part, the figure `aiq status` holds to 100 ms
+  (`HOOK_BUDGET_MS`, gate G1).
+- **Sweep:** every test that asserts a time: `crates/aiq/tests/e2e.rs` (this one), `hostile_input_stays_fast`
+  (one call per input, now the fastest of three), `items_are_capped_counts_exact_and_read_is_fast` (p95 of 10 reads
+  against 600 ms, 4 times the 150 ms design budget) and `guess_and_decision_fit_the_budget_with_5000_judgments`
+  (`crates/aiq-core/tests/next_rung.rs`, p95 of 20 against 2,000 ms; Linux CI measured 728 ms, Windows 146 ms)
+  have wide margins and no failure in the 46 failed rust runs read, `accepted(no failure measured, margins 3 to 4 times)`.
+  A test in `crates/aiq-core/tests/service.rs` checks an answer comes back in under 30 ms where the slow path waits 30 ms, and
+  `tip_line_late.rs` in under 3 times the render wait: neither failed in those runs `accepted(no failure measured)`.
+  The UI job on this PR (job 152753213372) timed out `rarely names a trend that isn't there, and still finds a real
+  one` (`apps/home/src/mix.test.ts`) at vitest's default 5 s: a correctness check of 5,000 looks that took 2.5 s on
+  the run before. It now has its own 30 s limit. It is the only UI test file over one second.
+- **Control (tests):** the core-down Stop test runs up to three rounds of 50 and passes on the first within both
+  budgets: the whole process (100 ms, widened on Windows CI) and AIQ's own part from the hook's timing log, 100 ms
+  on every runner. A slower AIQ is slow in every round, so it still fails (shown with the budget set to 0: all three
+  rounds fail). `own_part_p95_reads_stop_lines_less_their_input_read` pins how the own part is read.
+  `hostile_input_stays_fast` checks the fastest of three runs.
+- **Rule:** a speed check takes the best of a few rounds, because noise only adds time and a regression is slow every
+  time; and it checks AIQ's own part, timed inside the process, against the budget of record, unwidened.

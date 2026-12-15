@@ -82,7 +82,8 @@ describe("Home's sentence on a steady mix (review P)", () => {
       }
     }
     expect(named(100, [0.6, 0.4], [0.4, 0.6], 200)).toBeGreaterThan(0.6);
-  });
+    // Not a speed check: 5,000 looks take ~2.5 s on CI, and a busy runner once passed vitest's default 5 s (DC-219).
+  }, 30_000);
 });
 
 describe("mixHeadline", () => {

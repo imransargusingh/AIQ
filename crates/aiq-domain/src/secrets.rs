@@ -480,7 +480,9 @@ mod tests {
     }
 
     /// Hook budget (100 ms p95): hostile 256 KB inputs (the hook's stdin cap) must stay linear. Generous
-    /// bound for debug builds on slow CI; a quadratic scan takes seconds here.
+    /// bound for debug builds on slow CI; a quadratic scan takes seconds here. The fastest of three runs is
+    /// checked: a busy runner only adds time, while a quadratic scan is slow on every run (linux CI once
+    /// measured 598 ms for one `cookie:` run beside the other tests).
     #[test]
     fn hostile_input_stays_fast() {
         let n = 256 * 1024;
@@ -501,9 +503,15 @@ mod tests {
             "SG.aaaa",
         ] {
             let s = unit.repeat(n / unit.len());
-            let t = std::time::Instant::now();
-            let _ = redact(&s);
-            assert!(t.elapsed().as_millis() < 500, "{unit}: {:?}", t.elapsed());
+            let fastest = (0..3)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    let _ = redact(&s);
+                    t.elapsed()
+                })
+                .min()
+                .unwrap();
+            assert!(fastest.as_millis() < 500, "{unit}: {fastest:?}");
         }
     }
 
