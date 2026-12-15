@@ -16,6 +16,9 @@ pub const INGEST_BACKPRESSURE: &str = "AIQ-INGEST-BACKPRESSURE";
 /// The writer did not render a status line within the renderers' wait (busy, or its channel full): the line the
 /// session last showed, or the "connected" line, went out instead of a blank (DC-172). A count; should stay rare.
 pub const TIP_LINE_LATE: &str = "AIQ-TIP-LINE-LATE";
+/// An AIQ update waited to install, so background analysis stopped after its current task and started no new run
+/// until it installed (DC-217). Logged once per run that stopped early.
+pub const UPDATE_YIELD: &str = "AIQ-UPDATE-YIELD";
 /// A prompt or stop of an automated session (import spec US-12): recorded nothing.
 pub const INGEST_AUTOMATED: &str = "AIQ-INGEST-AUTOMATED";
 /// A prompt the core was keeping in memory for its record in the tool's own log (Claude Code's transcript, Copilot's
