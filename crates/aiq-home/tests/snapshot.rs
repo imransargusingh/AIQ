@@ -1013,6 +1013,7 @@ fn copilot_sessions_with_no_log_of_their_own_are_not_tasks() {
             bytes_read: 0,
             read_ms: 0,
             utc_ms: at,
+            actions: None,
         };
         s.store.insert_turn_action(&row).unwrap();
     };
@@ -1448,15 +1449,27 @@ fn found_for_you_reads_whole_sessions_from_the_store() {
     let words: Vec<&str> = k.steps.iter().map(|s| s.words).collect();
     assert_eq!(words.first(), Some(&"Look around the code"), "{words:?}");
     assert!(words.contains(&"Checks pass") && words.contains(&"Commit"), "{words:?}");
-    assert!(k.draft.contains("`dotnet test`"), "the draft names the check the sessions ran: {}", k.draft);
-    let edge = f.lines.iter().find(|l| !l.next_steps).expect("the repeated reminder");
+    assert!(
+        k.draft.contains("`dotnet test` (6 of 6 sessions)"),
+        "the draft names the check the sessions ran: {}",
+        k.draft
+    );
+    assert!(k.draft.contains("Then commit (I asked for that in 6 of 6 sessions)."), "{}", k.draft);
+    assert_eq!(k.repo.as_deref(), Some("shop-api"));
+    let edge = f.lines.iter().find(|l| l.source == "reminder").expect("the repeated reminder");
     assert_eq!((edge.times, edge.days), (5, 5));
-    assert_eq!(edge.line, "Always: Use Edge, not the browser in VS Code.");
-    let next = f.lines.iter().find(|l| l.next_steps).expect("\"commit your changes\" six times");
-    assert_eq!(next.times, 6);
+    assert_eq!(edge.line, "Use Edge, not the browser in VS Code.");
+    assert_eq!(edge.repo.as_deref(), Some("shop-api"));
+    assert_eq!(edge.file, None, "a folder not on this computer reads no file, never one beside where AIQ runs");
+    let check = f.lines.iter().find(|l| l.source == "check").expect("dotnet test failed in all six");
     assert_eq!(
-        next.line, "When the work is done and the checks pass, commit without waiting for me.",
-        "never a step they didn't ask for"
+        check.line,
+        "Run `dotnet test` after each change, not only at the end. It failed in 6 of 6 sessions here that ran it."
+    );
+    assert!(
+        f.lines.iter().all(|l| !l.line.contains("commit")),
+        "a next step is a skill's end, not a line: {:?}",
+        f.lines
     );
     assert_eq!(f.best.len(), 1);
     let b = &f.best[0];
@@ -1464,6 +1477,59 @@ fn found_for_you_reads_whole_sessions_from_the_store() {
     assert_eq!(b.task_id, "import:claude-code:found-best:0");
     assert_eq!(b.had, ["A clear goal and limits", "\"Done when …\" with checks"]);
     assert_eq!(f.window_days, 60);
+}
+
+// Imran 2026-12-15: the draft skill "Building or adding a feature, through to passing checks" was four generic steps,
+// and the lines for the instructions file were low value. Sessions that share only their steps (no command, check,
+// folder or ask) get no skill, and "commit your changes" typed every time is no line. The old code offered both.
+#[test]
+fn found_for_you_offers_nothing_generic() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    seed::found_generic(&p);
+    let f = snap(&p).found;
+    assert!(f.sessions_with_steps >= 6, "the steps were read: {f:?}");
+    assert!(
+        f.skills.is_empty(),
+        "steps alone are no skill: {:?}",
+        f.skills.iter().map(|s| &s.draft).collect::<Vec<_>>()
+    );
+    assert!(f.lines.iter().all(|l| !l.line.to_lowercase().contains("commit")), "{:?}", f.lines);
+}
+
+// v15: a live turn keeps its commands and files, so recent sessions give a specific draft too (before, only
+// sessions imported from before AIQ had them).
+#[test]
+fn found_for_you_drafts_from_live_sessions() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    let repo = tempfile::tempdir().unwrap();
+    let folder = repo.path().join("cart-app");
+    std::fs::create_dir_all(folder.join(".git")).unwrap();
+    let folder = folder.to_string_lossy().into_owned();
+    seed::found_live(&p, &folder);
+    let f = snap(&p).found;
+    assert_eq!(f.skills.len(), 1, "{:?}", f.skills);
+    let k = &f.skills[0];
+    assert_eq!(k.name, "Making a change in cart-app");
+    for want in [
+        "## Where the work usually is\n- src/pages (5 of 5 sessions)",
+        "`npm run lint` (5 of 5 sessions)",
+        "`npm run lint` failed in 5 of 5 sessions.",
+        "## Done when\n`npm run lint` and `npx vitest run` pass.",
+    ] {
+        assert!(k.draft.contains(want), "{want}\n{}", k.draft);
+    }
+    let check = f.lines.iter().find(|l| l.source == "check").expect("npm run lint failed in all five");
+    assert_eq!((check.repo.as_deref(), check.file.as_deref()), (Some("cart-app"), None));
+    // Once the repo's instructions file names the check, the line goes, and the file is named for the rest.
+    std::fs::write(
+        std::path::Path::new(&folder).join("AGENTS.md"),
+        "# Rules\n- Run `npm run lint` before you hand back.\n",
+    )
+    .unwrap();
+    let f = snap(&p).found;
+    assert!(f.lines.iter().all(|l| l.source != "check"), "{:?}", f.lines);
 }
 
 #[test]
@@ -1489,7 +1555,7 @@ fn a_find_marked_not_useful_stays_hidden_until_brought_back() {
     found(&p);
     let f = snap(&p).found;
     assert!(f.hidden.is_empty());
-    let edge = f.lines.iter().find(|l| !l.next_steps).unwrap().key.clone();
+    let edge = f.lines.iter().find(|l| l.source == "reminder").unwrap().key.clone();
     assert_eq!(edge, "use edge, not the browser in vs code", "a line is known by the words the person typed");
     let skill = f.skills[0].key.clone();
     let best = f.best[0].key.clone();
@@ -1506,7 +1572,7 @@ fn a_find_marked_not_useful_stays_hidden_until_brought_back() {
         assert!(f.skills.is_empty() && f.best.is_empty(), "{f:?}");
         let h: Vec<(&str, &str)> = f.hidden.iter().map(|h| (h.section, h.key.as_str())).collect();
         assert_eq!(h, [("skill", skill.as_str()), ("line", edge.as_str()), ("best", best.as_str())]);
-        assert_eq!(f.hidden[1].title, "Always: Use Edge, not the browser in VS Code.");
+        assert_eq!(f.hidden[1].title, "Use Edge, not the browser in VS Code.");
     }
 
     // Undo brings back the one undone, and only it.
@@ -1538,7 +1604,7 @@ fn a_find_hidden_on_one_computer_is_hidden_on_the_other() {
     let b = tempfile::tempdir().unwrap();
     let pb = Paths::at(b.path());
     found(&pb);
-    let key = snap(&pb).found.lines.iter().find(|l| !l.next_steps).unwrap().key.clone();
+    let key = snap(&pb).found.lines.iter().find(|l| l.source == "reminder").unwrap().key.clone();
     // Computer A holds only the hide; its change file reaches B the way sync carries every row.
     drop(aiq_store::Store::open(&pa.db()).unwrap());
     hide(&pa, "line", &key, "flag", NOW).unwrap();

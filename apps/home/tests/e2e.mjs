@@ -2166,7 +2166,12 @@ await test("Found for you: a skill with its steps and draft, lines to copy, an o
     assert.match(t, /A skill is steps you repeat, written down once\./);
     assert.match(t, /You did this in 6 sessions, on 6 different days\./);
     assert.match(t, /You said this 5 times, on 5 days/i, "an eyebrow, upper case on screen");
-    assert.match(t, /Always: Use Edge, not the browser in VS Code\./);
+    assert.match(t, /Use Edge, not the browser in VS Code\./);
+    assert.doesNotMatch(t, /Always:/, "the person's words, as they said them");
+    assert.match(t, /A check that kept failing in shop-api, on 6 days/i, "a check line names its repo");
+    assert.match(t, /Run `dotnet test` after each change, not only at the end\./);
+    assert.match(t, /Add to the instructions file in shop-api/);
+    assert.doesNotMatch(t, /commit without waiting/, "a next step is a skill's end, not a line");
     assert.match(t, /1 of your 4 tasks of this kind went well in one go\./);
     assert.doesNotMatch(t, /judge|watch|monitor|track/i, "analysis words, no surveillance words");
     const flow = page.getByRole("list", { name: "The steps, in their usual order" });
@@ -2180,7 +2185,10 @@ await test("Found for you: a skill with its steps and draft, lines to copy, an o
       await page.getByRole("button", { name: "See the draft skill" }).click();
       const d = page.getByRole("dialog");
       assert.match(await d.innerText(), /AIQ doesn't save it for you\./);
-      assert.match(await d.locator("pre").innerText(), /^---\nname: making-a-change\n/);
+      const draft = await d.locator("pre").innerText();
+      assert.match(draft, /^---\nname: making-a-change-in-shop-api\n/);
+      assert.match(draft, /`dotnet test` failed in 6 of 6 sessions\./);
+      assert.doesNotMatch(draft, /Make the change|Look around first/, "no generic step");
       assert.deepEqual(await axe(page), []);
       if (shots) await page.screenshot({ path: join(shots, `found-draft-${theme}.png`) });
       await d.getByRole("button", { name: "Close" }).click();
@@ -2202,10 +2210,10 @@ await test("Found for you: Not useful hides a find, Undo and Show again bring it
   const page = await open("found", { hash: "#found" });
   const lines = () => page.locator("section[aria-labelledby=fd-lines] .fd-line");
   assert.equal(await lines().count(), 2);
-  await page.getByRole("button", { name: 'Not useful: hide the line "Always: Use Edge, not the browser in VS Code."' }).click();
+  await page.getByRole("button", { name: 'Not useful: hide the line "Use Edge, not the browser in VS Code."' }).click();
   await page.waitForFunction(() => document.querySelectorAll(".fd-line").length === 1);
   const status = page.locator(".fd-hidden-now");
-  assert.match(await status.innerText(), /Hidden: Always: Use Edge, not the browser in VS Code\. It stays hidden on all your computers\./);
+  assert.match(await status.innerText(), /Hidden: Use Edge, not the browser in VS Code\. It stays hidden on all your computers\./);
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Undo", "focus moves to Undo, not lost");
   const calls = () => page.evaluate(() => window.__AIQ_FIXTURE__.calls.filter((c) => c.cmd === "guidance_flag").map((c) => c.args));
   assert.deepEqual((await calls())[0], { job: "found", taskType: "line", moveId: "use edge, not the browser in vs code", action: "flag", reason: "not_useful" });
@@ -2942,7 +2950,7 @@ await test("tour: eleven steps on example data, every view found, own data back 
     if (TOUR[i] === "Is each kind of task moving up?") assert.match(await page.locator(".hc-line").innerText(), /1 habit is growing/);
     // The example fills Tips this week (it showed all zeros before): the step's card says why tasks had no tip.
     if (TOUR[i] === "Tips show where you work") assert.match(await page.locator("section[aria-labelledby=tf]").innerText(), /Why tasks had no tip/);
-    if (TOUR[i] === "Found for you") assert.match(await page.locator("section[aria-labelledby=fd-skills]").innerText(), /through to passing checks/);
+    if (TOUR[i] === "Found for you") assert.match(await page.locator("section[aria-labelledby=fd-skills]").innerText(), /Making a change in aiq/);
     if (TOUR[i] === "Milestones") assert.match(await page.locator("main").innerText(), /Comparing options moved up to Directed/);
     if (TOUR[i] === "Automated, not counted") assert.equal(await page.getByRole("button", { name: "Count nightly-report" }).count(), 1);
     if (TOUR[i] === "Habits") {

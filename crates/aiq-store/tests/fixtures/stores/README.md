@@ -13,11 +13,14 @@ each one, updates it with today's `Store::open` and checks that nothing is lost 
 | v12-0.1.66.sql | aiq 0.1.66 | 12 |
 | v13-0.1.80.sql | aiq 0.1.80 | 13 |
 | v14-0.1.83.sql | aiq 0.1.83 | 14 |
+| (waits for its first release) | - | 15 |
 
 ## When a release adds a store format
 
-`every_released_store_format_has_a_fixture_written_by_a_release` fails until the new format has a fixture. Make it
-with the first release that ships the format (a later one of the same format is fine too):
+`every_released_store_format_has_a_fixture_written_by_a_release` fails until the new format has a fixture. The pull
+request that adds a format puts a row `| (waits for its first release) | - | N |` in the table above, with an open
+promise in the register, and the test allows the newest format to wait while that row is there. Make the fixture
+with the first release that ships the format (a later one of the same format is fine too), then replace the row:
 
 ```sh
 git worktree add ../old v0.1.NN

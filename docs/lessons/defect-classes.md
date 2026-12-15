@@ -94,6 +94,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-58 | DC-201 | Not yet seen on the laptop: that a core a Claude desktop app prompt starts through Explorer runs outside the Claude app (its "core started" line says `app_package=none`). AIQ home started from inside an app package still starts the core directly (`autostart::spawn_core`). | The next laptop core started by a Claude app prompt logs a Claude `app_package`, or a Claude app update closes the core again. |
 | P-59 | DC-202 | Two rung rules wait for a prompt change. Directed and Delegated are told apart by the model's F4 and F13, which it answers alike in 87 of 96 recorded answers; 7 of 10 golden cases labelled Directed are placed Delegated. And "not checked" is one answer, so a "no" that only means no check was visible fails a rung at 0.6: the review asks for three answers (shown checked, shown used unchecked, not shown) and to count only "shown used unchecked". Both need new recordings from a signed-in computer. | A person whose work is Directed is shown Delegated and coached toward Orchestrated, or a task is dropped to Assisted for a check AIQ could not see. |
 | P-60 | DC-203 | The milestone replay still compares tasks read under different rules: r4, r5 and j10 were read into the last 60 days only, so a kind whose work never changed can show a move across the line where the re-read stopped. The hold rule and the dated record keep such a move from being backdated or said on one day's luck, but a move that holds 10 days across that line is still awarded. Carrying the rule versions on each task and never comparing across them is not built. | AIQ changes how it reads a kind of task and re-reads only the newest tasks: that kind can show "moved up" with no change in the work. |
+| P-63 | DC-215 | Store format 15 (`turn_action.actions`) has no old-store fixture yet: a released aiq must write it (crates/aiq-store/tests/fixtures/stores/README.md, row "waits for its first release"). | The first release with format 15 ships: make the fixture with make.py from it and replace the row, or an update step that loses format-15 rows goes unseen. |
 | P-62 | DC-208 | The sync folder is plain JSON and never pruned: 47.4 MB on the laptop after 20 days, where the design expected about 0.2 MB a day. A computer that joins late reads every file from the first. | A long-used computer's disk fills, or a computer that joins after months takes hours to catch up. |
 
 ---
@@ -3931,7 +3932,33 @@ an area, read its rows here: they are what earlier work knew and left.
   e2e in apps/home/tests/e2e.mjs (both halves and the split drawn).
 - **Rule:** a figure and the sentence that explains it read one list of tasks, from one function.
 
-### DC-215 — Windows stops part of AIQ and only a log knows
+### DC-215 — A suggestion is built from what every session has, so it says nothing
+- **Signature:** Imran 2026-12-15, on 0.1.99: the Found for you skill "Building or adding a feature, through to passing
+  checks" (72 sessions) was four generic steps ("Look around first", "Make the change", "Hand separate parts to
+  sub-agents", "Run the checks") that any agent already takes; the lines for the instructions file were "low value"
+  too. Measured on his store the same day (read-only, counts only): the groups mixed repos and kinds, live turns kept
+  no command text or file names (510 of 1,014 tasks had any, almost none in the 60 days the page reads), and of 5
+  lines 3 were "commit"/"push" asks. Split by repo, 23 of 26 groups had two or more kinds of specific material.
+- **Why it survives:** the skill was cut from the shape of the steps alone, and the draft turned each step into a
+  fixed sentence; no rule asked whether a suggestion held anything a generic agent would not already do. The live
+  reader dropped the commands and files it had read (`turn_action` kept counts only), so the specifics did not exist
+  for recent work. The tests checked that a draft existed and named one command, not that it was specific.
+- **Sweep:** `aiq_domain::finds`: skills group within one repo folder; a skill needs `SKILL_SPECIFIC` kinds of
+  `Specifics` (folders worked in, commands, checks that failed, follow-ups typed again, request sentences written
+  again), and its draft is written from those alone, each line with how many sessions it comes from. Lines: next-step
+  asks are a skill's "Done when", not a line; a line an instructions file already says (the repo's AGENTS.md, CLAUDE.md,
+  .github/copilot-instructions.md, .github/instructions/*.md, or the user-level files) is left out; a check that failed
+  in `FAIL_LINE_MIN` sessions in a repo is a line; each line names its repo and that repo's file. Store format 15 keeps
+  a live turn's summary (`turn_action.actions`), as import already did; its fixture waits `open(P-63)`. The third find,
+  own best example, is the person's own prompt and already specific `accepted(it quotes the person's own words)`.
+- **Control (tests):** `steps_alone_are_no_skill`, `a_skill_never_mixes_repos`, `the_draft_says_only_what_these_sessions_have`,
+  `next_steps_after_a_plan_are_no_line`, `a_check_that_keeps_failing_in_a_repo_is_a_line` (crates/aiq-domain/src/finds.rs);
+  `found_for_you_offers_nothing_generic` (fails on 0.1.99 with the old generic draft), `found_for_you_drafts_from_live_sessions`
+  (crates/aiq-home/tests/snapshot.rs); the Found for you e2e in apps/home/tests/e2e.mjs.
+- **Rule:** a suggestion AIQ makes from a person's sessions carries something only those sessions have, with how often;
+  when nothing is specific, AIQ suggests nothing.
+
+### DC-216 — Windows stops part of AIQ and only a log knows
 - **Signature:** an alpha user's upgrade-log (2026-12-01 16:56:56Z): Defender's antivirus flagged `aiq-home.exe` 0.1.71
   ("could not start AIQ home (... virus or potentially unwanted software)"). AIQ home never opened again, and nothing
   told the person why: the line sat in `upgrade-log.txt`. On 2026-12-04 the same computer showed "Risky action

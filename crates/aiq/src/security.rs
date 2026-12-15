@@ -8,7 +8,7 @@
 //!   started. The person can't allow it; there is nothing for them to do.
 //! - "Virus or potentially unwanted software": Defender's antivirus flagged an AIQ file, events 1116 (found) and
 //!   1117 (acted). On 2026-12-01 that file was `aiq-home.exe`, and AIQ home never opened again while nothing told
-//!   the person why (the update log alone said so; DC-215).
+//!   the person why (the update log alone said so; DC-216).
 //!
 //! AIQ home's note and explanation, the tray's notification and `aiq check` all read the events here, once.
 //! Reads only: Defender's own log on this computer (through `wevtutil`, a Windows program) and `files-check.json`,

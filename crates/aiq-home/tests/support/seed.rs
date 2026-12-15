@@ -126,6 +126,29 @@ impl Seed {
         id
     }
 
+    /// The turn ended by `stop_id` had this full summary recorded live (schema v15 `turn_action.actions`).
+    pub fn turn_action_full(&mut self, stop_id: &str, surface: &str, session: &str, at: i64, actions: &str) {
+        let a: serde_json::Value = serde_json::from_str(actions).unwrap();
+        let row = aiq_store::TurnActionRow {
+            stop_event_id: stop_id.into(),
+            surface: surface.into(),
+            surface_session_id: session.into(),
+            ts_utc_ms: at,
+            outcome: "recorded".into(),
+            why: None,
+            tool_calls: Some(a["tools"].as_object().unwrap().values().map(|n| n.as_i64().unwrap()).sum()),
+            commands: Some(a["commands"].as_array().map_or(0, |c| c.len() as i64)),
+            files: Some(a["files"].as_array().map_or(0, |c| c.len() as i64)),
+            subagents: Some(0),
+            tools: Some(a["tools"].to_string()),
+            bytes_read: 100,
+            read_ms: 1,
+            utc_ms: at,
+            actions: Some(actions.into()),
+        };
+        self.store.insert_turn_action(&row).unwrap();
+    }
+
     /// The turn ended by `stop_id` had these actions recorded live (schema v9 `turn_action`); `tools` None writes
     /// a not-recorded row.
     pub fn turn_action(&mut self, stop_id: &str, surface: &str, session: &str, at: i64, tools: Option<&[(&str, i64)]>) {
@@ -146,6 +169,7 @@ impl Seed {
             bytes_read: 100,
             read_ms: 1,
             utc_ms: at,
+            actions: None,
         };
         self.store.insert_turn_action(&row).unwrap();
     }
@@ -1161,6 +1185,40 @@ fn found_repeats(s: &mut Seed, folder: &str) {
             "imported",
             &[(at, "Show the order page"), (at + 5 * MIN, "Use Edge, not the browser in VS Code")],
         );
+    }
+}
+
+/// Live sessions that share their steps and nothing else (no command text, file or repeated ask): the old draft
+/// ("Look around first ... Make the change ...") came from sessions like these. "commit your changes" each time.
+pub fn found_generic(paths: &Paths) {
+    let mut s = Seed::new(paths);
+    let tools: &[(&str, i64)] = &[("Read", 3), ("Edit", 2), ("Task", 1), ("TodoWrite", 1), ("WebFetch", 1)];
+    for i in 0..6i64 {
+        let at = NOW - (i * 3 + 1) * DAY;
+        let sid = format!("generic-{i}");
+        s.prompt("claude-code", &sid, at, Some(SHOP), &format!("add the export button {i}"));
+        let stop = s.stop("claude-code", &sid, at + 5 * MIN);
+        s.turn_action(&stop, "claude-code", &sid, at + 5 * MIN, Some(tools));
+        s.prompt("claude-code", &sid, at + 6 * MIN, Some(SHOP), "commit your changes");
+        let stop = s.stop("claude-code", &sid, at + 7 * MIN);
+        s.turn_action(&stop, "claude-code", &sid, at + 7 * MIN, Some(&[("Bash", 1)]));
+    }
+}
+
+/// Live sessions whose turns kept their full summary (v15): the commands they ran and the files they touched.
+pub fn found_live(paths: &Paths, folder: &str) {
+    let mut s = Seed::new(paths);
+    let file = format!("{folder}/src/pages/Cart.tsx");
+    let work = serde_json::json!({"tools": {"Read": 2, "Edit": 1, "Bash": 3},
+        "commands": ["git status", "npm run lint", "npm run lint", "npx vitest run"],
+        "files": [file], "subagents": 0, "steps": "rrxefepp"})
+    .to_string();
+    for i in 0..5i64 {
+        let at = NOW - (i * 2 + 1) * DAY;
+        let sid = format!("live-cart-{i}");
+        s.prompt("claude-code", &sid, at, Some(folder), &format!("Change the cart page, step {i}"));
+        let stop = s.stop("claude-code", &sid, at + 5 * MIN);
+        s.turn_action_full(&stop, "claude-code", &sid, at + 5 * MIN, &work);
     }
 }
 

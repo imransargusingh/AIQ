@@ -25,10 +25,11 @@ pub const SCHEMA_V11: &str = include_str!("schema_v11.sql");
 pub const SCHEMA_V12: &str = include_str!("schema_v12.sql");
 pub const SCHEMA_V13: &str = include_str!("schema_v13.sql");
 pub const SCHEMA_V14: &str = include_str!("schema_v14.sql");
+pub const SCHEMA_V15: &str = include_str!("schema_v15.sql");
 /// Migration N takes the store from `user_version` N to N+1, in one transaction.
 pub const MIGRATIONS: &[&str] = &[
     SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10,
-    SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
+    SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15,
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -354,6 +355,8 @@ pub struct TurnActionRow {
     pub bytes_read: i64,
     pub read_ms: i64,
     pub utc_ms: i64,
+    /// The turn's `ActionSummary` JSON (commands, files, steps), as import keeps it (v15); None before v15.
+    pub actions: Option<String>,
 }
 
 /// One live event of a session with what the trend needs (`Store::session_events`).
@@ -805,8 +808,8 @@ impl Store {
         self.conn
             .execute(
                 "INSERT OR IGNORE INTO turn_action (stop_event_id, surface, surface_session_id, ts_utc_ms, outcome, why,
-                   tool_calls, commands, files, subagents, tools, bytes_read, read_ms, utc_ms)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                   tool_calls, commands, files, subagents, tools, bytes_read, read_ms, utc_ms, actions)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
                 params![
                     t.stop_event_id,
                     t.surface,
@@ -821,7 +824,8 @@ impl Store {
                     t.tools,
                     t.bytes_read,
                     t.read_ms,
-                    t.utc_ms
+                    t.utc_ms,
+                    t.actions
                 ],
             )
             .map(|n| n == 1)
@@ -837,7 +841,8 @@ impl Store {
             .conn
             .prepare(
                 "SELECT stop_event_id, surface, surface_session_id, ts_utc_ms, outcome, why, tool_calls, commands, files,
-                   subagents, tools, bytes_read, read_ms, utc_ms FROM turn_action WHERE utc_ms >= ?1 ORDER BY utc_ms, rowid",
+                   subagents, tools, bytes_read, read_ms, utc_ms, actions FROM turn_action WHERE utc_ms >= ?1
+                 ORDER BY utc_ms, rowid",
             )
             .map_err(err(codes::STORE_OPEN))?;
         let rows = st
@@ -857,6 +862,7 @@ impl Store {
                     bytes_read: r.get(11)?,
                     read_ms: r.get(12)?,
                     utc_ms: r.get(13)?,
+                    actions: r.get(14)?,
                 })
             })
             .map_err(err(codes::STORE_OPEN))?;

@@ -647,6 +647,7 @@ fn v9_turn_actions_store_once_per_stop_and_are_append_only() {
         bytes_read: 900,
         read_ms: 1,
         utc_ms: 10,
+        actions: None,
         ..Default::default()
     };
     assert!(s.insert_turn_action(&row).unwrap());

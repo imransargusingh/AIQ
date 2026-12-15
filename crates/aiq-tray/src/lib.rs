@@ -213,7 +213,7 @@ pub fn quit_confirm() -> Note {
 }
 
 /// Windows Security flagged AIQ home as unwanted software, so AIQ home can't open to say so (alpha user, 2026-12-01:
-/// it never opened again and only the update log said why; DC-215). The rest of AIQ keeps saving prompts. A click
+/// it never opened again and only the update log said why; DC-216). The rest of AIQ keeps saving prompts. A click
 /// opens the explanation. Nothing to do: no IT follow-up is asked (Imran 2026-12-15).
 pub fn security_note() -> Note {
     Note {
