@@ -299,17 +299,44 @@ function Start-Home {
         Log 'AIQ-UPDATE-HOME: open AIQ from the Start menu; AIQ home starts the core too.'
     }
 }
-# Read from aiq.exe's own version details (crates/aiq/build.rs): starts nothing. Starting the just-swapped exe from
+# aiq.exe's ProductVersion (its version details, crates/aiq/build.rs), read from the file's bytes as data, or $null.
+# Never through Windows' version API: (Get-Item).VersionInfo maps the exe as an image, which Defender's ransomware ASR
+# rule (C1DB55AB) logs as powershell.exe starting it (event 1121) and blocks like a start (DC-218). A plain read is a
+# read. The value follows its UTF-16 key "ProductVersion" and padding; both byte alignments are tried.
+function Exe-Version([string]$exe) {
+    try {
+        $fs = [IO.File]::Open($exe, 'Open', 'Read', 'ReadWrite, Delete')
+        try {
+            $bytes = New-Object byte[] $fs.Length
+            $n = 0
+            while ($n -lt $bytes.Length) { $r = $fs.Read($bytes, $n, $bytes.Length - $n); if ($r -le 0) { break }; $n += $r }
+        } finally { $fs.Dispose() }
+        $key = "ProductVersion$([char]0)"
+        foreach ($skew in 0, 1) {
+            $text = [Text.Encoding]::Unicode.GetString($bytes, $skew, $n - $skew)
+            $at = 0
+            while (($at = $text.IndexOf($key, $at, [StringComparison]::Ordinal)) -ge 0) {
+                $i = $at + $key.Length
+                while ($i -lt $text.Length -and $text[$i] -eq [char]0) { $i++ }
+                $end = $text.IndexOf([char]0, $i)
+                if ($end -gt $i) {
+                    $v = $text.Substring($i, $end - $i).Trim()
+                    if ($v -match '^\d+(\.\d+)+$') { return $v }
+                }
+                $at = $i
+            }
+        }
+    } catch { }
+    $null
+}
+# The installed version: aiq.exe's version details (Exe-Version), which start nothing. Starting the just-swapped exe from
 # PowerShell is what Defender's ransomware ASR rule refuses, with a "Risky action blocked" pop-up (alpha user,
 # 2026-12-04 18:16:16Z: "the new aiq.exe did not answer 'version'"; DC-170). Only an aiq.exe from before 0.1.82 has no
 # version details; that one is asked, up to 3 times, 1 s apart (devbox, 2026-11-13 02:41:32Z: "AIQ updated itself
 # from 0.1.53 to unknown"), and it has been on disk since its own install. 'unknown' only when no answer is a version.
 function Installed-Version {
-    $exe = Join-Path $bin 'aiq.exe'
-    try {
-        $v = "$((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion)".Trim()
-        if ($v -match '^\d+(\.\d+)+$') { return $v }
-    } catch { }
+    $v = Exe-Version (Join-Path $bin 'aiq.exe')
+    if ($v) { return $v }
     foreach ($i in 1..3) {
         try {
             # script-start-ok: only an aiq.exe from before 0.1.82 (no version details), on disk since its own install.

@@ -3982,3 +3982,31 @@ an area, read its rows here: they are what earlier work knew and left.
   page carry the same answers); packaging/windows/tests/upgrade-network.ps1 (Check-Files match, differ, unlisted).
 - **Rule:** when Windows stops part of AIQ, the person hears it from a part of AIQ that is still running, in plain
   words, with what it affected and their choices; never only a log line.
+
+### DC-218 — A "starts nothing" read that Windows counts as a start
+- **Signature:** 2026-12-14 and 15, Imran's laptop: Defender's ransomware ASR rule (C1DB55AB, event 1121) logged 43
+  blocks of powershell.exe "starting" `%USERPROFILE%\.aiq\bin\aiq.exe`, about one update check in three. Measured from
+  the events: every one had an empty Target Commandline, and every parent was AIQ's own `upgrade.ps1` (37 `-Check
+  -Apply`, 4 `-Check`, 2 away installs `-Apply -WaitPid -Relaunch`, each 1 s before that run's busy line). The only
+  touch of aiq.exe before those lines is DC-170's fix, `(Get-Item aiq.exe).VersionInfo.ProductVersion`, which Windows
+  answers by mapping the exe as an image. Installs and core starts still worked. Four more blocks named `aiq-home.exe`
+  with Defender for Endpoint's own DataCollection script as the parent, as on 2026-11-09 `accepted(Defender's own
+  script, not AIQ's; it reads every running program)`.
+- **Why it survives:** DC-170 fixed the starts by reading the version "without starting anything", on the reasoning
+  that a read is not a start. Its control looked for start shapes only (`& aiq.exe`, Start-Process), so a read that
+  Windows treats as a load passed it. The rule weighs cloud reputation, so it refuses only some of these reads, and no
+  step failed: the version still came back. Only the Defender log showed it.
+- **Sweep:** every place a shipped script reads an AIQ exe: install.ps1 and upgrade.ps1 version reads (both now
+  `Exe-Version`, which opens the file as data and finds the UTF-16 ProductVersion value in its bytes; one function,
+  the same text in both scripts); Check-Files and Checksum-Ok hash files with Get-FileHash, a plain read; Busy-Reason,
+  Core-Running and Home-Running read the process list, not the files; site/install.ps1 reads no exe. The only
+  `VersionInfo` left is release.yml's own smoke test on a CI runner, which no user runs.
+- **Control (tests):** `install_and_update_scripts_start_no_aiq_exe_themselves` now also fails on a line that maps an
+  exe as an image (VersionInfo, GetVersionInfo, assembly LoadFile or LoadFrom, Add-Type -Path), with planted shapes in
+  `the_check_catches_each_start_shape_and_lets_explorer_and_marked_starts_through`;
+  `install_and_update_read_the_version_with_the_same_byte_reader` fails when the two copies of Exe-Version differ or
+  stop reading bytes (all in crates/aiq/tests/scripts_start_no_aiq_exe.rs). Both fail on 0.1.101's scripts. release.yml's
+  install smoke test checks that install.ps1 recorded the release version, which now comes from Exe-Version on the
+  real aiq.exe.
+- **Rule:** for Defender, "starts nothing" means the script never asks Windows to load the exe. Read its bytes as data,
+  and let a check fail on any API that loads it.
