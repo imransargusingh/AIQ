@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
+use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
 
@@ -13,14 +14,32 @@ const R1: &str = "refactor login handler so it returns typed errors";
 const R2: &str = "login handler refactor: return typed errors please";
 const R3: &str = "please refactor the login handler, typed errors returned";
 
+/// Every test here holds this lock shared through its `Env`; a test that times AIQ takes it alone, so the
+/// other test threads (cores, imports, 17 MiB pastes) are not running on the same CPUs while it measures.
+/// Measured on Windows CI (main f48743b, 2026-12-15): the core-down Stop p95 was 241 ms with three tests beside
+/// it, where 32 of 40 earlier runs measured 28 to 50 ms.
+static TIMING: RwLock<()> = RwLock::new(());
+
+enum Hold {
+    Shared(#[allow(dead_code)] RwLockReadGuard<'static, ()>),
+    Alone(#[allow(dead_code)] RwLockWriteGuard<'static, ()>),
+}
+
 struct Env {
     dir: TempDir,
     core: Option<Child>,
+    _hold: Hold, // last, so it is let go after the core is stopped and the folder removed
 }
 
 impl Env {
     fn new() -> Self {
-        Self { dir: TempDir::new().unwrap(), core: None }
+        let hold = Hold::Shared(TIMING.read().unwrap_or_else(|p| p.into_inner()));
+        Self { dir: TempDir::new().unwrap(), core: None, _hold: hold }
+    }
+    /// An `Env` for a test that times AIQ: no other test in this file runs until it is dropped.
+    fn alone() -> Self {
+        let hold = Hold::Alone(TIMING.write().unwrap_or_else(|p| p.into_inner()));
+        Self { dir: TempDir::new().unwrap(), core: None, _hold: hold }
     }
     fn home(&self) -> PathBuf {
         self.dir.path().join("home")
@@ -305,9 +324,37 @@ fn e2e_paused_nothing_captured_no_card() {
     assert!(!e.status().contains("paused"));
 }
 
+/// The hook budget of record: 100 ms p95 of AIQ's own part of a hook run (`HOOK_BUDGET_MS` in `src/cli.rs`, the
+/// figure for alpha gate G1).
+const HOOK_BUDGET_MS: u64 = 100;
+
+/// p95 of AIQ's own part of each `Stop` run in a hook timing log, in microseconds: the run's total less reading
+/// the host's input, the same figure `aiq status` checks against the budget (`hook_budget_lines`).
+fn own_part_p95_us(timings: &str) -> Option<u64> {
+    let mut v: Vec<u64> = timings
+        .lines()
+        .filter(|l| l.starts_with("Stop "))
+        .filter_map(|l| {
+            let total = l.split(' ').nth(1)?.parse::<u64>().ok()?;
+            let read = l.split(' ').find_map(|w| w.strip_prefix("read_us=")).and_then(|r| r.parse::<u64>().ok());
+            Some(total.saturating_sub(read.unwrap_or(0)))
+        })
+        .collect();
+    v.sort_unstable();
+    (!v.is_empty()).then(|| v[(v.len() * 95).div_ceil(100) - 1])
+}
+
+#[test]
+fn own_part_p95_reads_stop_lines_less_their_input_read() {
+    let log = "Stop 9000 spooled read_us=4000 at=1 v=0\nUserPromptSubmit 900000 sent read_us=1 at=1 v=0\n\
+               Stop 7000 spooled at=1 v=0\nStop x spooled\n";
+    assert_eq!(own_part_p95_us(log), Some(7000));
+    assert_eq!(own_part_p95_us("UserPromptSubmit 5 sent at=1 v=0\n"), None);
+}
+
 #[test]
 fn e2e_core_down_stop_exits_zero_within_budget_p95_and_spools() {
-    let e = Env::new();
+    let e = Env::alone();
     let mut times = Vec::new();
     for i in 0..50 {
         let t = Instant::now();
@@ -317,12 +364,16 @@ fn e2e_core_down_stop_exits_zero_within_budget_p95_and_spools() {
     }
     times.sort();
     let p95 = times[(times.len() * 95).div_ceil(100) - 1];
-    // Budget of record is 100 ms p95 for the whole process (Imran, 2026-11-01; was 50 ms). Shared Windows
+    // AIQ's own part, timed inside the process: the budget of record, unwidened on every runner.
+    let timings = std::fs::read_to_string(e.home().join("hook-timings.log")).unwrap_or_default();
+    let own = Duration::from_micros(own_part_p95_us(&timings).expect("each Stop writes its timing line"));
+    eprintln!("core-down Stop hook p95: {p95:?} whole process, {own:?} AIQ's own part, over {} runs", times.len());
+    assert!(own <= Duration::from_millis(HOOK_BUDGET_MS), "AIQ's own part p95 {own:?} > {HOOK_BUDGET_MS} ms");
+    // The whole process, as the host waits for it: 100 ms p95 (Imran, 2026-11-01; was 50 ms). Shared Windows
     // CI runners scan every new process, so that job widens it through AIQ_E2E_BUDGET_MS; the laptop run
     // is the Windows measurement of record.
-    let budget = std::env::var("AIQ_E2E_BUDGET_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(100);
+    let budget = std::env::var("AIQ_E2E_BUDGET_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(HOOK_BUDGET_MS);
     assert!(p95 <= Duration::from_millis(budget), "p95 {p95:?} > {budget} ms");
-    eprintln!("core-down Stop hook p95: {p95:?} over {} runs", times.len());
     let spool = spooled(&e.home());
     assert_eq!(spool.len(), 50);
     assert!(spool.iter().all(|f| f.lines().count() == 1 && !f.contains("token")));
@@ -984,5 +1035,39 @@ fn delegated_tests(task_id: &str) -> aiq_store::JudgmentRow {
         judge_version: "j2".into(),
         task_type: Some("tests".into()),
         task_type_confidence: Some(0.9),
+    }
+}
+
+// TEMPORARY measurement for the Windows CI flake; removed before merge.
+fn measure_round(e: &Env, tag: &str, r: usize) {
+    let mut times = Vec::new();
+    for i in 0..50 {
+        let t = Instant::now();
+        e.stop("s", &format!("r{r}p{i}"));
+        times.push(t.elapsed());
+    }
+    times.sort();
+    let p95 = times[(times.len() * 95).div_ceil(100) - 1];
+    let timings = std::fs::read_to_string(e.home().join("hook-timings.log")).unwrap_or_default();
+    let own = own_part_p95_us(&timings).unwrap_or(0);
+    eprintln!(
+        "MEASURE {tag} round {r}: whole p95 {} ms, max {} ms, own p95 {:.1} ms",
+        p95.as_millis(),
+        times[49].as_millis(),
+        own as f64 / 1000.0
+    );
+}
+#[test]
+fn zz_measure_alone_temp() {
+    for r in 0..8 {
+        let e = Env::alone();
+        measure_round(&e, "alone", r);
+    }
+}
+#[test]
+fn zz_measure_shared_temp() {
+    for r in 0..8 {
+        let e = Env::new();
+        measure_round(&e, "shared", r);
     }
 }
