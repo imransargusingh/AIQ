@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Windows Security Note</title><style>
+:root { color-scheme: light dark; --bg:#f7f5ef; --panel:#fff; --text:#20201d;
+  --muted:#66645f; --line:#d9d5ca; --accent:#3157a4; --code:#f0eee7; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg:#171816; --panel:#20221f; --text:#f2f1eb; --muted:#b8b6ae;
+    --line:#3d403a; --accent:#8fb0ff; --code:#292c27; }
+}
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text);
+  font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif; }
+main { width:min(920px,calc(100% - 32px)); margin:32px auto; padding:40px;
+  background:var(--panel); border:1px solid var(--line); border-radius:12px; }
+h1,h2,h3,h4,h5,h6 { line-height:1.2; margin:1.5em 0 .55em; }
+h1 { margin-top:0; font-size:2.2rem; } h2 { border-bottom:1px solid var(--line); padding-bottom:.3em; }
+a { color:var(--accent); } code { background:var(--code); padding:.12em .35em; border-radius:4px; }
+pre { overflow:auto; padding:16px; background:var(--code); border-radius:8px; }
+pre code { padding:0; } blockquote { margin:1em 0; padding:.2em 1em; color:var(--muted);
+  border-left:4px solid var(--line); }
+table { width:100%; border-collapse:collapse; margin:1em 0; display:block; overflow:auto; }
+th,td { padding:.55em .75em; border:1px solid var(--line); text-align:left; vertical-align:top; }
+th { background:var(--code); } hr { border:0; border-top:1px solid var(--line); }
+.source { color:var(--muted); font-size:.9rem; margin-bottom:2rem; }
+@media (max-width:640px) { main { width:100%; margin:0; padding:24px 18px; border:0; border-radius:0; } }
+</style></head><body><main><div class="source">Rendered from windows-security-note.md</div><h1>Explaining the Windows Security message</h1>
+<p><strong>Why.</strong> People still see Windows Security messages about AIQ, and AIQ said almost nothing about them. AIQ isn&#x27;t code-signed (Imran 2026-12-04: signing is not an option), and each update brings new files, so no design can promise zero messages. People need to know what happened and what their choices are, without being told more than the facts. Imran chose &quot;Build all five places&quot; on 2026-12-15, after asking to drop the &quot;Copy a note for IT&quot; button: &quot;there is no action the user needs to take to follow up with IT&quot;.</p>
+<h2>Two messages, two meanings</h2>
+<table><thead><tr><th>Message</th><th>Source</th><th>What the person can do</th></tr></thead><tbody><tr><td>&quot;Risky action blocked&quot;</td><td>Attack surface reduction rule C1DB55AB, event 1121</td><td>Nothing. A rule set on the computer; it can&#x27;t be allowed by the person. AIQ keeps working.</td></tr><tr><td>&quot;Unwanted software&quot; about an AIQ file</td><td>Antivirus, events 1116 (found) and 1117 (acted)</td><td>Leave it, or allow it in Protection history if they trust it, or report it to Microsoft as a mistake.</td></tr></tbody></table>
+<p>Sources: Microsoft&#x27;s ASR FAQ (exclusions are set by Group Policy or Intune) and &quot;Protection history in the Windows Security app&quot; (Allow on device; &quot;If you&#x27;re not sure if the item is safe or not it&#x27;s best to choose Quarantine&quot;).</p>
+<h2>Where it shows</h2>
+<ol><li><strong>Home note</strong> (<code>securityNote.tsx</code>): an info-toned banner when Defender&#x27;s log names AIQ in the last 7 days. Dismiss</li></ol>
+<p>hides it until a newer event. Words in <code>security.ts</code>.</p>
+<ol><li><strong>&quot;What this means&quot;</strong>: what happened, what it affected (counts since a day, whether prompts arrived, &quot;Nothing</li></ol>
+<p>outside AIQ was changed&quot;), whether AIQ&#x27;s files match the release, and the choices. One &quot;Got it&quot; button. Opens from the note, Settings &gt; Updates and the prompt check&#x27;s Windows Security row.</p>
+<ol><li><strong>Tray</strong> (<code>aiq-tray::security_note</code>): when the antivirus flagged <code>aiq-home.exe</code>, once per detection, because AIQ</li></ol>
+<p>home can&#x27;t open to say it. A click, and the menu item &quot;About the Windows Security message&quot;, open the install page&#x27;s answers in the browser.</p>
+<ol><li><strong>Install</strong>: one cyan line after &quot;AIQ is installed.&quot; pointing to the answers.</li><li><strong>Install page and README</strong>: &quot;If Windows Security stops AIQ&quot;, the same four answers. README.txt in the zip links</li></ol>
+<p>to them.</p>
+<h2>Facts behind the words</h2>
+<ul><li><code>aiq security --json</code> (crates/aiq/src/security.rs) reads Defender&#x27;s Operational log through <code>wevtutil</code> (XML, so the</li></ul>
+<p>times are UTC) for 1121, 1116 and 1117 naming <code>\.aiq\</code>. <code>aiq check</code> uses the same reader. An unread log says nothing, never &quot;no blocks&quot;.</p>
+<ul><li><strong>Files match the release.</strong> Each release publishes <code>FILES-SHA256SUMS</code> (the SHA-256 of <code>aiq.exe</code>, <code>aiq-home.exe</code></li></ul>
+<p>and <code>aiq-statusline.exe</code>) beside <code>SHA256SUMS</code>, a separate file so <code>SHA256SUMS</code> keeps the one line every published updater reads. The update check, when AIQ is up to date, downloads it once per version from the same GitHub release and hashes the installed exes (<code>upgrade.ps1</code> Check-Files; never starts them). It writes <code>files-check.json</code>. Home says &quot;match&quot; or &quot;don&#x27;t match&quot; only for the version running; otherwise it says nothing. Releases before this one have no file list, so they say nothing about it.</p>
+<ul><li>&quot;Your prompts all arrived&quot; comes from the prompt check&#x27;s own file, only when it is under 3 hours old.</li></ul>
+<h2>Not in it</h2>
+<ul><li>No IT note, no exclusion request, no diagnostics prompt (Imran 2026-12-15).</li><li>No advice to turn off Windows Security or its rules; every surface says not to.</li><li>Code signing stays ruled out (aiq-code-signing; docs/design/code-signing.md).</li></ul></main></body></html>

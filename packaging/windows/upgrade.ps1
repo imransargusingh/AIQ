@@ -27,6 +27,7 @@
 #   -SparePid <id>     tests only: Stop-Aiq leaves that process running, standing in for one that holds aiq.exe and
 #                      that this script cannot see or stop (devbox, 2026-11-13).
 #   -ReasonOf <text>   tests only: print what update.json's `reason` would say for that error text, then stop.
+#   -FilesOf <version> tests only: compare bin's exes with that release's FILES-SHA256SUMS (Check-Files), then stop.
 #
 # The manual run asks GitHub for the newest PUBLISHED release (drafts are invisible), downloads its zip and
 # SHA256SUMS, refuses the zip unless its SHA-256 matches, unzips it to a temp folder and runs that release's
@@ -56,6 +57,7 @@ param(
     [string]$Api = 'https://api.github.com',
     [int]$LockWaitSec = 300,
     [string]$ReasonOf,
+    [string]$FilesOf,
     [int]$SparePid = 0,
     [switch]$Handoff,
     # How long to wait for the core after a swap (AIQ-UPDATE-HEALTH). 60 s (Imran 2026-12-11): the laptop's cores
@@ -353,6 +355,56 @@ function Checksum-Ok([string]$zipPath, [string]$sums) {
     return [bool]$want -and $want.ToLower() -eq $got
 }
 
+# AIQ-UPDATE-FILES: whether the installed exes match the release published on GitHub, for AIQ home's Windows Security
+# explanation ("The AIQ files on this computer match AIQ <version> as published on GitHub"; design
+# windows-security-note). Runs at a check that finds AIQ up to date. The release's FILES-SHA256SUMS (from 0.1.100) is
+# downloaded once per version over HTTPS from the same place as SHA256SUMS; the exes are hashed every time, never
+# started (Get-FileHash reads the file). files-check.json: version, result (match, differ, unlisted for a release
+# with no file list), differ (file names), checked_at. Never throws and never fails the check.
+function Check-Files([string]$have) {
+    $out = Join-Path $aiqHome 'files-check.json'
+    $sums = Join-Path $aiqHome 'files-sha256sums.txt'
+    try {
+        $prev = $null
+        if (Test-Path $out) { try { $prev = Get-Content -Raw $out | ConvertFrom-Json } catch { } }
+        $result = $null
+        if (-not ($prev -and $prev.version -eq $have -and $prev.result -ne 'unlisted' -and (Test-Path $sums))) {
+            Remove-Item -Force $sums -ErrorAction SilentlyContinue
+            if ($Feed) {
+                $from = Join-Path $Feed 'FILES-SHA256SUMS'
+                if (Test-Path $from) { Copy-Item -Force $from $sums } else { $result = 'unlisted' }
+            } else {
+                try {
+                    Invoke-WebRequest -UseBasicParsing "$Site/$Repo/releases/download/v$have/FILES-SHA256SUMS" -OutFile $sums -TimeoutSec 60
+                } catch {
+                    $r = $_.Exception.Response
+                    if ($r -and [int]$r.StatusCode -eq 404) { $result = 'unlisted' } else { throw }
+                }
+            }
+        }
+        $differ = @()
+        if (-not $result) {
+            $listed = 0
+            foreach ($line in @(Get-Content -LiteralPath $sums)) {
+                if ($line -notmatch '^([0-9A-Fa-f]{64}) [ *]([A-Za-z0-9._-]+)\s*$') { continue }
+                $listed++
+                $file = Join-Path $bin $Matches[2]
+                $want = $Matches[1].ToLower()
+                $got = if (Test-Path -LiteralPath $file) { (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLower() } else { '' }
+                if ($got -ne $want) { $differ += $Matches[2] }
+            }
+            $result = if ($listed -eq 0) { 'unlisted' } elseif ($differ.Count) { 'differ' } else { 'match' }
+        }
+        @{ version = $have; result = $result; differ = $differ; checked_at = (Now-Utc) } | ConvertTo-Json | Set-Content -Encoding UTF8 $out
+        if (-not ($prev -and $prev.version -eq $have -and $prev.result -eq $result)) {
+            $which = if ($differ.Count) { " ($($differ -join ', '))" } else { '' }
+            Log "AIQ-UPDATE-FILES: AIQ $have's files: $result$which."
+        }
+    } catch {
+        Log "AIQ-UPDATE-FILES: could not compare AIQ $have's files with the release: $($_.Exception.Message)"
+    }
+}
+
 # AIQ-UPGRADE-RENAME: an exe is replaced by renaming it to .old and copying the new one in, never by copying over
 # it. Windows refuses to overwrite an exe that is running but lets it be renamed, so a process this script did not
 # stop (a hook that started a moment after Stop-Aiq, or one it cannot see) no longer fails the install: devbox,
@@ -575,6 +627,8 @@ function Take-Lock {
     try { $script:lockHandle = [IO.File]::Open((Join-Path $aiqHome 'update.lock'), 'OpenOrCreate', 'ReadWrite', 'None'); $true }
     catch { $false }
 }
+if ($FilesOf) { Check-Files $FilesOf; exit 0 }
+
 if ($Handoff) {
     # The upgrade.ps1 that started this run holds update.lock and waits for it (AIQ-UPDATE-HANDOFF).
 } elseif (-not (Take-Lock)) {
@@ -666,6 +720,7 @@ if ($Check -or $Apply) {
                 $keep = if ($st.state -in 'applied', 'rolled_back', 'failed') { $st.state } else { 'current' }
                 Write-State @{ checked_at = (Now-Utc); installed = $have; latest = $rel.tag; source = $rel.via; state = $keep; check_error = $null; retry_at = $null; available = $null; staged = $null; blocked = $null }
                 Log "AIQ $have is up to date (newest release $($rel.tag))."
+                if ($haveV -and $newV -eq $haveV) { Check-Files $have }
             } elseif ($rel.tag -eq $st.skip) {
                 Write-State @{ checked_at = (Now-Utc); installed = $have; latest = $rel.tag; source = $rel.via; check_error = $null; retry_at = $null }
                 Log "Release $($rel.tag) is the one you rolled back from. AIQ won't install it by itself."

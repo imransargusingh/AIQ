@@ -183,6 +183,9 @@ $aiqInstallCode = & {
         }
         if ($code -ne 0) { return (Stop-With $code "the installer ended with code $code. The lines above say why.") }
         Write-Host 'AIQ is installed.' -ForegroundColor Green
+        # Before anything shows it: what a Windows Security message about AIQ means (design windows-security-note).
+        Write-Host "AIQ isn't code-signed. If Windows Security says `"Risky action blocked`", AIQ home explains it and your choices." -ForegroundColor Cyan
+        Write-Host "More: https://imransargusingh.github.io/AIQ/#windows-security" -ForegroundColor Cyan
         return 0
     } catch {
         return (Stop-With 1 "$($_.Exception.Message)")

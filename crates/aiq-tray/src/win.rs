@@ -16,7 +16,7 @@ use windows_sys::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DI
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::UI::Shell::{
     NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_SHOWTIP, NIF_TIP, NIIF_INFO, NIM_ADD, NIM_DELETE, NIM_MODIFY, NIM_SETVERSION,
-    NIN_SELECT, NINF_KEY, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
+    NIN_BALLOONUSERCLICK, NIN_SELECT, NINF_KEY, NOTIFYICON_VERSION_4, NOTIFYICONDATAW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
@@ -95,6 +95,8 @@ struct Ctx {
     taskbar_created: u32,
     /// Quit AIQ was confirmed: the icon is gone for good and nothing may add it back while the core stops.
     quitting: bool,
+    /// What a click on the last notification shown does.
+    note_click: Option<Action>,
 }
 
 thread_local! {
@@ -213,6 +215,7 @@ fn refresh(force_add: bool) {
         unsafe { apply(ctx, view, force_add) };
         if let (Some(n), true) = (note, ctx.shown) {
             unsafe { show_note(ctx.hwnd, &n) };
+            ctx.note_click = n.click;
         }
     });
 }
@@ -292,6 +295,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_TIMER => refresh(false),
         CALLBACK => match (lp & 0xFFFF) as u32 {
             NIN_SELECT | NIN_KEYSELECT => act(Action::OpenHome),
+            NIN_BALLOONUSERCLICK => {
+                let click = CTX.with(|c| c.try_borrow().ok().and_then(|g| g.as_ref().and_then(|x| x.note_click)));
+                if let Some(a) = click {
+                    act(a);
+                }
+            }
             WM_CONTEXTMENU => match unsafe { menu(hwnd) } {
                 Some(Action::Quit) => {
                     if unsafe { confirm_quit(hwnd) } {
@@ -354,6 +363,7 @@ pub fn run(source: impl FnMut() -> (View, Option<Note>) + 'static, act: impl FnM
                 icon: std::ptr::null_mut(),
                 taskbar_created,
                 quitting: false,
+                note_click: None,
             })
         });
         refresh(false);

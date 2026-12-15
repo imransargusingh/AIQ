@@ -16,6 +16,7 @@ import { AnalysisCard, analysisLine } from "./Analysis";
 import { HELD_RUNG, heldStep } from "./Guide";
 import { SyncCatchUp, SyncOffer } from "../computers";
 import { LookInside } from "../lookInside";
+import { SecurityNote } from "../securityNote";
 
 export function Home(ctx: Ctx) {
   const { snap, go, announce, refresh } = ctx;
@@ -30,6 +31,7 @@ export function Home(ctx: Ctx) {
     return (
       <div className="page">
         <Banners {...ctx} />
+        <SecurityNote offsetMin={snap.offset_min} />
         <UpdateLine {...ctx} />
         <SyncOffer snap={snap} refresh={refresh} announce={announce} />
         <SyncCatchUp snap={snap} />
@@ -56,6 +58,7 @@ export function Home(ctx: Ctx) {
   return (
     <div className="page">
       <Banners {...ctx} />
+      <SecurityNote offsetMin={snap.offset_min} />
       <UpdateLine {...ctx} />
       <AccuracyPaused {...ctx} />
       <DroughtNote snap={snap} go={go} />

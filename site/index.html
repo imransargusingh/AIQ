@@ -80,6 +80,10 @@ ul.plain li{padding:10px 0;border-bottom:1px solid var(--hairline)}
 ul.plain li:last-child{border-bottom:0}
 ul.plain b{font-weight:600}
 ul.plain span{display:block;color:var(--ink-mute);font-size:15px}
+.faq{margin:0;max-width:72ch}
+.faq dt{font:600 17px/1.35 var(--f-text);margin:20px 0 4px}
+.faq dt:first-child{margin-top:0}
+.faq dd{margin:0;color:var(--ink-mute);font-size:15px}
 code{font:400 14px/1.5 var(--f-mono);background:var(--canvas-soft);padding:1px 6px;border-radius:4px}
 ol.install{margin:0;padding-left:20px}
 ol.install li{margin-bottom:8px}
@@ -202,8 +206,26 @@ footer a{color:var(--ink-mute)}
     <div class="cols">
       <div class="card"><h3>Day one is quiet</h3><p>AIQ needs some finished tasks before it shows a tip. No tips at first is normal.</p></div>
       <div class="card"><h3>Some tips won't fit</h3><p>Press <b>This doesn't fit</b> in AIQ home. AIQ also pauses a kind of tip on its own when its accuracy drops.</p></div>
-      <div class="card"><h3>Windows may warn you</h3><p>The files are not code-signed yet, whichever way you install. On a work computer, check your employer's rules first; a company policy that blocks scripts still applies.</p></div>
+      <div class="card"><h3>Windows Security may stop AIQ</h3><p>AIQ isn't code-signed, so Windows may stop or flag it. <a href="#windows-security">What that means and your choices</a>. A company policy that blocks scripts still applies.</p></div>
     </div>
+  </section>
+
+  <!-- The same answers as README's "If Windows Security stops AIQ" and AIQ home's "What this means" (design
+       windows-security-note). The tray opens this section, because AIQ home may be the file Windows stopped. No
+       follow-up with IT is asked of anyone (Imran 2026-12-15). -->
+  <section id="windows-security" aria-labelledby="winsec-h">
+    <h2 id="winsec-h">If Windows Security stops AIQ</h2>
+    <p class="sub">AIQ isn't code-signed, and each update brings new files Windows hasn't seen yet. So Windows Security may show one of two messages about it.</p>
+    <dl class="faq">
+      <dt>"Risky action blocked"</dt>
+      <dd>A Windows Security rule on your computer, often set by your organization, stops new programs that a script or command window starts. AIQ keeps working. A stopped start can mean a tip doesn't show, and AIQ home tells you if a prompt goes missing. There's nothing you need to do.</dd>
+      <dt>"Unwanted software" about an AIQ file</dt>
+      <dd>Windows Security's antivirus flagged an AIQ file. If it was AIQ home, it may not open until the file is allowed; the rest of AIQ keeps saving your prompts. Not sure? Leave it as it is. If you trust it, allow it in Windows Security, <b>Protection history</b> (some computers need an administrator for this). You can also report it to Microsoft as a mistake at <a href="https://www.microsoft.com/wdsi/filesubmission">microsoft.com/wdsi/filesubmission</a>.</dd>
+      <dt>Is AIQ safe to allow?</dt>
+      <dd>AIQ is <a href="https://github.com/imransargusingh/AIQ">open source</a>. It keeps your prompts on your computer, and its analysis uses your own Claude or Copilot sign-in. Every release lists the SHA-256 of its zip (<code>SHA256SUMS</code>) and of each program in it (<code>FILES-SHA256SUMS</code>), and AIQ home says whether the files on your computer match them.</dd>
+      <dt>What should I not do?</dt>
+      <dd>Please don't turn off Windows Security or its rules to make AIQ work.</dd>
+    </dl>
   </section>
 
   <section class="final" aria-labelledby="final-h">
