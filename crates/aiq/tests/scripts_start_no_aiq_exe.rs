@@ -98,12 +98,14 @@ fn the_check_catches_each_start_shape_and_lets_explorer_and_marked_starts_throug
     }
 }
 
-/// The function between `function <name>` and the next line that is only `}`.
-fn function_text<'a>(text: &'a str, name: &str) -> &'a str {
+/// The function between `function <name>` and the next line that is only `}`, with `\n` line ends (a Windows
+/// checkout has `\r\n`).
+fn function_text(text: &str, name: &str) -> String {
+    let text = text.replace("\r\n", "\n");
     let start = text.find(&format!("function {name}")).unwrap_or_else(|| panic!("no function {name}"));
     let rest = &text[start..];
     let end = rest.find("\n}\n").unwrap_or_else(|| panic!("function {name} has no end"));
-    &rest[..end + 2]
+    rest[..end + 2].to_owned()
 }
 
 #[test]
