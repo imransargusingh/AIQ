@@ -620,7 +620,7 @@ jobs:
             }
           }
           '@
-          & (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /out:(Join-Path $fj 'aiq.exe') $src
+          & (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo "/out:$(Join-Path $fj 'aiq.exe')" $src
           if ($LASTEXITCODE -ne 0) { Fail 'could not build the stand-in aiq.exe judge' }
           $judge = Start-Process -PassThru -WindowStyle Hidden -FilePath (Join-Path $fj 'aiq.exe') -ArgumentList 'judge', '--auto'
           Start-Sleep -Seconds 1
