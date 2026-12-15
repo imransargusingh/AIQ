@@ -17435,9 +17435,9 @@
   "found": {
     "skills": [
       {
-        "key": "making a change, through to passing checks",
-        "name": "Making a change, through to passing checks",
-        "slug": "making-a-change",
+        "key": "making a change in aiq",
+        "name": "Making a change in aiq",
+        "slug": "making-a-change-in-aiq",
         "sessions": 6,
         "days": 6,
         "steps": [
@@ -17471,9 +17471,9 @@
           }
         ],
         "usual_rung": null,
+        "repo": "aiq",
         "commands": [
-          "dotnet test",
-          "git commit"
+          "dotnet test"
         ],
         "task_ids": [
           "import:claude-code:found-fix-0:0",
@@ -17483,7 +17483,7 @@
           "import:claude-code:found-fix-4:0",
           "import:claude-code:found-fix-5:0"
         ],
-        "draft": "---\nname: making-a-change\ndescription: Use for making a change, through to passing checks. Follows the steps used in 6 past sessions.\n---\n\n# Making a change, through to passing checks\n\n1. Look around first: read the relevant files and check the state of the repo.\n2. Make the change.\n3. Run the checks (`dotnet test`). Fix what fails and run them again until they pass.\n4. Commit with a clear message.\n\nDone when every step above is finished and the checks pass. Then tell me what changed.\n"
+        "draft": "---\nname: making-a-change-in-aiq\ndescription: Use when making a change in the aiq repo. Drawn from 6 of your sessions there: the commands they ran, the checks that failed and what you asked for each time.\n---\n\n# Making a change in aiq\n\n## What I ask for every time\n- Fix the failing checkout test. (6 of 6 sessions)\n\n## Commands these sessions ran\n- `dotnet test` (6 of 6 sessions)\n\n## Watch out for\n- `dotnet test` failed in 6 of 6 sessions. Run it after each change, not only at the end.\n\n## Done when\n`dotnet test` passes. Then commit (I asked for that in 6 of 6 sessions).\n"
       }
     ],
     "lines": [
@@ -17495,18 +17495,20 @@
         ],
         "times": 243,
         "days": 31,
-        "line": "Always: Keep going, then run the tests.",
-        "next_steps": false
+        "line": "Keep going, then run the tests.",
+        "source": "reminder",
+        "repo": null,
+        "file": null
       },
       {
-        "key": "commit your changes",
-        "said": [
-          "commit your changes"
-        ],
+        "key": "check:aiq:dotnet test",
+        "said": [],
         "times": 6,
         "days": 6,
-        "line": "When the work is done and the checks pass, commit without waiting for me.",
-        "next_steps": true
+        "line": "Run `dotnet test` after each change, not only at the end. It failed in 6 of 6 sessions here that ran it.",
+        "source": "check",
+        "repo": "aiq",
+        "file": null
       },
       {
         "key": "use edge, not the browser in vs code",
@@ -17515,8 +17517,10 @@
         ],
         "times": 5,
         "days": 5,
-        "line": "Always: Use Edge, not the browser in VS Code.",
-        "next_steps": false
+        "line": "Use Edge, not the browser in VS Code.",
+        "source": "reminder",
+        "repo": "aiq",
+        "file": null
       }
     ],
     "best": [

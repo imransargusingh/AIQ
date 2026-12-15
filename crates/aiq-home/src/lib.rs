@@ -1325,7 +1325,7 @@ fn read_in_tx(
     }
     coaching(store, pack, now, &tasks, &older, &judgments, s)?;
     let all: Vec<&TaskRow> = tasks.iter().chain(older.iter()).collect();
-    s.found = found::found(store, &all, &judgments, pack, now.utc_ms)?;
+    s.found = found::found(store, &all, &judgments, pack, now.utc_ms, &found::user_instruction_files())?;
     // Every judged task in the window, for what happened after each next-step tip.
     let judged_all = judged_tasks(&tasks.iter().collect::<Vec<_>>(), &judgments);
     s.tasks = tasks;

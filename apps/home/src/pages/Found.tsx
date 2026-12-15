@@ -122,8 +122,8 @@ function Draft({ s, onClose, copy, open }: { s: SkillFind; onClose: () => void; 
     <Dialog label={`Draft skill: ${s.name}`} onClose={onClose} className="fd-dialog">
       <h2>Draft skill: {s.name}</h2>
       <p className="mute">
-        Written from your {s.sessions} sessions. Read it, change what you like, and save it where your AI tool reads skills or instructions. AIQ doesn't save it
-        for you.
+        Written from what your {s.sessions} sessions{s.repo ? ` in ${s.repo}` : ""} had in common: the commands, checks, folders and requests. Read it,
+        change what you like, and save it where your AI tool reads skills. AIQ doesn't save it for you.
       </p>
       <pre className="fd-draft" tabIndex={0}>
         {s.draft}
@@ -146,7 +146,7 @@ function Draft({ s, onClose, copy, open }: { s: SkillFind; onClose: () => void; 
 function SkillCard({ s, show, hide }: { s: SkillFind; show: () => void; hide: Hide }) {
   return (
     <section className="card fd-skill" aria-labelledby={`sk-${s.slug}`}>
-      <p className="fd-eyebrow">Your most repeated way of working</p>
+      <p className="fd-eyebrow">Your most repeated way of working{s.repo ? ` in ${s.repo}` : ""}</p>
       <h3 id={`sk-${s.slug}`}>{s.name}</h3>
       <p className="mute">
         You did this in {plural(s.sessions, "session")}, on {s.days} different days.
@@ -176,26 +176,38 @@ function SkillCard({ s, show, hide }: { s: SkillFind; show: () => void; hide: Hi
   );
 }
 
+/** Where a line goes: the repo's own file when it has one, else the repo or the person's user-level file. */
+function lineWhere(l: LineFind): string {
+  if (l.repo && l.file) return `Add to ${l.file} in ${l.repo}.`;
+  if (l.repo) return `Add to the instructions file in ${l.repo} (AGENTS.md, or CLAUDE.md for Claude Code).`;
+  return "You typed it in several repos: add it to your user-level instructions file.";
+}
+
 function LineCard({ l, i, copy, hide }: { l: LineFind; i: number; copy: ReturnType<typeof useCopy>; hide: Hide }) {
   return (
     <section className="card fd-line" aria-label={`Line to add: ${l.line}`}>
-      <p className="fd-eyebrow">
-        You said {l.said.length > 1 ? "these" : "this"} {l.times} times, on {l.days} days
-      </p>
-      <p className="fd-said">{l.said.map((s) => `"${s}"`).join(" · ")}</p>
+      {l.source === "check" ? (
+        <p className="fd-eyebrow">
+          A check that kept failing{l.repo ? ` in ${l.repo}` : ""}, on {l.days} days
+        </p>
+      ) : (
+        <>
+          <p className="fd-eyebrow">
+            You said {l.said.length > 1 ? "these" : "this"} {l.times} times, on {l.days} days
+          </p>
+          <p className="fd-said">{l.said.map((s) => `"${s}"`).join(" · ")}</p>
+        </>
+      )}
       <p className="fd-lbl">Line to add</p>
       <p className="fd-add">{l.line}</p>
+      <p className="mute fd-note">{lineWhere(l)}</p>
       <div className="row">
         <button className="btn pri" onClick={() => copy.copy(`l-${i}`, l.line, "Line copied. Paste it into your instructions file.")}>
           {copy.done === `l-${i}` ? "Copied" : "Copy line"}
         </button>
         <NotUseful what={`the line "${l.line}"`} onClick={() => hide("line", l.key, l.line)} />
       </div>
-      {l.next_steps ? (
-        <Toward r={3} why="the agent finishes the whole job without waiting for you" />
-      ) : (
-        <Toward r={4} why="an instructions file the agent reads every time" />
-      )}
+      <Toward r={4} why="an instructions file the agent reads every time" />
     </section>
   );
 }
@@ -264,8 +276,9 @@ export function Found(ctx: Ctx) {
         <section className="card" aria-labelledby="fd-none">
           <h2 id="fd-none">Nothing to save yet.</h2>
           <p className="mute">
-            AIQ looks for steps you repeat in {f.skill_min} sessions on {f.skill_days} different days, a follow-up you type {f.line_min} times on{" "}
-            {f.line_days} days, and a kind of task you once handed over whole. It read {plural(f.sessions_read, "session")}
+            AIQ looks for a way of working you repeat in {f.skill_min} sessions on {f.skill_days} different days in one repo, with its own commands,
+            checks, folders or requests; a follow-up you type {f.line_min} times on {f.line_days} days, or a check that keeps failing; and a kind of
+            task you once handed over whole. It read {plural(f.sessions_read, "session")}
             {f.sessions_read > 0 && f.sessions_with_steps < f.sessions_read
               ? `; the agent's steps were recorded in ${f.sessions_with_steps} of them`
               : ""}
@@ -302,7 +315,10 @@ export function Found(ctx: Ctx) {
       {f.lines.length > 0 && (
         <section className="group" aria-labelledby="fd-lines">
           <h2 id="fd-lines">Lines for your instructions file</h2>
-          <p className="mute">Things you keep telling the agent by hand. Put them in your instructions file once and the agent reads them every time.</p>
+          <p className="mute">
+            Things you keep telling the agent, and checks it keeps failing. Put them in your instructions file once and the agent reads them every time. A line your
+            file already says is left out.
+          </p>
           <div className="fd-pair">
             {f.lines.map((l, i) => (
               <LineCard key={l.key} l={l} i={i} copy={copy} hide={hides.hide} />
