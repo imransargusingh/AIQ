@@ -58,7 +58,11 @@ The core's connection thread waits 50 ms (`RENDER_WAIT`) for the writer to rende
 writer's queue full, it used to send an empty reply, and Copilot's line went blank for that refresh (DC-172: Windows
 CI on 2026-12-04, right after `aiq show`). Now a late refresh gets the line that session last showed, so nothing
 flickers, or the "connected" line if it has shown none yet. Each late refresh counts `AIQ-TIP-LINE-LATE` and logs a
-warning. Only Copilot's status line gets this; other surfaces keep the empty reply. Still blank: the whole request
+warning. Only Copilot's status line gets this; other surfaces keep the empty reply. The writer then logs one
+`core.tip_line_timing` line for that refresh: `queue_ms` (arrival to the writer taking it), `spool_ms` (a spool drain
+first), `line_ms` and `presence_ms` (the render), `total_ms`, and the command it was busy with before (`before`,
+`before_ms`). Added 2026-12-17: the laptop logged 532 late refreshes in two days, up to 28% of an hour's, and 455 had no
+other core line within 3 s to say why. Still blank: the whole request
 missing `aiq-statusline.exe`'s own 80 ms budget (core not reachable in time), which only that exe can change.
 
 Claude Code's turn end works the other way: the Stop hook waits 55 ms in all, and the core says a line only for a

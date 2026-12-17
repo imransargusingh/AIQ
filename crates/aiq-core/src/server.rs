@@ -31,6 +31,124 @@ const CLI_TIMEOUT: Duration = Duration::from_secs(5);
 /// Renderers (status line, VS Code poll) wait at most this long; they are never queued behind a full channel.
 pub const RENDER_WAIT: Duration = Duration::from_millis(50);
 
+impl Cmd {
+    /// The command's name in the writer's timing line (`core.tip_line_timing`'s `before`).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Cmd::TipFeedback { .. } => "tip_feedback",
+            Cmd::GuidanceFlag { .. } => "guidance_flag",
+            Cmd::Ingest { .. } => "ingest",
+            Cmd::TakeCard { .. } => "take_card",
+            Cmd::Shown { .. } => "shown",
+            Cmd::Status { .. } => "status",
+            Cmd::Show { .. } => "show",
+            Cmd::TipLine { .. } => "tip_line",
+            Cmd::TakeCardAny { .. } => "take_card_any",
+            Cmd::Setting { .. } => "setting",
+            Cmd::IncludeFolder { .. } => "include_folder",
+            Cmd::ForgetItem { .. } => "forget_item",
+            Cmd::KindLabel { .. } => "kind_label",
+            Cmd::DrainSpool => "drain_spool",
+            Cmd::Shutdown { .. } => "shutdown",
+        }
+    }
+}
+
+/// Where a status-line render's time went, from the request's arrival to the writer's reply. Logged as
+/// `core.tip_line_timing` only when the reply missed [`RENDER_WAIT`], so `AIQ-TIP-LINE-LATE` says why: the writer was
+/// still busy with another command (`queue_ms`, and that command in `before`/`before_ms`), a spool drain ran first
+/// (`spool_ms`), or the render itself was slow (`line_ms`, `presence_ms`). Before (2026-12-17) a late line logged only
+/// `wait_ms=50`, and 455 of 532 late lines on the laptop had no other core line within 3 s to explain them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TipLineTiming {
+    /// Arrival to the writer taking the command off the queue.
+    pub queue_ms: u64,
+    /// The spool drain the writer ran before this command.
+    pub spool_ms: u64,
+    /// `Service::tip_line`: the tip, the quiet line or the trend.
+    pub line_ms: u64,
+    /// The update and prompts-missing files and the presence line.
+    pub presence_ms: u64,
+    /// Arrival to the reply sent.
+    pub total_ms: u64,
+    /// The writer's previous command, and how long it held the writer.
+    pub before: &'static str,
+    pub before_ms: u64,
+}
+
+impl TipLineTiming {
+    /// The reply came after the connection thread's wait: the status line got its stand-in line.
+    pub fn late(&self) -> bool {
+        self.total_ms > RENDER_WAIT.as_millis() as u64
+    }
+
+    /// One `core.tip_line_timing` line when the reply was late; nothing when it came in time.
+    pub fn log(&self, surface: &str) {
+        if self.late() {
+            info!(
+                aiq.surface = surface,
+                queue_ms = self.queue_ms,
+                spool_ms = self.spool_ms,
+                line_ms = self.line_ms,
+                presence_ms = self.presence_ms,
+                total_ms = self.total_ms,
+                before = self.before,
+                before_ms = self.before_ms,
+                "core.tip_line_timing"
+            );
+        }
+    }
+}
+
+/// What the writer knew when it took a command: when, the spool drain it ran first, and its work before that.
+#[derive(Debug, Clone, Copy)]
+pub struct Writer {
+    pub picked: Instant,
+    pub spool_ms: u64,
+    pub before: (&'static str, u64),
+}
+
+/// The writer's answer to a status-line refresh, and where its time went (`TipLineTiming`, logged by the caller).
+pub fn answer_tip_line<C: aiq_domain::clock::Clock>(
+    svc: &mut Service<C>,
+    paths: &Paths,
+    surface: &str,
+    session: Option<&str>,
+    received: Instant,
+    at: Writer,
+    reply: mpsc::Sender<TipLineReply>,
+) -> TipLineTiming {
+    let t = Instant::now();
+    let plain = !svc.switch_on(SETTING_TIP_HIGHLIGHT);
+    let out = svc.tip_line(surface, session);
+    let line_ms = ms(t.elapsed());
+    let t = Instant::now();
+    let (waiting, gaps) = presence_facts(paths, svc);
+    let out = svc.with_presence(out, surface, session, waiting, &gaps);
+    let presence_ms = ms(t.elapsed());
+    // Copilot CLI may name the team's tool (team tips file); it shows only when the line still fits.
+    let tool = match &out {
+        Some(TipLineOut::Full(c)) => {
+            crate::team_tips::load(paths).and_then(|t| crate::team_tips::tool_for_tip(&t, &c.tip_id).map(str::to_owned))
+        }
+        _ => None,
+    };
+    let _ = reply.send(tip_line_reply(out, plain, tool.as_deref()));
+    TipLineTiming {
+        queue_ms: ms(at.picked.saturating_duration_since(received)),
+        spool_ms: at.spool_ms,
+        line_ms,
+        presence_ms,
+        total_ms: ms(received.elapsed()),
+        before: at.before.0,
+        before_ms: at.before.1,
+    }
+}
+
+fn ms(d: Duration) -> u64 {
+    d.as_millis() as u64
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CoreError {
     pub code: &'static str,
@@ -88,6 +206,8 @@ pub enum Cmd {
     TipLine {
         surface: String,
         session: Option<String>,
+        /// When the connection thread read the request: the writer's queue wait is measured from here.
+        received: Instant,
         reply: mpsc::Sender<TipLineReply>,
     },
     TakeCardAny {
@@ -243,6 +363,8 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
     let mut rechecked = std::time::Instant::now();
     // Before the first drain: what the last core was holding goes back into the spool.
     let mut held = HeldKeep::start(paths, counters);
+    // The writer's last piece of work and how long it took, for a late status line's timing (`TipLineTiming`).
+    let mut before: (&'static str, u64) = ("none", 0);
     let shutdown = loop {
         // A prompt waiting for its transcript record is re-read soon, not at the next hook (`Service::held_wait`),
         // whether the core is idle or busy.
@@ -250,9 +372,11 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
         if let Some(w) = wait
             && rechecked.elapsed() >= w
         {
+            let t = Instant::now();
             svc.recheck_held();
             rechecked = std::time::Instant::now();
             held.sync(&svc, counters);
+            before = ("recheck_held", ms(t.elapsed()));
         }
         let cmd = match rx.recv_timeout(wait.unwrap_or(TICK)) {
             Ok(c) => c,
@@ -263,9 +387,12 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
         // A frame a hook spooled while the core was busy (its 20 ms send missed) goes in before the next
         // command, not at the idle tick: steady traffic (a status poll, a busy session) never lets the
         // tick fire, and the spooled prompt would wait behind later ones (Windows runner flake, 2026-11-03).
+        let picked = Instant::now();
+        let kind = cmd.kind();
         if !matches!(cmd, Cmd::DrainSpool) && (paths.spool().exists() || spool::pending(&paths.spool_dir()) > 0) {
             drain_spool(paths, &mut svc, counters, &mut held);
         }
+        let spool_ms = ms(picked.elapsed());
         match cmd {
             Cmd::Ingest { event, trace_id } => svc.ingest(&event, trace_id.as_deref()),
             Cmd::TakeCard { event, trace_id, received, wait_ms, reply } => {
@@ -283,18 +410,9 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
                 }
                 let _ = reply.send(r);
             }
-            Cmd::TipLine { surface, session, reply } => {
-                let plain = !svc.switch_on(SETTING_TIP_HIGHLIGHT);
-                let out = svc.tip_line(&surface, session.as_deref());
-                let (waiting, gaps) = presence_facts(paths, &svc);
-                let out = svc.with_presence(out, &surface, session.as_deref(), waiting, &gaps);
-                // Copilot CLI may name the team's tool (team tips file); it shows only when the line still fits.
-                let tool = match &out {
-                    Some(TipLineOut::Full(c)) => crate::team_tips::load(paths)
-                        .and_then(|t| crate::team_tips::tool_for_tip(&t, &c.tip_id).map(str::to_owned)),
-                    _ => None,
-                };
-                let _ = reply.send(tip_line_reply(out, plain, tool.as_deref()));
+            Cmd::TipLine { surface, session, received, reply } => {
+                let at = Writer { picked, spool_ms, before };
+                answer_tip_line(&mut svc, paths, &surface, session.as_deref(), received, at, reply).log(&surface);
             }
             Cmd::TakeCardAny { surface, received, reply } => {
                 answer_take_card_any(&mut svc, paths, &surface, received, reply)
@@ -347,6 +465,7 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
             Cmd::Shutdown { reply } => break Some(reply),
         }
         held.sync(&svc, counters);
+        before = (kind, ms(picked.elapsed()));
     };
     drop(svc); // closes the store before anyone deletes it
     if let Some(r) = shutdown {
@@ -651,7 +770,7 @@ pub fn dispatch(req: Request, tx: &SyncSender<Cmd>, counters: &Counters, receive
         Request::TipLine { surface, session, .. } => {
             let (rtx, rrx) = mpsc::channel();
             let key = (surface.clone(), session.clone());
-            let r = match tx.try_send(Cmd::TipLine { surface, session, reply: rtx }) {
+            let r = match tx.try_send(Cmd::TipLine { surface, session, received, reply: rtx }) {
                 Ok(()) => rrx.recv_timeout(RENDER_WAIT).ok(),
                 Err(_) => None,
             };
