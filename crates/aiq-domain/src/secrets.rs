@@ -479,10 +479,44 @@ mod tests {
         assert_eq!(redact(&once), (once.clone(), 0), "a second pass changes nothing");
     }
 
-    /// Hook budget (100 ms p95): hostile 256 KB inputs (the hook's stdin cap) must stay linear. Generous
-    /// bound for debug builds on slow CI; a quadratic scan takes seconds here. The fastest of three runs is
-    /// checked: a busy runner only adds time, while a quadratic scan is slow on every run (linux CI once
-    /// measured 598 ms for one `cookie:` run beside the other tests).
+    /// The check behind `hostile_input_stays_fast`: four times the input may take at most about four times as long.
+    /// A linear scan gives 4, a quadratic one 16, and the limit is 8. Runner speed cancels out of the ratio, so a slow
+    /// runner can't fail it, while a quadratic scan fails on every runner. `time_at(len, i)` is called for both sizes
+    /// in turn, five times, and the fastest of each is kept, so a burst of load slows both sizes alike or neither.
+    /// Times under `TOO_SMALL` pass as they are: too short to matter, and too short for a steady ratio.
+    fn grows_linearly(time_at: impl Fn(usize) -> std::time::Duration, n: usize) -> Result<(), String> {
+        const TOO_SMALL: std::time::Duration = std::time::Duration::from_millis(50);
+        let (mut small, mut full) = (std::time::Duration::MAX, std::time::Duration::MAX);
+        for _ in 0..5 {
+            small = small.min(time_at(n / 4));
+            full = full.min(time_at(n));
+        }
+        if full <= TOO_SMALL || full.as_secs_f64() < 8.0 * small.as_secs_f64() {
+            Ok(())
+        } else {
+            Err(format!("{small:?} at {} bytes, {full:?} at {n}", n / 4))
+        }
+    }
+
+    #[test]
+    fn the_linear_check_fails_a_quadratic_scan_and_passes_a_slow_runner() {
+        use std::time::Duration;
+        let linear = |ms_per_kb: f64| move |n: usize| Duration::from_secs_f64(ms_per_kb * n as f64 / 1024.0 / 1000.0);
+        let quadratic = |n: usize| Duration::from_secs_f64((n as f64 / 1024.0).powi(2) / 1000.0 / 100.0);
+        let n = 256 * 1024;
+        // Main bdbc237, linux CI (2026-12-17): `://u:` measured 523 ms at 256 KB, linear (65, 122, 240, 479 ms for
+        // 64 to 512 KB on a dev container). The old check (under 500 ms) failed that runner; this one passes it, and
+        // a runner twice slower again.
+        assert!(linear(523.0 / 256.0)(n) > Duration::from_millis(500), "the old check failed this");
+        assert_eq!(grows_linearly(linear(523.0 / 256.0), n), Ok(()));
+        assert_eq!(grows_linearly(linear(2.0 * 523.0 / 256.0), n), Ok(()));
+        assert!(grows_linearly(quadratic, n).is_err(), "a quadratic scan fails");
+        assert_eq!(grows_linearly(|_| Duration::from_millis(3), n), Ok(()), "too short to matter");
+    }
+
+    /// Hook budget (100 ms p95): the hook redacts up to 256 KB (`4 * MAX_PROMPT_BYTES`), so hostile 256 KB inputs
+    /// must stay linear (release build: 44 ms at most, measured 2026-12-17). It checks how time grows, not a time: a fixed 500 ms bound in a debug build measured the
+    /// runner, and failed linux CI twice (`cookie:` 598 ms, `://u:` 523 ms) with every input linear (DC-219).
     #[test]
     fn hostile_input_stays_fast() {
         let n = 256 * 1024;
@@ -502,16 +536,16 @@ mod tests {
             "a.~",
             "SG.aaaa",
         ] {
-            let s = unit.repeat(n / unit.len());
-            let fastest = (0..3)
-                .map(|_| {
-                    let t = std::time::Instant::now();
-                    let _ = redact(&s);
-                    t.elapsed()
-                })
-                .min()
-                .unwrap();
-            assert!(fastest.as_millis() < 500, "{unit}: {fastest:?}");
+            let (full, small) = (unit.repeat(n / unit.len()), unit.repeat(n / 4 / unit.len()));
+            let time_at = |len: usize| {
+                let s = if len == n { &full } else { &small };
+                let t = std::time::Instant::now();
+                let _ = redact(s);
+                t.elapsed()
+            };
+            if let Err(e) = grows_linearly(time_at, n) {
+                panic!("{unit}: not linear: {e}");
+            }
         }
     }
 

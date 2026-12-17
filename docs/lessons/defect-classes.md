@@ -4048,7 +4048,7 @@ an area, read its rows here: they are what earlier work knew and left.
   Windows job had already widened to 200 ms; nothing checked AIQ's own part, the figure `aiq status` holds to 100 ms
   (`HOOK_BUDGET_MS`, gate G1).
 - **Sweep:** every test that asserts a time: `crates/aiq/tests/e2e.rs` (this one), `hostile_input_stays_fast`
-  (one call per input, now the fastest of three), `items_are_capped_counts_exact_and_read_is_fast` (p95 of 10 reads
+  (one call per input, then the fastest of three; that was not enough, see the reopening below), `items_are_capped_counts_exact_and_read_is_fast` (p95 of 10 reads
   against 600 ms, 4 times the 150 ms design budget) and `guess_and_decision_fit_the_budget_with_5000_judgments`
   (`crates/aiq-core/tests/next_rung.rs`, p95 of 20 against 2,000 ms; Linux CI measured 728 ms, Windows 146 ms)
   have wide margins and no failure in the 46 failed rust runs read, `accepted(no failure measured, margins 3 to 4 times)`.
@@ -4064,3 +4064,15 @@ an area, read its rows here: they are what earlier work knew and left.
   `hostile_input_stays_fast` checks the fastest of three runs.
 - **Rule:** a speed check takes the best of a few rounds, because noise only adds time and a regression is slow every
   time; and it checks AIQ's own part, timed inside the process, against the budget of record, unwidened.
+- **Reopened 2026-12-17:** main bdbc237, linux CI (job 153960622689): `hostile_input_stays_fast` measured 523 ms for
+  `://u:` against 500 ms, the fastest of three runs, so the release draft was refused. Measured on a dev container,
+  debug build, fastest of three: every input is linear (`://u:` 65, 122, 240, 479 ms for 64 to 512 KB; 22 ms at 256 KB
+  in release). The test was right that nothing was quadratic and wrong to read a fixed time in a debug build: that
+  measures the runner, which was about twice slower. Fastest-of-three only removes bursts, not a slow machine.
+  Control: the test now checks how time grows, not a time: 256 KB may take at most 8 times as long as 64 KB (linear 4,
+  quadratic 16), each size timed five times in turn and the fastest kept, and times under 50 ms pass.
+  `the_linear_check_fails_a_quadratic_scan_and_passes_a_slow_runner` plants a quadratic scan (fails) and the CI
+  runner's measured linear time (the old check fails it, the new one passes, also at twice slower). Under 8 busy loops
+  on 4 cores, 6 of 6 runs passed; a 2-to-1 ratio with a 3 limit, tried first, failed 1 of 3 there.
+- **Rule (added):** a speed check in a debug build checks growth or a ratio, never a fixed time; a fixed time belongs
+  only to a release build measured against the budget of record.
