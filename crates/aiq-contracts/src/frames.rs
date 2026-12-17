@@ -71,6 +71,12 @@ pub enum Request {
         token: String,
         event_id: String,
     },
+    /// Is a core running? Answered by the core's connection thread with an `OkReply`, never queued for the writer:
+    /// Home asks every 15 s, and a full `Status` there held the writer up to 18 s, so Copilot's status line drew late
+    /// (2026-12-17, laptop on 0.1.103).
+    Ping {
+        token: String,
+    },
     /// The person's answer to a tip (coaching-from-rungs D8): `card_id` names the card, or `tip_id` the tip.
     TipFeedback {
         token: String,
@@ -107,6 +113,7 @@ impl Request {
             | Request::TakeCard { token, .. }
             | Request::Shown { token, .. }
             | Request::Status { token }
+            | Request::Ping { token }
             | Request::Show { token, .. }
             | Request::TipLine { token, .. }
             | Request::TakeCardAny { token, .. }

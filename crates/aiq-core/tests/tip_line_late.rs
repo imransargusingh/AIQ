@@ -88,3 +88,20 @@ fn other_surfaces_get_no_stand_in_line() {
     let r = ask(&tx, &c, "vscode", "late-vscode");
     assert_eq!(r, TipLineReply::default(), "only the Copilot status line promises a line (design presence)");
 }
+
+/// Home asks "is a core running?" every 15 s. It used to ask with a full `Status`, which runs on the writer and held
+/// it for up to 18 s (2026-12-17, laptop on 0.1.103: seven status-line refreshes queued 4.5 to 15 s behind one
+/// `status`). The liveness check is answered by the connection thread and never queues work for the writer.
+#[test]
+fn a_liveness_ping_is_answered_without_the_writer() {
+    let c = Counters::default();
+    let (tx, rx) = mpsc::sync_channel::<Cmd>(1); // a writer that never reads: busy for good
+    let t0 = Instant::now();
+    let r = dispatch(Request::Ping { token: "t".into() }, &tx, &c, Instant::now());
+    assert!(t0.elapsed() < RENDER_WAIT, "answered at once, not after a wait");
+    match r {
+        Dispatch::Reply(l) => assert!(l.contains("\"ok\":true"), "{l}"),
+        other => panic!("{other:?}"),
+    }
+    assert!(rx.try_recv().is_err(), "nothing was queued for the writer");
+}

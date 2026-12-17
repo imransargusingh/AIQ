@@ -982,8 +982,7 @@ pub fn snapshot(paths: &Paths, pack: &PackV1, now: Now) -> Snapshot {
 
 /// The core answers a status request within `timeout`.
 pub fn core_answers(paths: &Paths, timeout: std::time::Duration) -> bool {
-    use aiq_contracts::frames::Request;
-    aiq_core::control::ask(paths, timeout, |token| Request::Status { token }).is_some()
+    aiq_core::control::core_answers(paths, timeout)
 }
 
 /// Fill `status.core` by asking the core, with a short timeout (the window must not wait on it).

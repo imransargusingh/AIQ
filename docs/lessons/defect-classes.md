@@ -95,6 +95,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-59 | DC-202 | Two rung rules wait for a prompt change. Directed and Delegated are told apart by the model's F4 and F13, which it answers alike in 87 of 96 recorded answers; 7 of 10 golden cases labelled Directed are placed Delegated. And "not checked" is one answer, so a "no" that only means no check was visible fails a rung at 0.6: the review asks for three answers (shown checked, shown used unchecked, not shown) and to count only "shown used unchecked". Both need new recordings from a signed-in computer. | A person whose work is Directed is shown Delegated and coached toward Orchestrated, or a task is dropped to Assisted for a check AIQ could not see. |
 | P-60 | DC-203 | The milestone replay still compares tasks read under different rules: r4, r5 and j10 were read into the last 60 days only, so a kind whose work never changed can show a move across the line where the re-read stopped. The hold rule and the dated record keep such a move from being backdated or said on one day's luck, but a move that holds 10 days across that line is still awarded. Carrying the rule versions on each task and never comparing across them is not built. | AIQ changes how it reads a kind of task and re-reads only the newest tasks: that kind can show "moved up" with no change in the work. |
 | P-62 | DC-208 | The sync folder is plain JSON and never pruned: 47.4 MB on the laptop after 20 days, where the design expected about 0.2 MB a day. A computer that joins late reads every file from the first. | A long-used computer's disk fills, or a computer that joins after months takes hours to catch up. |
+| P-64 | DC-220 | A status-line refresh after a turn end can still rebuild the coaching cache itself (the milestone note reads it), 1.5 to 4.7 s on the writer: about 12 times in two days on the laptop, and once (1,818 ms) in the first timing lines. Fixing it changes when a milestone note is said. | A milestone lands while Copilot runs: the line stays the last one for a few seconds and the hooks spool. |
 
 ---
 
@@ -4064,3 +4065,29 @@ an area, read its rows here: they are what earlier work knew and left.
   `hostile_input_stays_fast` checks the fastest of three runs.
 - **Rule:** a speed check takes the best of a few rounds, because noise only adds time and a regression is slow every
   time; and it checks AIQ's own part, timed inside the process, against the budget of record, unwidened.
+
+### DC-220 — A cheap question answered by the busy worker
+- **Signature:** 2026-12-17, laptop on 0.1.102 and 0.1.103. Copilot's status line drew late (`AIQ-TIP-LINE-LATE`) 532
+  times in two days, up to 28% of an hour's refreshes, while the line itself took 0 to 4 ms to render and 455 of the late
+  ones had no other core log line within 3 s. The timing line added in #445 (`core.tip_line_timing`) showed it at once:
+  seven refreshes queued 4.5 to 15 s behind one `status` command that held the writer for 18,350 ms; other `status`
+  commands took 78 to 537 ms, each one longer than the 50 ms render wait.
+- **Cause:** Home asks "is a core running?" every 15 s (`with_core`, and `aiq` CLI's `ensure_core`), and asked it with
+  a full `Status`. `Status` runs on the one writer thread: it rebuilds the coaching cache when it is stale (1.5 s and
+  up) and counts across the whole store. Every status-line refresh that arrived meanwhile waited behind it.
+- **Why it survives:** liveness and the full status shared one request, so the cheap question paid the full price, on
+  the thread every renderer waits on. The late warning logged only `wait_ms=50`, so nothing named the command ahead of
+  the refresh. Home's milestones also leaned on that `Status` as a side effect: the coaching-cache build is what stores
+  the milestone record Home reads.
+- **Sweep:** every `Request::Status` sender: Home's `core_answers` (every 15 s, now `Ping`), the CLI's `ensure_core` (now
+  `Ping`), `aiq status` and `aiq check` (want the counters, keep `Status`, run by hand), `aiq export` (through
+  `core_answers`, now `Ping`). Other work that can hold the writer while a renderer waits: the coaching-cache rebuild
+  inside a status-line refresh after a turn end `open(P-64)`.
+- **Control (tests):** `a_liveness_ping_is_answered_without_the_writer` (crates/aiq-core/tests/tip_line_late.rs): a
+  `Ping` gets its answer at once from a writer that never reads, and nothing is queued for it.
+  `the_idle_tick_keeps_homes_milestone_record_current` (crates/aiq-core/tests/milestone_note.rs): with Home no longer
+  asking for `Status`, the writer's idle tick stores the record. `home_starts_one_core_and_never_a_second`
+  (crates/aiq/tests/keep_core.rs) runs `core_answers` against a real core. An older core that does not know `Ping`
+  sends nothing back, and `core_answers` asks it for `Status` once more.
+- **Rule:** a question that only needs "are you there?" is answered by the thread that took the connection, never
+  queued for the worker that renderers wait on; and a late warning names what was ahead of it.
