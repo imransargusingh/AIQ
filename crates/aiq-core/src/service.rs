@@ -3238,6 +3238,20 @@ impl<C: Clock> Service<C> {
         let now = self.clock.now().utc_ms;
         self.engine.prune(now);
     }
+
+    /// The writer's idle tick (nothing asked for 30 s): prune, end stale waits, and bring the coaching cache and the
+    /// milestone record Home reads up to date. Home used to ask for a full `status` every 15 s, which rebuilt the cache
+    /// as a side effect and held the writer for up to 18 s (2026-12-17); it now only pings, so the rebuild happens
+    /// here, when no status line or hook is waiting.
+    pub fn on_idle(&mut self) {
+        self.prune();
+        if let Err(e) = self.expire_stale() {
+            self.counters.inc(e.code);
+        }
+        if let Err(e) = self.coach_cache() {
+            self.fail(e);
+        }
+    }
 }
 
 /// At most `max` bytes, cut on a character boundary.

@@ -309,3 +309,18 @@ fn copilot_status_line_says_a_sign_in_the_hourly_check_found_signed_out() {
     h.prompt("copilot-cli", "cp", "and the retry path");
     assert!(!matches!(h.cp_turn_end("cp"), Some(TipLineOut::Notice(_))), "signed in again: the check clears it");
 }
+
+/// Home's milestones are the record the core stores at each coaching-cache build. Home used to keep it current by
+/// asking the core for a full `status` every 15 s, which held the writer for up to 18 s and made Copilot's status line
+/// draw late (2026-12-17). Home now only pings, so the writer's idle tick brings the record up to date.
+#[test]
+fn the_idle_tick_keeps_homes_milestone_record_current() {
+    let mut h = H::new();
+    h.reach_delegated();
+    let s = Store::open(&h.path).unwrap();
+    let before = aiq_core::coaching::read_milestone_record(&s).unwrap().map(|(m, _)| m.len()).unwrap_or(0);
+    assert_eq!(before, 0, "nothing has built the cache since the analyses landed");
+    h.svc.on_idle();
+    let (entries, _) = aiq_core::coaching::read_milestone_record(&s).unwrap().expect("stored at the idle tick");
+    assert!(entries.iter().any(|m| m.task_type == "tests" && m.rung == 3), "{entries:?}");
+}

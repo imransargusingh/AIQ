@@ -457,10 +457,7 @@ fn writer_loop(mut svc: Service<SystemClock>, rx: Receiver<Cmd>, paths: &Paths, 
             }
             Cmd::DrainSpool => {
                 drain_spool(paths, &mut svc, counters, &mut held);
-                svc.prune();
-                if let Err(e) = svc.expire_stale() {
-                    counters.inc(e.code);
-                }
+                svc.on_idle();
             }
             Cmd::Shutdown { reply } => break Some(reply),
         }
@@ -759,6 +756,8 @@ pub fn dispatch(req: Request, tx: &SyncSender<Cmd>, counters: &Counters, receive
             };
             Dispatch::Reply(to_line(&card))
         }
+        // The connection thread answers: a liveness check never waits behind, or holds up, the writer.
+        Request::Ping { .. } => Dispatch::Reply(to_line(&OkReply { ok: true, message: None })),
         Request::Status { .. } => {
             ask(tx, |reply| Cmd::Status { reply }).map_or(Dispatch::NoReply, |s| Dispatch::Reply(to_line(&s)))
         }

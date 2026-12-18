@@ -45,7 +45,7 @@ fn ask_core(paths: &Paths, req: impl FnOnce(String) -> Request) -> Option<String
 
 /// Reach the core, starting it if needed (CLI only; never on the hook path).
 fn ensure_core(paths: &Paths) -> bool {
-    if ask_core(paths, |token| Request::Status { token }).is_some() {
+    if aiq_core::control::core_answers(paths, CLI_TIMEOUT) {
         return true;
     }
     let _ = paths.ensure_dirs();
@@ -54,7 +54,7 @@ fn ensure_core(paths: &Paths) -> bool {
     }
     let deadline = Instant::now() + Duration::from_secs(3);
     while Instant::now() < deadline {
-        if ask_core(paths, |token| Request::Status { token }).is_some() {
+        if aiq_core::control::core_answers(paths, CLI_TIMEOUT) {
             return true;
         }
         std::thread::sleep(Duration::from_millis(50));

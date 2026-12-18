@@ -12,6 +12,13 @@ pub fn ask(paths: &Paths, timeout: Duration, req: impl FnOnce(String) -> Request
     ipc::request(paths, &frame, true, timeout).ok().flatten()
 }
 
+/// A core is running and answers within `timeout`. Asks with `Ping`, which the core answers without its writer; an
+/// older core (before 0.1.104) does not know `Ping` and sends nothing back, so it is asked for `Status` once more.
+pub fn core_answers(paths: &Paths, timeout: Duration) -> bool {
+    ask(paths, timeout, |token| Request::Ping { token }).is_some()
+        || ask(paths, timeout, |token| Request::Status { token }).is_some()
+}
+
 /// Paused is the flag file: hooks and the status line read it without the core.
 pub fn is_paused(paths: &Paths) -> bool {
     paths.pause_flag().exists()

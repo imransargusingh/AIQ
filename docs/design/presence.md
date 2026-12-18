@@ -62,7 +62,10 @@ warning. Only Copilot's status line gets this; other surfaces keep the empty rep
 `core.tip_line_timing` line for that refresh: `queue_ms` (arrival to the writer taking it), `spool_ms` (a spool drain
 first), `line_ms` and `presence_ms` (the render), `total_ms`, and the command it was busy with before (`before`,
 `before_ms`). Added 2026-12-17: the laptop logged 532 late refreshes in two days, up to 28% of an hour's, and 455 had no
-other core line within 3 s to say why. Still blank: the whole request
+other core line within 3 s to say why. The first timing lines (0.1.103, 2026-12-17) named the command ahead: Home's
+"is a core running?" check, every 15 s, was a full `status` on the writer (78 ms to 18 s). It is now a `Ping` that the
+connection thread answers without the writer (DC-220), and the writer's idle tick keeps the coaching cache and Home's
+milestone record current instead. Still blank: the whole request
 missing `aiq-statusline.exe`'s own 80 ms budget (core not reachable in time), which only that exe can change.
 
 Claude Code's turn end works the other way: the Stop hook waits 55 ms in all, and the core says a line only for a
