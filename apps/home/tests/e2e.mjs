@@ -3311,6 +3311,30 @@ await test("prompt check: opens from the sidebar's Connected line and Ctrl K on 
   await page.context().close();
 });
 
+// Imran 2026-12-23: users saw two vertical scroll bars on the Rung guide. The window fills with the app shell and
+// only <main> (and the sidebar) scroll, so the document itself must never scroll. The cause was screen-reader-only
+// text (.sr, position:absolute with no offsets) left at its place in the long page, outside <main>'s scroll box,
+// which stretched the whole window. Every page, narrow and wide, light and dark.
+await test("one scroll bar: the window never scrolls, only main does, on every page at every size", async () => {
+  for (const theme of [undefined, "dark"]) {
+    for (const [width, height] of [[1600, 900], [1280, 800], [1100, 700], [900, 700], [700, 600]]) {
+      for (const [id] of [...pages, ["kind/code_change/tests"]]) {
+        for (const fixture of ["progress", "full"]) {
+          const page = await open(fixture, { theme, hash: `#${id}`, width, height });
+          await page.waitForSelector("main h1");
+          const doc = await page.evaluate(() => {
+            const e = document.scrollingElement;
+            return { scroll: e.scrollHeight, view: e.clientHeight, wide: e.scrollWidth, across: e.clientWidth };
+          });
+          assert.ok(doc.scroll <= doc.view, `${fixture} #${id} ${width}x${height} ${theme ?? "light"}: window scrolls ${doc.scroll} > ${doc.view}`);
+          assert.ok(doc.wide <= doc.across, `${fixture} #${id} ${width}x${height} ${theme ?? "light"}: window scrolls sideways ${doc.wide} > ${doc.across}`);
+          await page.context().close();
+        }
+      }
+    }
+  }
+});
+
 await browser.close();
 server.close();
 const failed = results.filter((r) => r[1] !== "pass").length;

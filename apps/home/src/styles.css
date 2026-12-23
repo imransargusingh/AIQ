@@ -240,7 +240,9 @@ dialog.pal-dlg{margin-top:14vh;width:min(560px,calc(100% - 32px))}
 .pal li.act{background:color-mix(in srgb,var(--primary) 12%,var(--surface));box-shadow:inset 3px 0 var(--primary)}
 @media (max-width:900px){ .shell{grid-template-columns:150px minmax(0,1fr)} nav.side .foot{display:none} .top{grid-template-columns:1fr} .page{padding:var(--s5)} }
 a.meta,.meta a{display:inline-flex;align-items:center;min-height:24px;color:var(--primary)}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+/* Screen-reader-only text. Pinned to its box's top-left (top:0;left:0): left at its place in a long page it sat below
+   <main>'s scroll box and stretched the window, so users saw a second scroll bar (DC-221). */
+.sr{position:absolute;top:0;left:0;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 
 /* App shell additions (not in the mockup): the window is the app, so the shell fills it. */
 html,body,#root{height:100%}
