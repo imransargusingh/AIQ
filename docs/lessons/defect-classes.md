@@ -4091,3 +4091,23 @@ an area, read its rows here: they are what earlier work knew and left.
   sends nothing back, and `core_answers` asks it for `Status` once more.
 - **Rule:** a question that only needs "are you there?" is answered by the thread that took the connection, never
   queued for the worker that renderers wait on; and a late warning names what was ahead of it.
+
+### DC-221 — Hidden text that stretches the window past the app's own scroll box
+- **Signature:** 2026-12-23, Imran: users saw two vertical scroll bars on the Rung guide. Measured in the Home build at
+  1280x800: the window scrolled to 1,046 px over an 800 px view while `<main>` scrolled too, so two bars showed side by
+  side. Home, Tasks, Habits and tips and Settings did the same (1,165 px) at most sizes; only very wide windows escaped.
+- **Cause:** the window is the app shell and only `<main>` and the sidebar scroll (`.app main{overflow:auto}`). The
+  screen-reader-only class `.sr` was `position:absolute` with no offsets, so each such span stayed at its place in the
+  long page. No element between it and the window is positioned, so its box belonged to the window, not to `<main>`:
+  a hidden label low in the Rung guide (the step names) or Home's live status line pushed the window's height past the
+  screen.
+- **Why it survives:** the text is 1 px and clipped, so nothing looks wrong in a screenshot of `<main>`, and every
+  e2e check reads inside `<main>`. Full-page screenshots hid it too: they grow to fit the window's height.
+- **Sweep:** every `position:absolute` / `fixed` rule in apps/home/src/styles.css. The chart labels (`.lc-*`, `.km-*`,
+  `.dv-axis`) sit in positioned plots and get their offsets inline; the tour (`.tour-spot`, `.tour-pop`) is fixed with
+  offsets set by script. `.sr` was the only box left at its static place. The test covers every page, so a new one fails.
+- **Control (tests):** `one scroll bar: the window never scrolls, only main does, on every page at every size`
+  (apps/home/tests/e2e.mjs): every page and a Kind's page, two snapshots, five window sizes from 700x600 to 1600x900,
+  light and dark; the window's scroll height and width must fit its view. It fails on the old `.sr` at Home 1600x900.
+- **Rule:** in an app whose shell fills the window, nothing may size the window: hidden or absolute boxes are pinned to
+  a box inside the scroll area, and a test reads the window's own scroll size on every page.
