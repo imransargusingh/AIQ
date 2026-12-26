@@ -855,9 +855,20 @@ pub fn queue<'a>(
 /// How long another computer may stay silent and still keep analyzing the sessions both computers hold (DC-095).
 pub const ELSEWHERE_HEARD_WITHIN_MS: i64 = 14 * DAY_MS;
 
+/// This computer's copy of a task holds more prompts than another computer's analysis read, one of them unread there:
+/// the task grew here, and the other copy can't see the new prompts. Not "the prompts differ" (`members_changed`): two
+/// copies of one session that differ either way then each redid the other's analysis, for good (DC-222, Devbox and
+/// laptop, 12-25: three imported tasks analyzed ~1,100 times each). A strictly larger copy wins, so the other leaves it.
+fn grew_here(t: &TaskRow, j: &JudgmentRow) -> bool {
+    let v: serde_json::Value = serde_json::from_str(&j.read).unwrap_or_default();
+    let Some(keys) = v.get("keys").and_then(serde_json::Value::as_array) else { return false };
+    let read: HashSet<&str> = keys.iter().filter_map(serde_json::Value::as_str).collect();
+    t.members.len() > read.len() && t.members.iter().any(|(k, _)| !read.contains(k.as_str()))
+}
+
 /// The queue as this computer runs it: [`queue`] without the tasks another computer analyzes (a session copied to
 /// both computers has the same task ids on each, so both would pay for it). A task that grew here since that
-/// analysis is still this computer's to analyze: the other copy can't see its new prompts.
+/// analysis is still this computer's to analyze (`grew_here`).
 pub fn queue_here<'a>(
     store: &Store,
     tasks: &'a [TaskRow],
@@ -870,7 +881,7 @@ pub fn queue_here<'a>(
     let elsewhere = store.analyzed_elsewhere(now_ms - ELSEWHERE_HEARD_WITHIN_MS).unwrap_or_default();
     queue(tasks, judged, calls, now_ms, idle_gap_ms, only)
         .into_iter()
-        .filter(|t| !elsewhere.contains(&t.task_id) || judged.get(&t.task_id).is_some_and(|j| members_changed(t, j)))
+        .filter(|t| !elsewhere.contains(&t.task_id) || judged.get(&t.task_id).is_some_and(|j| grew_here(t, j)))
         .collect()
 }
 
@@ -5045,6 +5056,106 @@ mod tests {
         e.store.insert_judgment(&again).unwrap();
         let judged = e.store.current_judgments().unwrap();
         assert!(ids(queue_here(&e.store, &tasks, &judged, &[], NOW, gap, None)).contains(&id), "its own, outdated");
+    }
+
+    /// DC-222: one Copilot session copied to two computers, a shorter copy on the Devbox. Each computer took the other's
+    /// newer analysis for stale because it read other prompts than its own copy holds, analyzed the task again, and
+    /// synced that back: three imported tasks went to the model ~1,100 times each (laptop store, 12-25). Only a copy with
+    /// more prompts than the other analysis read takes the task back, so the two settle after at most one more analysis.
+    #[test]
+    fn two_copies_of_a_session_on_two_computers_settle_instead_of_analyzing_each_other_forever() {
+        let mut e = env();
+        // This computer's copy: two prompts in one task.
+        let ev = |kind: &str, at: i64, text: Option<&str>| ImportedEvent {
+            kind: kind.into(),
+            ts_utc_ms: Some(at),
+            text: text.map(str::to_owned),
+            actions: None,
+            mode: None,
+        };
+        let at = NOW - 10 * DAY_MS;
+        e.store
+            .put_import_session(
+                "run2",
+                &ImportedSession {
+                    tool: "copilot-cli".into(),
+                    source_session_id: "cs".into(),
+                    source_mtime_ms: 2,
+                    folder: "/repo".into(),
+                    started_utc_ms: Some(at),
+                    human_turns: 2,
+                    non_interactive: None,
+                    template_key: None,
+                    outcome: "imported".into(),
+                    why: String::new(),
+                    client: None,
+                    events: vec![
+                        ev("prompt", at, Some("migrate the config loader")),
+                        ev("stop", at + MIN, None),
+                        ev("prompt", at + 2 * MIN, Some("now update the docs too")),
+                        ev("stop", at + 3 * MIN, None),
+                    ],
+                },
+            )
+            .unwrap();
+        let judge = Fake::ok(2);
+        go(&e, &judge, &judge, None);
+        let id = "import:copilot-cli:cs:0";
+        let mine = e.store.current_judgments().unwrap()[id].clone();
+        let pack = aiq_core::pack::parse(aiq_core::pack::BUNDLED_TOML).unwrap();
+        let tasks = aiq_home::own_tasks(&e.store, &pack, 0).unwrap();
+        assert_eq!(tasks.iter().find(|t| t.task_id == id).unwrap().members.len(), 2);
+        e.store
+            .raw()
+            .execute("INSERT INTO sync_applied (peer, seq, rows, utc_ms) VALUES ('devbox', 1, 1, ?1)", [NOW])
+            .unwrap();
+        let gap = pack.idle_gap_min as i64 * 60_000;
+        let mut n = 0;
+        // The Devbox's analysis arrives by sync, newer, at today's versions, having read the keys given.
+        let mut theirs = |keys: &[&str]| {
+            n += 1;
+            let mut read: Value = serde_json::from_str(&mine.read).unwrap();
+            read["keys"] = json!(keys);
+            read["prompts"] = json!(keys.len());
+            let row = JudgmentRow {
+                judgment_id: format!("devbox-{n}"),
+                judged_utc_ms: mine.judged_utc_ms + n,
+                read: read.to_string(),
+                ..mine.clone()
+            };
+            // As sync writes it: a row whose `computer` names the Devbox (judgments are append-only).
+            e.store.insert_judgment(&row).unwrap();
+            let db = e.store.raw();
+            let cols: Vec<String> = db
+                .prepare("SELECT name FROM pragma_table_info('judgment')")
+                .unwrap()
+                .query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .filter(|c| !["judgment_id", "computer"].contains(&c.as_str()))
+                .collect();
+            let cols = cols.join(", ");
+            db.execute(
+                &format!(
+                    "INSERT INTO judgment (judgment_id, computer, {cols})
+                     SELECT judgment_id || '-synced', 'devbox', {cols} FROM judgment WHERE judgment_id = ?1"
+                ),
+                [&row.judgment_id],
+            )
+            .unwrap();
+            let judged = e.store.current_judgments().unwrap();
+            queue_here(&e.store, &tasks, &judged, &[], NOW, gap, None).iter().any(|t| t.task_id == id)
+        };
+        // The Devbox's copy is longer (it read a prompt this copy lacks): its analysis stands. Before DC-222 this
+        // computer analyzed again, and the Devbox then did the same on its shorter copy, for good.
+        let longer = theirs(&[id, "import:copilot-cli:cs:2", "import:copilot-cli:cs:4"]);
+        assert!(!longer, "a fuller copy elsewhere keeps the task");
+        // Same count, other prompts: neither copy is fuller, so neither takes it back (no ping-pong either way).
+        assert!(!theirs(&[id, "import:copilot-cli:cs:9"]), "copies that differ but are not larger stay settled");
+        // The same prompts this computer read: nothing new here.
+        assert!(!theirs(&[id, "import:copilot-cli:cs:2"]), "same prompts");
+        // The Devbox's copy is shorter: this computer holds a prompt it never read, so the task grew here.
+        assert!(theirs(&[id]), "a prompt the other copy can't see is analyzed here");
     }
 
     #[test]
