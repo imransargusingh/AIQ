@@ -115,6 +115,20 @@ def main():
                 if r.returncode != 0:
                     sys.exit(f"aiq hook {event} failed: {r.stdout}{r.stderr}")
             time.sleep(1)
+        # A Copilot CLI /fleet session: the person's prompt, then the agent's own "finished" notice in the same
+        # session. The notice is not typed, so it counts nowhere; from store format 16 it is noted in agent_activity
+        # (time and kind only). Older releases set it aside and keep no row.
+        fleet = "a1b2c3d4-4040-446f-ab83-9bed2f4ecfb0"
+        for event, payload in (
+            ("userPromptSubmitted", {"prompt": "You are now in fleet mode. Dispatch sub-agents to finish the plan."}),
+            ("agentStop", {"stopReason": "end_turn"}),
+            ("userPromptSubmitted", {"prompt": '<system_notification> Agent "slice" has finished processing and is now idle.'}),
+        ):
+            payload.update({"sessionId": fleet, "cwd": "/seed/fleet", "timestamp": int(time.time() * 1000)})
+            r = run("hook", "copilot", event, input=json.dumps(payload))
+            if r.returncode != 0:
+                sys.exit(f"aiq hook copilot {event} failed: {r.stdout}{r.stderr}")
+            time.sleep(1)
         for name, value in (("daily-cap", "3"), ("tip-highlight", "off")):
             run("config", "set", name, value)
         time.sleep(2)
@@ -127,6 +141,8 @@ def main():
     prompts = db.execute("SELECT count(*) FROM content").fetchone()[0]
     if prompts < 3:
         sys.exit(f"only {prompts} live prompts stored: the hooks did not reach the core")
+    if version >= 16 and db.execute("SELECT count(*) FROM agent_activity").fetchone()[0] < 1:
+        sys.exit("no agent_activity row: the fleet notice did not reach the core")
     made = run("version").stdout.strip()
     lines = [f"-- Written by `{made}` (crates/aiq-store/tests/fixtures/stores/make.py). Store format {version}. Made-up data."]
     # The dump writes each table with its rows in name order, so a row can come before the table its key names.
