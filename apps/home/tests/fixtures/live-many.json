@@ -861,7 +861,7 @@
     "turn_ends": 24,
     "imported_sessions": 0,
     "imported_events": 0,
-    "store_bytes": 339968,
+    "store_bytes": 348160,
     "items": [
       {
         "event_id": "019000020007-0000-7000-8000-000000000000",
@@ -2735,6 +2735,7 @@
       "last_ms": 1793534370000,
       "prompts": 4,
       "working": true,
+      "agent_ms": null,
       "job": "code_change",
       "task_type": "fix_bug",
       "steps": [
@@ -2781,6 +2782,7 @@
       "last_ms": 1793534340000,
       "prompts": 5,
       "working": true,
+      "agent_ms": null,
       "job": "write_doc",
       "task_type": "spec",
       "steps": [
@@ -2842,6 +2844,7 @@
       "last_ms": 1793534040000,
       "prompts": 1,
       "working": false,
+      "agent_ms": null,
       "job": "code_change",
       "task_type": "tests",
       "steps": [

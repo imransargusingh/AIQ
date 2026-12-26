@@ -808,7 +808,7 @@
     "turn_ends": 20,
     "imported_sessions": 0,
     "imported_events": 0,
-    "store_bytes": 339968,
+    "store_bytes": 348160,
     "items": [
       {
         "event_id": "019000010012-0000-7000-8000-000000000000",
@@ -2602,6 +2602,7 @@
       "last_ms": 1793534340000,
       "prompts": 5,
       "working": true,
+      "agent_ms": null,
       "job": "write_doc",
       "task_type": "spec",
       "steps": [
