@@ -1911,7 +1911,7 @@ an area, read its rows here: they are what earlier work knew and left.
   `aiq analyze --dry-run` and `--versions`). Home's "waiting" count counts only tasks with no analysis at all, so it
   is not affected. Accuracy checks are each computer's own and are not synced.
 - **Control (build):** `Store::analyzed_elsewhere` lists the tasks whose newest analysis another computer wrote,
-  while that computer still syncs. `judge::queue_here` leaves those tasks to it, unless the task grew here (the other
+  while that computer still syncs. `judge::queue_here` leaves those tasks to it, unless the task grew here (DC-222; the other
   copy can't see the new prompts). A computer silent for 14 days (`ELSEWHERE_HEARD_WITHIN_MS`) hands its tasks
   back. After one sync both stores agree on the newest analysis, so a version change is redone by one computer.
 - **Not covered:** two computers that analyze the same new task before either syncs still both pay once. Neither
@@ -4111,3 +4111,24 @@ an area, read its rows here: they are what earlier work knew and left.
   light and dark; the window's scroll height and width must fit its view. It fails on the old `.sr` at Home 1600x900.
 - **Rule:** in an app whose shell fills the window, nothing may size the window: hidden or absolute boxes are pinned to
   a box inside the scroll area, and a test reads the window's own scroll size on every page.
+
+### DC-222 — Two copies that each call the other's analysis stale
+- **Signature:** 2026-12-26, laptop store (read-only, synced rows from Devbox CPC-imran-SJZWD). Three imported Copilot
+  tasks were analyzed again every 10 to 30 minutes, the laptop and the Devbox in strict turn: 529 to 570 analyses per
+  task per computer, about 1,100 per task since j11 (12-12), two judge calls each, all ok. The Devbox holds a shorter
+  copy of the same three sessions (49a1736c:0 read 3 prompts there, 7 on the laptop; the other two 1 against 2).
+- **Cause:** DC-095 lets a computer take back a task another computer analyzed last when "the task grew here". The
+  guard was `members_changed`: the prompts this copy holds differ from the ones the other analysis read. Two copies
+  that differ make that true on both sides, so each analysis made the other computer's newest analysis stale again.
+- **Why it survives:** the DC-095 test had one copy, so the two sides never differed. Each analysis is correct on its
+  own copy, every call answers ok, and nothing counts how often one task goes to the model.
+- **Sweep:** every reader of another computer's analysis: `judge::queue_here` (background pass, `aiq analyze`,
+  `--dry-run`, `--versions`) is the only place that takes a task back. `aiq analyze --task` is the person's own ask
+  for one task. `members_changed` stays for this computer's own analyses, where only one side moves.
+- **Control (build):** `judge::grew_here`: a task analyzed elsewhere comes back only when this copy holds more prompts
+  than that analysis read, one of them unread there. A strictly larger copy wins, so two copies settle after at most
+  one more analysis, whichever was newest.
+- **Control (tests):** `two_copies_of_a_session_on_two_computers_settle_instead_of_analyzing_each_other_forever`
+  (red on the old guard: "a fuller copy elsewhere keeps the task").
+- **Rule:** a rule that hands work between two computers must be one-way on the data: when both sides can satisfy
+  it, the hand-off never ends.
