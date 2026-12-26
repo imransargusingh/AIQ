@@ -54,6 +54,9 @@ pub struct LiveTrend {
     pub prompts: u32,
     /// The agent is working on the last prompt (no turn end yet): that turn has no estimate yet.
     pub working: bool,
+    /// The newest turn the agent ran on its own after the person's last (a sub-agent's notice, an autopilot nudge;
+    /// `agent_activity`): the task is open on it. None when the person's own turn is the newest.
+    pub agent_ms: Option<i64>,
     /// From the first-prompt label at or above the judge's bars; None when unknown.
     pub job: Option<String>,
     pub task_type: Option<String>,
@@ -89,9 +92,22 @@ pub fn open_task(
     idle_gap_ms: i64,
     bars: &crate::coaching::LabelBars,
 ) -> Result<Option<LiveTrend>, StoreError> {
-    let evs = store.session_events(surface, session, now_ms - LOOK_BACK_MS)?;
+    // The agent's own turns since the person's last (`agent_activity`, v16): a sub-agent's "finished" notice or
+    // autopilot's nudge keeps the person's task open, though none of them counts as theirs (Imran 2026-12-26).
+    let agent = store.last_agent_activity(surface, session, now_ms - open_window(true, idle_gap_ms))?;
+    // While the agent works on, the person's last turn can be older than the look-back: read back from it.
+    let since = match (&agent, store.last_event_ms(surface, session)?) {
+        (Some(_), Some(last)) => last.min(now_ms) - LOOK_BACK_MS,
+        _ => now_ms - LOOK_BACK_MS,
+    };
+    let evs = store.session_events(surface, session, since)?;
     let Some(last) = evs.last() else { return Ok(None) };
-    if now_ms - last.ts_utc_ms > open_window(last.kind == "prompt", idle_gap_ms) {
+    let agent = agent.filter(|(ts, _)| *ts > last.ts_utc_ms);
+    let (newest, newest_is_prompt) = match &agent {
+        Some((ts, kind)) => (*ts, kind == "prompt"),
+        None => (last.ts_utc_ms, last.kind == "prompt"),
+    };
+    if now_ms - newest > open_window(newest_is_prompt, idle_gap_ms) {
         return Ok(None);
     }
     // The task's first prompt: the last prompt that came more than the idle gap after the session's activity before
@@ -131,6 +147,7 @@ pub fn open_task(
         last_ms: evs.last().map_or(0, |e| e.ts_utc_ms),
         prompts,
         working,
+        agent_ms: agent.map(|(ts, _)| ts),
         job,
         task_type,
         rung: steps.iter().rev().find_map(|s| s.rung),

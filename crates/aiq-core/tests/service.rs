@@ -2598,6 +2598,46 @@ fn a_sub_agents_brief_and_tool_written_prompts_are_not_counted() {
     assert_eq!(reason.as_deref(), Some("agent"));
 }
 
+// Imran 2026-12-26: Right now said nothing was in progress while all three Devboxes ran Copilot CLI work. On SJZWD the
+// person's last typed turn ended 12-25 03:50Z; after it the parent session ran on sub-agents' "finished" notices,
+// which AIQ left out and stored nowhere, so the task closed one idle gap later. Each turn the agent runs on its own in
+// the person's session is noted (time and kind, no text) so Right now keeps the task open; none counts as typed. A
+// left-out session (a sub-agent's own) notes nothing.
+#[test]
+fn the_agents_own_turns_in_a_persons_session_are_noted_without_counting() {
+    let mut h = H::new();
+    let parent = "a1b2c3d4-4040-446f-ab83-9bed2f4ecfb0";
+    let child = "9b2d1e40-1111-4222-8333-944455556666";
+    h.cp_in("C:\\Repos\\Work", parent, "You are now in fleet mode. Dispatch sub-agents to finish the plan.", MIN);
+    h.cp_stop(parent);
+    h.cp_in(
+        "C:\\Repos\\Work",
+        child,
+        &format!("Implement one bounded slice. Parent session {parent} owns integration."),
+        MIN,
+    );
+    h.cp_in(
+        "C:\\Repos\\Work",
+        parent,
+        "<system_notification> Agent \"slice\" has finished processing and is now idle.",
+        MIN,
+    );
+    assert_eq!(h.prompts(), 1, "the agent's own turn counts nothing");
+    assert_eq!(
+        agent_activity(&mut h),
+        [(parent.to_owned(), "prompt".to_owned())],
+        "noted for the person's session only"
+    );
+}
+
+/// The `agent_activity` rows: (session, kind), oldest first.
+fn agent_activity(h: &mut H) -> Vec<(String, String)> {
+    let store = h.svc().store();
+    let mut st =
+        store.raw().prepare("SELECT surface_session_id, kind FROM agent_activity ORDER BY ts_utc_ms, kind").unwrap();
+    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+}
+
 // Laptop 2026-11-12: 25 Claude Code prompts were `<wake …>` envelopes around the person's own message (stored and
 // shown as XML), and 13 were envelopes with no message from a person (relays, a task notification, a scheduled task).
 #[test]
@@ -2674,6 +2714,8 @@ fn copilot_turns_the_tool_wrote_are_read_from_its_log_and_left_out() {
     h.cp_send("sess-a", nudge);
     h.cp_stop("sess-a");
     assert_eq!((h.prompts(), h.stops()), (1, 1), "the tool's turn and its end are not the person's");
+    let a = |k: &str| ("sess-a".to_owned(), k.to_owned());
+    assert_eq!(agent_activity(&mut h), [a("prompt"), a("stop")], "noted for Right now, no text (2026-12-26)");
 
     // Any other turn the tool marks as its own, whatever its words: left out the same way (no list of texts).
     append(serde_json::json!({"type":"user.message","timestamp":at(&h, 9),"data":{"content":"","source":"reminder",

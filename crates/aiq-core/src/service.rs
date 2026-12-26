@@ -742,6 +742,16 @@ impl<C: Clock> Service<C> {
                 if reason != "rc-pending" {
                     self.note_aside(&ev.surface, reason, matches!(ev.body, EventBody::Prompt(_)));
                 }
+                // The agent at work in the person's own session (a sub-agent's "finished" notice, autopilot's nudge):
+                // counted nowhere, but Right now keeps the task open on it (v16, Imran 2026-12-26). Time only.
+                if reason != "rc-pending" && self.store.session_known(&ev.surface, &ev.surface_session_id)? {
+                    let ts = parse_rfc3339_ms(&ev.ts).unwrap_or_else(|| self.clock.now().utc_ms);
+                    if let Err(e) =
+                        self.store.insert_agent_activity(&ev.surface, &ev.surface_session_id, ts, ev.kind(), reason)
+                    {
+                        warn!(error.code = e.code, "agent activity not noted");
+                    }
+                }
                 // Home counts set-aside sessions per folder (one row per session, first prompt's time). A failed write
                 // only leaves the count short; it never stops the skip.
                 if let (EventBody::Prompt(_), "aiq-check" | "folder" | "template" | "burst", Some(folder)) =

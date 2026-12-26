@@ -673,6 +673,54 @@ fn right_now_shows_every_computers_open_task_and_names_the_computer() {
     assert!(snap.seen.iter().filter(|x| x.surface != "copilot-cli").all(|x| x.computer.is_none()));
 }
 
+/// Imran 2026-12-26: Right now said "nothing in progress" on the laptop while all three Devboxes ran Copilot CLI work.
+/// On SJZWD the person's last typed turn had ended hours before; the parent session ran on by itself (sub-agents'
+/// notices), and AIQ kept no trace of those turns. The agent's own turns (`agent_activity`, synced) keep the person's
+/// task open, named for its computer, until the agent too has been quiet for the idle gap.
+#[test]
+fn right_now_keeps_a_devbox_task_open_while_its_agent_works_on_after_the_persons_last_turn() {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::at(d.path());
+    coaching(&p);
+    let dv = tempfile::tempdir().unwrap();
+    let mut devbox = open_task(&Paths::at(dv.path()));
+    devbox.stop("copilot-cli", "live1", NOW); // the person's last turn ends
+    let quiet = NOW + 3 * 60 * MIN; // three hours on, the agent still runs the plan
+    for (at, kind) in [(quiet - 20 * MIN, "prompt"), (quiet - 12 * MIN, "stop"), (quiet - 10 * MIN, "prompt")] {
+        assert!(devbox.store.insert_agent_activity("copilot-cli", "live1", at, kind, "not-typed").unwrap());
+    }
+    devbox.store.insert_agent_activity("copilot-cli", "live1", quiet - 5 * MIN, "stop", "not-typed").unwrap();
+    let devbox_id = devbox.store.device_id().unwrap();
+    let mut text = String::new();
+    devbox
+        .store
+        .sync_export(
+            100_000,
+            |seg| {
+                text = seg.to_jsonl("test");
+                Ok(())
+            },
+            quiet,
+        )
+        .unwrap()
+        .expect("the Devbox has rows to send");
+    let seg = aiq_store::sync::Segment::from_jsonl(&text).unwrap();
+    let mut here = aiq_store::Store::open(&p.db()).unwrap();
+    assert!(matches!(here.sync_apply(&seg, quiet).unwrap(), aiq_store::sync::Applied::Done { .. }));
+    drop(here);
+    let pack = BundledPack.load().unwrap();
+    let at = |ms: i64| snapshot(&p, &pack, Now { utc_ms: ms, offset_min: 0 });
+    let snap = at(quiet);
+    let dev: Vec<_> = snap.live.iter().filter(|l| l.computer.is_some()).collect();
+    assert_eq!(dev.len(), 1, "the agent is still at work: {:?}", snap.live);
+    assert_eq!(dev[0].computer.as_deref(), Some(devbox_id.as_str()));
+    assert_eq!((dev[0].trend.session.as_str(), dev[0].trend.prompts), ("live1", 5), "the person's prompts only");
+    assert_eq!(dev[0].trend.agent_ms, Some(quiet - 5 * MIN), "the agent's newest turn");
+    // The agent too quiet for the idle gap: the task has ended.
+    let gone = at(quiet + 26 * MIN);
+    assert!(gone.live.iter().all(|l| l.computer.is_none()), "{:?}", gone.live);
+}
+
 /// Judging off says since when only from a stored setting change (UI review item 8); never switched, no time.
 #[test]
 fn judging_says_when_it_was_last_switched() {

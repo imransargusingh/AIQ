@@ -291,6 +291,9 @@ export interface Live {
   prompts: number;
   /** The agent is working on the last prompt. */
   working: boolean;
+  /** The agent's newest turn run on its own after the person's last (a sub-agent's notice, autopilot's nudge): the
+   * task is open on it. null/absent when the person's own turn is the newest. */
+  agent_ms?: number | null;
   job: string | null;
   task_type: string | null;
   steps: { turn: number; at_ms: number; rung: number | null; recorded: boolean }[];

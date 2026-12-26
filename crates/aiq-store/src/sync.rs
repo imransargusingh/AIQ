@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 
 /// The synced tables, parents before children (the order foreign keys need), with the AUTOINCREMENT id column a
 /// receiving computer leaves out so its own numbering continues.
-pub const SYNCED: [(&str, Option<&str>); 18] = [
+pub const SYNCED: [(&str, Option<&str>); 19] = [
     ("surface_session", None),
     ("event", None),
     ("content", None),
@@ -31,6 +31,7 @@ pub const SYNCED: [(&str, Option<&str>); 18] = [
     ("import_event", None),
     ("judge_call", None),
     ("judgment", None),
+    ("agent_activity", None),
 ];
 
 /// The change-file format. A computer that reads a higher number, or a store format above its own, holds the file

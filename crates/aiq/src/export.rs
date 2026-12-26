@@ -31,6 +31,7 @@ const ABOUT: &[(&str, &str)] = &[
     ("kind_label", "each quick label call that named a new task's kind from its first prompt (ids and numbers only)"),
     ("turn_action", "what the agent did in each turn, read from the tool's own log (counts and tool names only)"),
     ("set_aside_session", "each session AIQ left out as automated (folder and time, no text)"),
+    ("agent_activity", "each turn the agent ran on its own in your session, not counted as yours (time only, no text)"),
     ("tip_feedback", "each answer you gave to a tip (helpful, not for me, snooze, off, on)"),
     ("guidance_flag", "each \"This doesn't fit\" and each \"Not useful\" on Found for you, chosen or undone"),
     ("judge_check_run", "each aiq analyze --check run"),
