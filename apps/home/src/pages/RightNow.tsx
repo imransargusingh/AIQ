@@ -150,6 +150,9 @@ export function chosen(all: Live[], picked: string | null): Live | undefined {
   return all.find((l) => l.task_id === picked) ?? all[0];
 }
 
+/** The agent is at work: on the person's last prompt, or on its own after it (`agent_ms`). */
+const busy = (x: Live) => x.working || x.agent_ms != null;
+
 /** Chips keep their place as tasks move: the task that started first comes first. */
 export const chipOrder = (all: Live[]) =>
   [...all].sort((a, b) => a.first_ms - b.first_ms || a.task_id.localeCompare(b.task_id));
@@ -176,8 +179,8 @@ export function RightNow(ctx: Ctx) {
         </>
       )}{" "}
       · since {at(l)} · {plural(l.prompts, "prompt")} · {mins} min
-      {l.working ? " · agent working" : many ? " · waiting for you" : ""}
-      {other(l) && " · up to a minute behind"}
+      {l.agent_ms != null ? " · agent working on its own" : l.working ? " · agent working" : many ? " · waiting for you" : ""}
+      {other(l) && " · can be a few minutes behind"}
     </>
   );
   return (
@@ -238,9 +241,9 @@ export function RightNow(ctx: Ctx) {
                   {other(x) ? ` on ${other(x)}` : ""} · {twin(x) ? `since ${at(x)}` : plural(x.prompts, "prompt")}
                 </span>
               </span>
-              <span className={`rn-dot${x.working ? " busy" : ""}`} aria-hidden="true" />
+              <span className={`rn-dot${busy(x) ? " busy" : ""}`} aria-hidden="true" />
               <span className="sr">
-                , {x.checks_running_work ? "a check on running work, no rung needed" : x.rung === null ? "no estimate yet" : `heading for ${rungLabel(x.rung)}`}, {x.working ? "agent working" : "waiting for you"}
+                , {x.checks_running_work ? "a check on running work, no rung needed" : x.rung === null ? "no estimate yet" : `heading for ${rungLabel(x.rung)}`}, {busy(x) ? "agent working" : "waiting for you"}
               </span>
             </button>
           ))}

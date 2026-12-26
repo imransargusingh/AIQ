@@ -1486,9 +1486,28 @@ fn live(
              AND x.surface_session_id = e.surface_session_id ORDER BY x.ts_utc_ms DESC, x.event_id DESC LIMIT 1) = 'prompt'
          ORDER BY max(e.ts_utc_ms) DESC, max(e.event_id) DESC"
     )))?;
-    let sessions: Vec<(String, String, Option<String>)> =
+    let mut sessions: Vec<(String, String, Option<String>)> =
         q(q(st.query_map([now_ms - gap, now_ms - running], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))))?
             .collect::<Result<_, _>>())?;
+    // A person's session whose agent works on by itself after their last turn (`agent_activity`, v16): its typed
+    // turns can be older than either window.
+    if store.has_table("agent_activity").map_err(|e| e.to_string())? {
+        let mut st = q(store.raw().prepare(&format!(
+            "SELECT a.surface, a.surface_session_id,
+                    (SELECT {computer} FROM event e WHERE e.surface = a.surface
+                       AND e.surface_session_id = a.surface_session_id)
+             FROM agent_activity a WHERE a.ts_utc_ms >= ?1
+             GROUP BY a.surface, a.surface_session_id ORDER BY max(a.ts_utc_ms) DESC"
+        )))?;
+        let more: Vec<(String, String, Option<String>)> =
+            q(q(st.query_map([now_ms - running], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))))?
+                .collect::<Result<_, _>>())?;
+        for m in more {
+            if !sessions.iter().any(|s| s.0 == m.0 && s.1 == m.1) {
+                sessions.push(m);
+            }
+        }
+    }
     let (mut out, mut starting) = (vec![], vec![]);
     for (surface, session, computer) in sessions {
         if out.len() + starting.len() == LIVE_MAX {

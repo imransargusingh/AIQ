@@ -96,6 +96,8 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-60 | DC-203 | The milestone replay still compares tasks read under different rules: r4, r5 and j10 were read into the last 60 days only, so a kind whose work never changed can show a move across the line where the re-read stopped. The hold rule and the dated record keep such a move from being backdated or said on one day's luck, but a move that holds 10 days across that line is still awarded. Carrying the rule versions on each task and never comparing across them is not built. | AIQ changes how it reads a kind of task and re-reads only the newest tasks: that kind can show "moved up" with no change in the work. |
 | P-62 | DC-208 | The sync folder is plain JSON and never pruned: 47.4 MB on the laptop after 20 days, where the design expected about 0.2 MB a day. A computer that joins late reads every file from the first. | A long-used computer's disk fills, or a computer that joins after months takes hours to catch up. |
 | P-64 | DC-220 | A status-line refresh after a turn end can still rebuild the coaching cache itself (the milestone note reads it), 1.5 to 4.7 s on the writer: about 12 times in two days on the laptop, and once (1,818 ms) in the first timing lines. Fixing it changes when a milestone note is said. | A milestone lands while Copilot runs: the line stays the last one for a few seconds and the hooks spool. |
+| P-65 | DC-223 | That SJZWD's parent session ran on sub-agents' notices after 12-25 03:50Z is read from the laptop's synced rows and the code, not from the Devbox (its own log is out of reach). After the release, the laptop's `agent_activity` rows from a Devbox `/fleet` run will show it. A turn the agent runs on its own with no notice at all (a long autopilot turn, W9KK9 from 12-23) still ends the task at `RUNNING_TURN_MAX_MS`. | A Devbox run shows "nothing in progress" again with no `agent_activity` rows from that computer. |
+| P-66 | DC-223 | Store format 16 has no old-store fixture yet: a released aiq must write it (make.py), so it waits for the first release that carries `agent_activity`. | The next format change migrates a format-16 store no test has opened. |
 
 ---
 
@@ -4132,3 +4134,28 @@ an area, read its rows here: they are what earlier work knew and left.
   (red on the old guard: "a fuller copy elsewhere keeps the task").
 - **Rule:** a rule that hands work between two computers must be one-way on the data: when both sides can satisfy
   it, the hand-off never ends.
+
+### DC-223 — The agent's own turns in a person's session left no trace, so the task closed while it worked
+- **Signature:** 2026-12-26, Imran: AIQ on the laptop said "nothing in progress" while all three Devboxes ran Copilot
+  CLI work. Measured read-only on the laptop's store: sync was healthy (every peer ok, 25 ms a pass); SJZWD's last
+  stored turn ended 12-25 03:50Z and after it came only sub-agent set-asides (9 by 04:00Z 12-26); W9KK9's last prompt
+  was 12-23 20:45Z. Devbox rows reached the laptop 0.6 to 17 minutes late, while the card said "up to a minute behind".
+- **Cause:** a turn the tool or the agent starts in the person's own session (a sub-agent's "finished" notice,
+  autopilot's nudge, a scheduled prompt) is left out by rules TOOL, WRAP, FAST and Copilot's log, and a left-out
+  event was stored nowhere (`Gate::Skip` returns before `record`). Right now's only clock is the stored events, so the
+  person's task closed one idle gap after their last typed turn while the agent was still at work on it.
+- **Why it survives:** leaving those turns out is right for every count, so each test checked that they count nothing
+  and none asked what Right now shows meanwhile. The laptop runs few sub-agents; the Devboxes, where the work is, are
+  read only through sync.
+- **Sweep:** every reader of "is this session active": `live_trend::open_task` (Right now and the status line) and
+  `aiq-home` `live()` read the new rows; the judge's queue and the task split read only typed turns, as they should.
+  Claude Code's left-out turns go the same way (one gate for every tool). The card's "a minute behind" was the one
+  sync-lag wording in the app; README and the sync design say the same now.
+- **Control (tests):** `the_agents_own_turns_in_a_persons_session_are_noted_without_counting` and the
+  `agent_activity` check in `copilot_turns_the_tool_wrote_are_read_from_its_log_and_left_out`
+  (crates/aiq-core/tests/service.rs: fail on 0.1.105, which has no such table);
+  `right_now_keeps_a_devbox_task_open_while_its_agent_works_on_after_the_persons_last_turn`
+  (crates/aiq-home/tests/snapshot.rs, through a real change file); the e2e `Right now card, a task open on another
+  computer` check reads "agent working on its own" and "can be a few minutes behind". Open: `open(P-65)`, `open(P-66)`.
+- **Rule:** when a rule leaves an event out of the counts, keep the fact that it happened (time, no text) for the
+  readers that ask "is anything going on", and test what each screen shows while only left-out events arrive.

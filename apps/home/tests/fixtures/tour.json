@@ -5630,6 +5630,7 @@
       "last_ms": 1793534340000,
       "prompts": 5,
       "working": true,
+      "agent_ms": null,
       "job": "write_doc",
       "task_type": "spec",
       "steps": [

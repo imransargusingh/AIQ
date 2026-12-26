@@ -1522,13 +1522,24 @@ await test("Right now card, two chips that would read the same say when each sta
 const devboxSync = (s) =>
   (s.sync = { id: "a1", name: "LAPTOP-9", setting: "on", offer: null, via: null, pending: 0, utc_ms: s.now_ms, errors: [],
     peers: [{ id: "b2", name: "DEVBOX-07", version: "0.1.60", state: "ok", detail: null, last_ms: s.now_ms, rows: 1 }] });
-await test("Right now card, a task open on another computer names it and says it may be a minute behind", async () => {
-  const page = await open("live-many", { edit: (s) => { devboxSync(s); s.live.find((l) => l.surface === "copilot-cli").computer = "b2"; } });
+// Imran 2026-12-26: Devbox rows reach the laptop up to 17 minutes late (measured), and a Devbox task whose agent works
+// on after the person's last turn stays open, saying so.
+await test("Right now card, a task open on another computer names it, says it can be behind, and that its agent works on", async () => {
+  const page = await open("live-many", {
+    edit: (s) => {
+      devboxSync(s);
+      const l = s.live.find((l) => l.surface === "copilot-cli");
+      l.computer = "b2";
+      l.working = false;
+      l.agent_ms = s.now_ms - 3 * 60_000;
+    },
+  });
   const tabs = await page.getByTestId("right-now").getByRole("tab").allInnerTexts();
   assert.equal(tabs.filter((t) => /on DEVBOX-07/.test(t)).length, 1, tabs.join(" | "));
   assert.match(tabs.find((t) => /on DEVBOX-07/.test(t)), /Copilot CLI on DEVBOX-07/);
   await page.getByRole("tab", { name: /DEVBOX-07/ }).click();
-  assert.match(await page.locator(".rn-meta").innerText(), /Copilot CLI on DEVBOX-07 · since \d\d:\d\d .* · up to a minute behind/);
+  assert.match(await page.locator(".rn-meta").innerText(), /Copilot CLI on DEVBOX-07 · since \d\d:\d\d .* · agent working on its own · can be a few minutes behind/);
+  if (shots) await page.getByTestId("right-now").screenshot({ path: join(shots, "right-now-devbox-agent.png") });
   await page.getByRole("tab").first().click();
   assert.doesNotMatch(await page.locator(".rn-meta").innerText(), /DEVBOX|behind/, "this computer's task is not tagged");
   await page.context().close();

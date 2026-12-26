@@ -26,10 +26,11 @@ pub const SCHEMA_V12: &str = include_str!("schema_v12.sql");
 pub const SCHEMA_V13: &str = include_str!("schema_v13.sql");
 pub const SCHEMA_V14: &str = include_str!("schema_v14.sql");
 pub const SCHEMA_V15: &str = include_str!("schema_v15.sql");
+pub const SCHEMA_V16: &str = include_str!("schema_v16.sql");
 /// Migration N takes the store from `user_version` N to N+1, in one transaction.
 pub const MIGRATIONS: &[&str] = &[
     SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10,
-    SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15,
+    SCHEMA_V11, SCHEMA_V12, SCHEMA_V13, SCHEMA_V14, SCHEMA_V15, SCHEMA_V16,
 ];
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1404,6 +1405,17 @@ impl Store {
             .map_err(err(codes::STORE_OPEN))
     }
 
+    /// A session's newest stored event on any computer.
+    pub fn last_event_ms(&self, surface: &str, session: &str) -> Result<Option<i64>> {
+        self.conn
+            .query_row(
+                "SELECT max(ts_utc_ms) FROM event WHERE surface = ?1 AND surface_session_id = ?2",
+                params![surface, session],
+                |r| r.get(0),
+            )
+            .map_err(err(codes::STORE_OPEN))
+    }
+
     /// A session's newest prompt on this computer, for the status line's "prompt received" (`presence`).
     pub fn last_prompt_ms(&self, surface: &str, session: &str) -> Result<Option<i64>> {
         self.conn
@@ -1497,6 +1509,46 @@ impl Store {
 
     /// Note one live session AIQ set aside at its first prompt. False when the session already has a row. A no-op
     /// before v10.
+    /// Notes one event AIQ left out as not typed in a session it records (`agent_activity`, v16): time, kind and
+    /// reason, no text. False when it was noted already or the store predates v16.
+    pub fn insert_agent_activity(
+        &self,
+        surface: &str,
+        session: &str,
+        ts_utc_ms: i64,
+        kind: &str,
+        reason: &str,
+    ) -> Result<bool> {
+        if !self.has_table("agent_activity")? {
+            return Ok(false);
+        }
+        self.conn
+            .execute(
+                "INSERT OR IGNORE INTO agent_activity (surface, surface_session_id, ts_utc_ms, kind, reason)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![surface, session, ts_utc_ms, kind, reason],
+            )
+            .map(|n| n == 1)
+            .map_err(err(codes::STORE_WRITE))
+    }
+
+    /// The newest left-out event of the session's agent at or after `since_ms` (`agent_activity`, any computer): its
+    /// time and kind. None when there is none or the store predates v16.
+    pub fn last_agent_activity(&self, surface: &str, session: &str, since_ms: i64) -> Result<Option<(i64, String)>> {
+        if !self.has_table("agent_activity")? {
+            return Ok(None);
+        }
+        self.conn
+            .query_row(
+                "SELECT ts_utc_ms, kind FROM agent_activity WHERE surface = ?1 AND surface_session_id = ?2
+                 AND ts_utc_ms >= ?3 ORDER BY ts_utc_ms DESC, kind DESC LIMIT 1",
+                params![surface, session, since_ms],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(err(codes::STORE_OPEN))
+    }
+
     pub fn insert_set_aside_session(
         &self,
         surface: &str,

@@ -38,8 +38,9 @@ The desktop app. It reads your own store on this computer and nothing else.
 
 **Right now.** While you work, the card shows the open task, the rung it is heading for, and where a tip
 landed. It is an estimate from what the agent did; the analyzed rung replaces it when the task ends.
-With your computers in sync, a task open on the other one shows too, tagged with that computer's name and up to a
-minute behind.
+With your computers in sync, a task open on the other one shows too, tagged with that computer's name; it can be a
+few minutes behind. A task stays open while its agent works on by itself after your last turn (a sub-agent reporting
+back, an autopilot step), marked "agent working on its own"; those turns never count as yours.
 
 ![The Right now card: a spec task heading for Directed, could reach Delegated, with a tip at turn 3](docs/images/readme/right-now.png)
 
