@@ -331,7 +331,7 @@ impl Cache {
             guesses: guesses.len(),
             built_ms: now.utc_ms,
             build_ms: started.elapsed().as_millis() as u64,
-            other_share: (!typed.is_empty()).then(|| other as f64 / typed.len() as f64),
+            other_share: (!typed.is_empty()).then_some(other as f64 / typed.len() as f64),
             tasks,
             neighbours,
             rows,
