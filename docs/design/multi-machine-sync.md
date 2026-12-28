@@ -59,6 +59,15 @@ Imran ruled out running a relay server. So slice 1 moves files over the Remote D
   ways: to the AIQ home it reaches, and from there into its own folder. So two Devboxes both opened from the laptop
   meet in the laptop's folder, and a Devbox opened from another Devbox still reaches the laptop through it (one pass
   per hop). Files are passed on, never rows; a file cut short is left for the next pass and never passed on.
+- **A pass costs the same however long the history (DC-224).** Over Remote Desktop's drive link every lookup is a
+  trip, and a listing comes back about one file per trip: on 2026-12-28 a Devbox's pass over about 7,500 files took
+  29 to 45 minutes. Change files are numbered in order and never change once whole, so each copy keeps a mark (how
+  far the folder it writes to holds every file whole, and the size of that last file) in `sync-marks.json`, this
+  computer's own file. A pass checks the marked file's size, then asks for each number after it: two trips when
+  nothing is new. A copy with no mark, or whose marked file changed, lists both folders and marks again. A copy cut
+  short behind a mark is found by the computer holding it (`broken_copies`: copies changed since its last check, and
+  every copy after a start), named in its status as `broken` until it is whole, and a computer that copies that
+  folder there lists it again; a peer it reports as `error` or `waiting` does the same.
 - **Apply exactly once, in order.** `sync_applied (peer, seq)` in the same transaction as the rows. A missing
   earlier file waits; a file cut short or unreadable is an error and is tried again; a file from a newer store
   format is held until this computer updates. Nothing is dropped or guessed.
@@ -133,7 +142,8 @@ Imran ruled out running a relay server. So slice 1 moves files over the Remote D
 A pass writes `sync-status.json` (Home reads it) and `computer.json` only when what they say changed, not to move a
 time stamp (DC-091). While sync is on or offered, it logs one `sync.pass` line: setting, computers in reach, peers,
 rows waiting to be sent, `sync.files_left` (other computers' files still to apply), error codes (`AIQ-SYNC-WRITE`, `AIQ-SYNC-APPLY`, `AIQ-SYNC-READ`), `sync.in_place` (the
-names of files written in place because Windows refused the rename, as `name:count`), and the pass time. A pass
+names of files written in place because Windows refused the rename, as `name:count`), `sync.listed` (copies that
+listed their folders in full, DC-224: 0 on a pass with a mark that holds), and the pass time. A pass
 that finds a whole change file its store had not marked logs one `sync.unmarked` line with the file's number and
 its count of rows (DC-176). No file content is logged.
 

@@ -89,7 +89,6 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-52 | DC-190 | A person's message handed to a running Claude Code turn is read by the fields Claude Code 2.1.337's code writes for it (`origin.kind = "human"`). No real transcript holds one: on the laptop (2026-12-05, 123 transcripts) all 180 such messages were Claude's relays, task notices or its own notes. That the prompt hook runs for such a message is read from the same code and from one laptop turn (2026-11-09). How many of the person's turn ends a relay or a task notice set aside before DC-190 has no count. After a core restart in the middle of a turn, the hook's copy of a message handed to that turn can still take the running turn's record, since the records already matched are kept in memory only (`rc_matched`). | Claude Code writes the person's mid-turn message with other fields: it is read as unmarked, so it counts outside a Projects session and is left out inside one. The core restarts during a turn and a relay is handed to that turn within a minute of the turn's record: the relay counts as the person's. |
 | P-53 | DC-191 | A Copilot sub-agent session already open when AIQ is updated was stored as the person's before rule NOLOG; Home leaves it out once its first turn end reads `no_log`, but until then it can show on the Right now card. | AIQ updates while a `/fleet` run is going: its sub-agents may show as open tasks for one turn. |
 | P-54 | DC-192 | The history readers (`projects::TranscriptTurns`, `copilot_log::LogTurns`) apply what the live core decides from a turn's own record and its words. What only the live core knows is not applied to history: rule AGENT (a session that another session the store holds started), a project message a later session was handed again (counted once live), and rule FAST (a log read whole names each turn's writer, so it never runs there). A session imported before a folder was counted ("Count this folder") is read again only when it was set aside. | A history holds a sub-agent session whose brief names its parent's session, or a project message handed to two sessions: the import counts it as the person's. |
-| P-55 | DC-195 | That a Windows folder listing over Remote Desktop's drive link brings each file's size with it in a few trips is read from Rust's documentation of `DirEntry::metadata` (no extra system call on Windows), not measured on a Devbox. The laptop's file times will show it after the release: the Devbox's files should arrive about a minute apart again. | The drive link answers a listing one file at a time: a pass still grows with the history, though by one trip per file instead of two. |
 | P-57 | DC-198 | AIQ home's open still does one job the core never does: connecting a tool installed after setup (`connect_new_tools`, `aiq install --new --yes`). A computer whose person never opens Home never connects Copilot or Claude Code installed later. | A person installs a second AI tool after setup and works without opening AIQ home: that tool's prompts are not collected. |
 | P-58 | DC-201 | Not yet seen on the laptop: that a core a Claude desktop app prompt starts through Explorer runs outside the Claude app (its "core started" line says `app_package=none`). AIQ home started from inside an app package still starts the core directly (`autostart::spawn_core`). | The next laptop core started by a Claude app prompt logs a Claude `app_package`, or a Claude app update closes the core again. |
 | P-59 | DC-202 | Two rung rules wait for a prompt change. Directed and Delegated are told apart by the model's F4 and F13, which it answers alike in 87 of 96 recorded answers; 7 of 10 golden cases labelled Directed are placed Delegated. And "not checked" is one answer, so a "no" that only means no check was visible fails a rung at 0.6: the review asks for three answers (shown checked, shown used unchecked, not shown) and to count only "shown used unchecked". Both need new recordings from a signed-in computer. | A person whose work is Directed is shown Delegated and coached toward Orchestrated, or a task is dropped to Assisted for a check AIQ could not see. |
@@ -97,6 +96,7 @@ an area, read its rows here: they are what earlier work knew and left.
 | P-62 | DC-208 | The sync folder is plain JSON and never pruned: 47.4 MB on the laptop after 20 days, where the design expected about 0.2 MB a day. A computer that joins late reads every file from the first. | A long-used computer's disk fills, or a computer that joins after months takes hours to catch up. |
 | P-64 | DC-220 | A status-line refresh after a turn end can still rebuild the coaching cache itself (the milestone note reads it), 1.5 to 4.7 s on the writer: about 12 times in two days on the laptop, and once (1,818 ms) in the first timing lines. Fixing it changes when a milestone note is said. | A milestone lands while Copilot runs: the line stays the last one for a few seconds and the hooks spool. |
 | P-65 | DC-223 | That SJZWD's parent session ran on sub-agents' notices after 12-25 03:50Z is read from the laptop's synced rows and the code, not from the Devbox (its own log is out of reach). After the release, the laptop's `agent_activity` rows from a Devbox `/fleet` run will show it. A turn the agent runs on its own with no notice at all (a long autopilot turn, W9KK9 from 12-23) still ends the task at `RUNNING_TURN_MAX_MS`. | A Devbox run shows "nothing in progress" again with no `agent_activity` rows from that computer. |
+| P-67 | DC-224 | That Remote Desktop's drive link answers a listing about one file per trip is inferred from the laptop's file times (the passes grew after DC-195 took the per-file lookups out), not timed on a Devbox, whose log the laptop cannot read; nothing on the laptop shows a Devbox's pass time. After the release, the Devboxes' change files should reach the laptop about a minute apart while they work. | A Devbox's files still arrive many minutes apart with sync.listed 0 on its passes: the cost is elsewhere. |
 
 ---
 
@@ -3523,10 +3523,12 @@ an area, read its rows here: they are what earlier work knew and left.
   once; `apply_from` reads only the next file it needs; `read_status_at` and `read_computer` read one file each;
   `settle_unmarked`, `cut_files` and `scrub` touch this computer's own folder only. Now `mirror_on` lists each folder
   once through `Drive::list` (on Windows each size comes with the listing, `DirEntry::metadata`) and reads only the
-  files it copies. Whether the drive link brings a listing in a few trips is not measured on a Devbox `open(P-55)`.
-- **Control (test):** `copying_new_files_costs_one_listing_per_folder_however_many_files_it_already_holds`
-  (crates/aiq-core/src/sync.rs): 1,000 files already copied and two new ones cost two listings and two reads; a copy
-  cut short is copied again and a file still being written still waits. On the old code the copy step had no `Drive`,
+  files it copies. Whether the drive link brings a listing in a few trips was not measured on a Devbox: it does not
+  (a pass still grew with the history, DC-224) `closed(DC-224)`.
+- **Control (test):** `a_copy_costs_two_trips_per_new_file_and_one_cut_short_is_copied_again_once_reported`
+  (crates/aiq-core/src/sync.rs, which replaced the first test of this entry under DC-224): 1,000 files already copied
+  and two new ones cost no listing, six sizes and two reads; a copy cut short is copied again and a file still being
+  written still waits. On the old code the copy step had no `Drive`,
   so the test does not build there; the old step's cost was counted instead (2,005 lookups against 2 listings).
 - **Rule:** a step that runs on another computer's drive is counted in trips, and a pass's trips do not grow with the
   history: list a folder once, never ask it about each file.
@@ -4159,3 +4161,34 @@ an area, read its rows here: they are what earlier work knew and left.
   Copilot CLI /fleet notice in make.py `closed(#455)`.
 - **Rule:** when a rule leaves an event out of the counts, keep the fact that it happened (time, no text) for the
   readers that ask "is anything going on", and test what each screen shows while only left-out events arrive.
+
+### DC-224 — A pass that still listed every file ever synced, over a link that lists one file per trip
+- **Signature:** 2026-12-28, Imran on the laptop: AIQ "doesn't seem to recognize" activity on 3 of his 4 Devboxes.
+  Measured read-only on the laptop: it applied each Devbox file within about 60 s (`sync.pass` every minute, no
+  errors), but the files arrived every 28 to 50 minutes (0TM5K about 45, W9KK9 about 29, SJZWD 20 to 110) against
+  13 minutes on 2026-12-07 and 1 minute on 2026-11-12. A typed prompt waited up to a whole pass, past Right now's
+  30-minute idle gap, so the task had closed before it arrived. The laptop's sync folder held about 7,500 change files.
+  J4TX3 sent nothing since 12-13: no Remote Desktop window was open to it (not a defect).
+- **Cause:** DC-195 took out the per-file size lookups but each pass still listed every folder it copied to or from
+  (`mirror` to and from the laptop's folder, both ways through `relay`) and listed every other computer's folder
+  there again to count files still to apply (`newest_seq`): about 17,000 to 19,000 files a pass, about 0.1 s each.
+  The drive link answers a directory listing about one file per trip, so the gaps grew after DC-195 instead of
+  shrinking `open(P-67)`.
+- **Why it survives:** the open promise of DC-195 named this exact case, and nothing compared it: a pass on a local
+  disk lists thousands of files in milliseconds, so every test and the laptop's own passes were fast. The DC-195 test
+  counted listings, not the files a listing returns. A slow pass is not an error, so every status said "ok".
+- **Sweep:** every step a Devbox's pass takes on the laptop's drive: `mirror_on` (own files out, `relay` both ways)
+  now keeps a mark per copy and lists only without one; `newest_seq` reads this computer's own folder only (every
+  whole file there was passed on into it first); `peer_dirs`, `read_status_at`, `read_computer` read a handful of
+  small files; `apply_from` reads only the next file it needs; `reachable_homes` lists the laptop's Users folder;
+  `scrub`, `cut_files`, `settle_unmarked` and the new `broken_copies` touch this computer's own disk only. Repair
+  of a copy cut short behind a mark moves from the copier's listing to the holder's own check (`broken_copies`,
+  reported as `Status::broken`), so the convergence history test still holds with copies cut short at the hub.
+- **Control (tests):** `a_pass_lists_no_file_it_already_copied_however_many_the_folders_hold`
+  (crates/aiq-core/src/sync.rs: fails on 0.1.106, 2,002 files listed for two new ones); `a_copy_costs_two_trips_per_new_file_and_one_cut_short_is_copied_again_once_reported`
+  (the same file: sizes, reads and listings counted); `a_copy_cut_short_behind_the_newest_file_is_replaced_once_the_laptop_reports_it`
+  and `a_copy_cut_short_after_it_was_applied_is_reported_until_the_devbox_replaces_it` (crates/aiq-core/tests/sync.rs);
+  `sync_converges_for_any_number_of_computers` and `the_sync_histories_walk_every_road`
+  (crates/aiq-core/tests/sync_converge.rs) with copies cut short at the hub.
+- **Rule:** a step on another computer's drive is counted in the files it touches, not the calls it makes; a pass
+  touches only what changed since the last one, and it checks what it already knows by its newest entry alone.
