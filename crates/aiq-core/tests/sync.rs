@@ -400,6 +400,7 @@ fn delete_everything_on_a_synced_computer_removes_the_sync_folder_and_history_do
     aiq_core::server::forget_files(&paths).unwrap();
     assert!(!paths.db().exists());
     assert!(!lap_home.join("sync").exists(), "the sync folder goes with the store");
+    assert!(!lap_home.join("sync-marks.json").exists(), "and the marks of its copies (DC-224)");
     assert_eq!(read_status(&paths).unwrap().setting, "off", "the other computers can see this one left");
 
     // The Devbox keeps syncing: it writes nothing into a computer whose AIQ says sync is off.
@@ -528,7 +529,8 @@ fn a_file_that_will_not_apply_is_not_counted_as_catching_up() {
     devbox.store.set_setting(SETTING_SYNC, "on", 4).unwrap();
     let st = pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 5);
     assert_eq!(st.peers[0].state, "error");
-    assert_eq!(st.peers[0].files_left, 1);
+    // Counted from this computer's own folder (DC-224: the laptop's is not listed), where a file cut short never comes.
+    assert_eq!(st.peers[0].files_left, 0);
     assert!(!st.catching_up(), "an error is retried each minute, not straight away");
 }
 
@@ -695,4 +697,65 @@ fn a_cut_after_a_file_left_unmarked_never_reuses_its_number_even_while_a_prompt_
     }
     pass(&mut laptop.store, &laptop.paths, &[], 60);
     assert_eq!(events(&laptop), ["dev-0", "dev-1", "dev-2", "dev-3"], "the laptop has every prompt");
+}
+
+#[test]
+fn a_copy_cut_short_behind_the_newest_file_is_replaced_once_the_laptop_reports_it() {
+    // DC-224: a pass no longer lists the folders it copies to, so it sees a damaged copy only through the computer
+    // that applies it. Here the laptop's copy of the Devbox's first file is cut short after its second arrived.
+    let mut laptop = computer();
+    let mut devbox = computer();
+    let lap_home = laptop.paths.data.clone();
+    devbox.store.set_setting(SETTING_SYNC, "on", 1).unwrap();
+    prompt(&mut devbox, "dev-1", "one", 2);
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 3);
+    prompt(&mut devbox, "dev-2", "two", 4);
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 5);
+    let dev_id = devbox.store.device_id().unwrap();
+    let first = lap_home.join("sync").join(&dev_id).join("00000001.jsonl");
+    assert!(lap_home.join("sync").join(&dev_id).join("00000002.jsonl").exists());
+    assert!(devbox.paths.data.join("sync-marks.json").exists(), "the marks outlive a restart");
+    let good = std::fs::read_to_string(&first).unwrap();
+    std::fs::write(&first, good.lines().next().unwrap()).unwrap();
+
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 6);
+    assert_ne!(std::fs::read_to_string(&first).unwrap(), good, "a pass that lists nothing does not see it");
+    let st = pass(&mut laptop.store, &laptop.paths, &[], 7);
+    assert_eq!(st.peers.iter().find(|p| p.id == dev_id).unwrap().state, "error");
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 8);
+    assert_eq!(std::fs::read_to_string(&first).unwrap(), good, "replaced once the laptop said so");
+    let st = pass(&mut laptop.store, &laptop.paths, &[], 9);
+    assert_eq!(st.peers.iter().find(|p| p.id == dev_id).unwrap().state, "ok");
+    assert_eq!(events(&laptop), ["dev-1", "dev-2"]);
+}
+
+#[test]
+fn a_copy_cut_short_after_it_was_applied_is_reported_until_the_devbox_replaces_it() {
+    // DC-224: nothing reads an applied copy again, so the laptop finds it by its own check and says so in its status,
+    // pass after pass, until a computer that copies that folder there replaces it.
+    let mut laptop = computer();
+    let mut devbox = computer();
+    let lap_home = laptop.paths.data.clone();
+    devbox.store.set_setting(SETTING_SYNC, "on", 1).unwrap();
+    prompt(&mut devbox, "dev-1", "one", 2);
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 3);
+    prompt(&mut devbox, "dev-2", "two", 4);
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 5);
+    pass(&mut laptop.store, &laptop.paths, &[], 6);
+    assert_eq!(events(&laptop), ["dev-1", "dev-2"]);
+    let dev_id = devbox.store.device_id().unwrap();
+    let first = lap_home.join("sync").join(&dev_id).join("00000001.jsonl");
+    let good = std::fs::read_to_string(&first).unwrap();
+    std::fs::write(&first, good.lines().next().unwrap()).unwrap();
+
+    assert_eq!(pass(&mut laptop.store, &laptop.paths, &[], 7).broken, std::slice::from_ref(&dev_id));
+    assert_eq!(
+        pass(&mut laptop.store, &laptop.paths, &[], 8).broken,
+        std::slice::from_ref(&dev_id),
+        "still said a pass later"
+    );
+    assert_eq!(read_status(&laptop.paths).unwrap().broken, std::slice::from_ref(&dev_id));
+    pass(&mut devbox.store, &devbox.paths, std::slice::from_ref(&lap_home), 9);
+    assert_eq!(std::fs::read_to_string(&first).unwrap(), good);
+    assert!(pass(&mut laptop.store, &laptop.paths, &[], 10).broken.is_empty());
 }

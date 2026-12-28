@@ -88,6 +88,10 @@ pub struct Status {
     pub utc_ms: i64,
     /// Codes of what failed this pass (never text from the files).
     pub errors: Vec<String>,
+    /// Computers whose files this computer holds a copy of that is not whole (found by `broken_copies`): a computer
+    /// that copies their files here reads this and copies them again (DC-224). Ids only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub broken: Vec<String>,
 }
 
 /// Another computer's AIQ found over Remote Desktop, before the person chose: what the offer card shows.
@@ -364,6 +368,14 @@ trait Drive {
     /// The change files in `dir`, each with its size in bytes, from one listing.
     fn list(&self, dir: &Path) -> std::io::Result<Vec<(String, u64)>>;
     fn read(&self, path: &Path) -> std::io::Result<Vec<u8>>;
+    /// One file's size, or None when it is not there: one trip, however many files the folder holds.
+    fn size(&self, path: &Path) -> std::io::Result<Option<u64>> {
+        match std::fs::metadata(path) {
+            Ok(m) => Ok(Some(m.len())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
 }
 
 /// The real folders.
@@ -393,25 +405,106 @@ fn mirror(from: &Path, to: &Path) -> std::io::Result<u32> {
     mirror_on(&Disk, from, to)
 }
 
+/// How far one copy (`from` to `to`) is known whole: every change file of `from` up to `seq` is in `to` at the same
+/// size, and `to`'s file `seq` is `len` bytes. Change files are numbered in order and never change once whole, so a
+/// pass checks that one file and asks only for the numbers after it (DC-224).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+struct Mark {
+    seq: i64,
+    len: u64,
+}
+
+/// The marks of every copy this core made, by (from, to); kept in `MARKS_FILE` between starts (`load_marks`).
+static MARKS: std::sync::Mutex<Vec<(PathBuf, PathBuf, Mark)>> = std::sync::Mutex::new(Vec::new());
+/// Folders listed in full since the last `sync.pass` line (a copy with no mark, or one a check found broken).
+static LISTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn marks() -> std::sync::MutexGuard<'static, Vec<(PathBuf, PathBuf, Mark)>> {
+    MARKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn mark_of(from: &Path, to: &Path) -> Option<Mark> {
+    marks().iter().find(|(f, t, _)| f == from && t == to).map(|(.., m)| *m)
+}
+
+fn set_mark(from: &Path, to: &Path, m: Mark) {
+    let mut all = marks();
+    match all.iter_mut().find(|(f, t, _)| f == from && t == to) {
+        Some(e) => e.2 = m,
+        None => all.push((from.to_path_buf(), to.to_path_buf(), m)),
+    }
+}
+
+/// Forget the marks of every copy into `to`: the next copy there lists both folders and replaces what is cut short.
+fn forget_marks_into(to: &Path) {
+    marks().retain(|(_, t, _)| t != to);
+}
+
 /// `mirror` on any `Drive`. Before DC-195 it asked both folders for each file's size, one file at a time: a pass cost
 /// two trips per file ever synced. The laptop's folder held about 2,850 change files on 2026-12-07, and the Devbox
-/// copied a new file only every 13 minutes (1 minute on 2026-11-12, when the folders were young).
+/// copied a new file only every 13 minutes (1 minute on 2026-11-12, when the folders were young). DC-195 listed each
+/// folder once instead, but Remote Desktop's drive link answers a listing about one file per trip: on 2026-12-28, with
+/// about 7,500 files, a Devbox's pass took 29 to 45 minutes (DC-224). So a copy with a mark that still holds lists
+/// nothing: it checks its newest file and asks for each number after it, two trips per number and two more to find
+/// that nothing is new. A copy with no mark, or one whose newest file changed, lists both folders as before.
 fn mirror_on(drive: &impl Drive, from: &Path, to: &Path) -> std::io::Result<u32> {
     std::fs::create_dir_all(to)?;
-    let have: std::collections::HashMap<String, u64> = drive.list(to)?.into_iter().collect();
+    let Some(mut m) = mark_of(from, to) else { return mirror_listed(drive, from, to) };
+    if drive.size(&to.join(seg_name(m.seq)))? != Some(m.len) {
+        return mirror_listed(drive, from, to);
+    }
+    let mut n = 0;
+    loop {
+        let name = seg_name(m.seq + 1);
+        let Some(len) = drive.size(&from.join(&name))? else { break };
+        if drive.size(&to.join(&name))? != Some(len) {
+            let bytes = drive.read(&from.join(&name))?;
+            // A file still being written waits for the next pass, and so do the ones after it: they apply in order.
+            if !whole(&bytes) {
+                break;
+            }
+            write_whole(&to.join(&name), &bytes)?;
+            n += 1;
+            m = Mark { seq: m.seq + 1, len: bytes.len() as u64 };
+        } else {
+            m = Mark { seq: m.seq + 1, len };
+        }
+        set_mark(from, to, m);
+    }
+    Ok(n)
+}
+
+/// The copy by listing both folders (DC-195), which then marks how far `to` is whole.
+fn mirror_listed(drive: &impl Drive, from: &Path, to: &Path) -> std::io::Result<u32> {
+    LISTED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut have: std::collections::HashMap<String, u64> = drive.list(to)?.into_iter().collect();
     let mut files = drive.list(from)?;
     files.sort_unstable();
     let mut n = 0;
-    for (name, len) in files {
+    for (name, len) in &files {
         // Same size = the same file (change files never change once whole); a different size is a copy cut short.
-        if have.get(&name) == Some(&len) {
+        if have.get(name) == Some(len) {
             continue;
         }
-        let bytes = drive.read(&from.join(&name))?;
+        let bytes = drive.read(&from.join(name))?;
         if whole(&bytes) {
-            write_whole(&to.join(&name), &bytes)?;
+            write_whole(&to.join(name), &bytes)?;
+            have.insert(name.clone(), bytes.len() as u64);
             n += 1;
         }
+    }
+    // The mark: the files of `from`, oldest first, up to the first that `to` lacks or holds at another size. None
+    // while `from` holds nothing: an empty folder lists in one trip.
+    let mut mark = None;
+    for (name, len) in &files {
+        let Some(seq) = name.strip_suffix(".jsonl").and_then(|s| s.parse::<i64>().ok()) else { continue };
+        if have.get(name) != Some(len) || mark.is_some_and(|m: Mark| m.seq + 1 != seq) {
+            break;
+        }
+        mark = Some(Mark { seq, len: *len });
+    }
+    if let Some(m) = mark {
+        set_mark(from, to, m);
     }
     Ok(n)
 }
@@ -474,6 +567,119 @@ fn apply_from(store: &mut Store, dir: &Path, peer: &mut Peer, now_ms: i64, until
 /// One pass: decide, cut this computer's new files, copy them to every other computer it can reach, apply what is
 /// new from the others. Returns the status Home shows (also written to `sync-status.json`). Never panics on a
 /// missing folder or a bad file: each failure is a code in `errors` or a peer's state, and the next pass tries again.
+/// The marks kept between starts, so the first pass after an update or a restart lists nothing either (a listing of
+/// the laptop's folders took about half an hour on 2026-12-28). This computer's own file, never synced.
+const MARKS_FILE: &str = "sync-marks.json";
+
+#[derive(Serialize, Deserialize)]
+struct SavedMark {
+    from: PathBuf,
+    to: PathBuf,
+    seq: i64,
+    len: u64,
+}
+
+/// Homes whose `MARKS_FILE` this core has read.
+static MARKS_READ: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Read `MARKS_FILE` once per start; a mark already held here wins. A missing or unreadable file only means the next
+/// copy lists its folders.
+fn load_marks(paths: &Paths) {
+    let mut read = MARKS_READ.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if read.contains(&paths.data) {
+        return;
+    }
+    read.push(paths.data.clone());
+    let saved: Vec<SavedMark> = std::fs::read(paths.data.join(MARKS_FILE))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    for m in saved {
+        if mark_of(&m.from, &m.to).is_none() {
+            set_mark(&m.from, &m.to, Mark { seq: m.seq, len: m.len });
+        }
+    }
+}
+
+/// Keep the marks of copies to or from this computer's own sync folder, when they changed.
+fn save_marks(paths: &Paths) {
+    let local = paths.data.join("sync");
+    let mut saved: Vec<SavedMark> = marks()
+        .iter()
+        .filter(|(f, t, _)| f.starts_with(&local) || t.starts_with(&local))
+        .map(|(f, t, m)| SavedMark { from: f.clone(), to: t.clone(), seq: m.seq, len: m.len })
+        .collect();
+    saved.sort_by(|a, b| (&a.from, &a.to).cmp(&(&b.from, &b.to)));
+    if let Ok(b) = serde_json::to_vec(&saved) {
+        let _ = write_if_changed(&paths.data.join(MARKS_FILE), &b, |old| old == b.as_slice());
+    }
+}
+
+/// A computer that holds a copy cut short (`Status::broken`), could not apply a copied file ("error") or is missing
+/// one ("waiting") says so in its status: the copies into its folder for that computer list again, so what is cut
+/// short or missing is copied again.
+fn forget_marks_reported(home: &Path, sync: &Path) {
+    let Some(st) = read_status_at(home) else { return };
+    let bad = st.peers.iter().filter(|p| p.state == "error" || p.state == "waiting").map(|p| &p.id);
+    for id in bad.chain(&st.broken) {
+        forget_marks_into(&sync.join(id));
+    }
+}
+
+/// Per AIQ home: when this core last looked for broken copies (wall clock), and the copies it found broken then, which
+/// it reads again on every pass until they are whole. None since it started = check every copy.
+type Checked = (PathBuf, i64, Vec<PathBuf>);
+static COPIES_CHECKED: std::sync::Mutex<Vec<Checked>> = std::sync::Mutex::new(Vec::new());
+
+/// The computers whose files this computer holds a copy of that is not whole: a copy changed since the last check (a
+/// write in place that stopped, a disk or another program cutting it), or one found broken before. A pass that lists
+/// nothing never sees one behind its mark, so it is found here, on this computer's own disk, and reported in the
+/// status until it is whole again (DC-224). The first pass after a start reads every copy (on 2026-12-28 the laptop
+/// held about 47 MB); later passes read only the changed and the broken ones.
+fn broken_copies(paths: &Paths, me: &str) -> Vec<String> {
+    let local = paths.data.join("sync");
+    let started =
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64);
+    let mut checked = COPIES_CHECKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let (since, before) = match checked.iter_mut().find(|(h, ..)| *h == paths.data) {
+        Some(e) => (Some(std::mem::replace(&mut e.1, started) - SCRUB_SLACK_MS), std::mem::take(&mut e.2)),
+        None => {
+            checked.push((paths.data.clone(), started, Vec::new()));
+            (None, Vec::new())
+        }
+    };
+    let changed = |f: &std::fs::DirEntry| {
+        let Some(since) = since else { return true };
+        let t = f.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+        t.is_none_or(|t| t.as_millis() as i64 >= since)
+    };
+    let mut broken: Vec<PathBuf> = Vec::new();
+    if let Ok(dirs) = std::fs::read_dir(&local) {
+        for dir in dirs.filter_map(Result::ok).filter(|e| e.file_name() != me && e.path().is_dir()) {
+            let Ok(files) = std::fs::read_dir(dir.path()) else { continue };
+            broken.extend(
+                files
+                    .filter_map(Result::ok)
+                    .filter(|f| f.file_name().to_string_lossy().ends_with(".jsonl") && changed(f))
+                    .map(|f| f.path()),
+            );
+        }
+    }
+    broken.extend(before);
+    broken.sort();
+    broken.dedup();
+    broken.retain(|f| std::fs::read(f).is_ok_and(|b| !whole(&b)));
+    let mut ids: Vec<String> = broken
+        .iter()
+        .filter_map(|f| f.parent().and_then(Path::file_name).map(|n| n.to_string_lossy().into_owned()))
+        .collect();
+    ids.dedup();
+    if let Some(e) = checked.iter_mut().find(|(h, ..)| *h == paths.data) {
+        e.2 = broken;
+    }
+    ids
+}
+
 pub fn pass(store: &mut Store, paths: &Paths, remote: &[PathBuf], now_ms: i64) -> Status {
     pass_within(store, paths, remote, now_ms, APPLY_BUDGET)
 }
@@ -567,6 +773,15 @@ pub fn pass_within(
         scrub(store, paths);
         return st;
     }
+    load_marks(paths);
+    st.broken = broken_copies(paths, &me);
+    for id in &st.broken {
+        forget_marks_into(&local.join(id));
+    }
+    forget_marks_reported(&paths.data, &local);
+    for (r, h) in remote_sync.iter().zip(remote) {
+        forget_marks_reported(h, r);
+    }
     // The first time on: queue everything recorded here (the queue is kept empty until then).
     if let Err(e) = store.sync_queue_all_if_never_sent() {
         st.errors.push(e.code.to_owned());
@@ -654,14 +869,15 @@ pub fn pass_within(
             (p.rows, p.last_ms) = (*rows, Some(*at));
         }
     }
-    // Files still to apply, from the names alone (no file is read): the newest file seen for each computer in any
-    // sync folder this computer can see, minus the newest applied here.
-    let dirs: Vec<&PathBuf> = remote_sync.iter().chain(std::iter::once(&local)).collect();
+    // Files still to apply, from the names alone (no file is read): the newest file this computer's own sync folder
+    // holds for each computer, minus the newest applied here. Another computer's folder is not listed (DC-224): every
+    // whole file there was passed on to this folder above.
     for p in &mut peers {
         let done = store.sync_applied_upto(&p.id).unwrap_or_default();
-        let newest = dirs.iter().map(|d| newest_seq(&d.join(&p.id))).max().unwrap_or(0);
+        let newest = newest_seq(&local.join(&p.id));
         (p.files_done, p.files_left) = (done, (newest - done).max(0));
     }
+    save_marks(paths);
     st.peers = peers;
     st.pending = store.sync_pending().unwrap_or_default();
     write_status(paths, &st);
@@ -793,6 +1009,7 @@ pub fn run(paths: Paths) {
                         sync.files_left = st.peers.iter().map(|p| p.files_left).sum::<i64>(),
                         sync.errors = %st.errors.join(","),
                         sync.in_place = %take_in_place(),
+                        sync.listed = LISTED.swap(0, std::sync::atomic::Ordering::Relaxed),
                         sync.ms = t.elapsed().as_millis() as u64,
                         "sync.pass"
                     );
@@ -846,6 +1063,9 @@ pub fn leave(paths: &Paths) -> std::io::Result<()> {
     let old = read_status(paths);
     remove_dir(&sync)?;
     remove_file(&paths.data.join(SCRUB_FILE))?;
+    // The marks name copies into folders just deleted; a mark held in memory fails its check and lists again anyway.
+    remove_file(&paths.data.join(MARKS_FILE))?;
+    marks().retain(|(f, t, _)| !f.starts_with(&sync) && !t.starts_with(&sync));
     if !synced {
         return remove_file(&status_file(paths));
     }
@@ -1070,24 +1290,89 @@ mod tests {
     }
 
     #[test]
-    fn copying_new_files_costs_one_listing_per_folder_however_many_files_it_already_holds() {
-        // 2026-12-07 (DC-195): a Devbox prompt reached the laptop 8 minutes after it was sent. The laptop's sync folder
-        // showed the Devbox's files arriving 772 to 802 s apart, against 58 s on 2026-11-12: the copy asked both folders
-        // for every file's size, two trips over Remote Desktop's drive link per file ever synced (about 2,850).
+    fn a_copy_costs_two_trips_per_new_file_and_one_cut_short_is_copied_again_once_reported() {
+        // DC-195 then DC-224: a pass's trips over Remote Desktop's drive link do not grow with the history. Each trip
+        // is counted: a file a listing returns, a size asked, a file read.
+        #[derive(Default)]
         struct Counted {
-            lists: std::cell::Cell<u32>,
+            listed: std::cell::Cell<usize>,
+            sizes: std::cell::Cell<u32>,
             reads: std::cell::Cell<u32>,
         }
         impl Counted {
-            /// Trips since the last call: (listings, reads).
-            fn take(&self) -> (u32, u32) {
-                (self.lists.take(), self.reads.take())
+            /// Trips since the last call: (files listed, sizes asked, files read).
+            fn take(&self) -> (usize, u32, u32) {
+                (self.listed.take(), self.sizes.take(), self.reads.take())
             }
         }
         impl Drive for Counted {
             fn list(&self, dir: &Path) -> std::io::Result<Vec<(String, u64)>> {
-                self.lists.set(self.lists.get() + 1);
-                Disk.list(dir)
+                let v = Disk.list(dir)?;
+                self.listed.set(self.listed.get() + v.len());
+                Ok(v)
+            }
+            fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+                self.reads.set(self.reads.get() + 1);
+                Disk.read(path)
+            }
+            fn size(&self, path: &Path) -> std::io::Result<Option<u64>> {
+                self.sizes.set(self.sizes.get() + 1);
+                Disk.size(path)
+            }
+        }
+        let d = tempfile::tempdir().unwrap();
+        let (from, to) = (d.path().join("from"), d.path().join("to"));
+        std::fs::create_dir_all(&from).unwrap();
+        let file = |seq: i64| {
+            std::fs::write(from.join(seg_name(seq)), format!("{{\"rows\":1,\"seq\":{seq}}}\n{{}}\n")).unwrap()
+        };
+        (1..=1000).for_each(file);
+        let drive = Counted::default();
+        assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 1000, "the first copy takes everything");
+        // Two new files: the newest copied file checked, then two sizes and a read for each, then one size: none left.
+        file(1001);
+        file(1002);
+        drive.take();
+        assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 2);
+        assert_eq!(drive.take(), (0, 1 + 2 * 2 + 1, 2));
+        // A file still being written waits, and so does every file after it.
+        std::fs::write(from.join(seg_name(1003)), "{\"rows\":2}\n{}\n").unwrap();
+        file(1004);
+        assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 0);
+        assert!(!to.join(seg_name(1003)).exists() && !to.join(seg_name(1004)).exists());
+        // A copy cut short behind the mark (a write in place that stopped) is not seen by a pass that lists nothing.
+        // The computer applying it reports it ("error"), the copies into its folder list again, and it is replaced.
+        std::fs::write(to.join(seg_name(7)), "{\"rows\":1").unwrap();
+        assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 0);
+        forget_marks_into(&to);
+        drive.take();
+        assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 2, "the copy cut short, and 1004 (whole)");
+        assert_eq!(drive.take().0, 1002 + 1004, "both folders listed once");
+        assert_eq!(std::fs::read(to.join(seg_name(7))).unwrap(), std::fs::read(from.join(seg_name(7))).unwrap());
+        // Once 1003 is whole, the next pass copies it and marks past 1004, which is there already.
+        file(1003);
+        assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 1);
+        assert_eq!(mark_of(&from, &to).map(|m| m.seq), Some(1004));
+        drive.take();
+        assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 0);
+        assert_eq!(drive.take(), (0, 2, 0), "nothing new: two sizes asked");
+    }
+
+    #[test]
+    fn a_pass_lists_no_file_it_already_copied_however_many_the_folders_hold() {
+        // 2026-12-28 (DC-224): three Devboxes' activity reached the laptop 29 to 45 minutes late, though the laptop
+        // applied each file within a minute. After DC-195 a pass still listed every folder it copies to or from, and
+        // Remote Desktop's drive link answers a listing about one file per trip: about 7,500 files, listed about three
+        // times a pass. Here each file a listing returns is counted as the trip it is over that link.
+        struct Counted {
+            listed: std::cell::Cell<usize>,
+            reads: std::cell::Cell<u32>,
+        }
+        impl Drive for Counted {
+            fn list(&self, dir: &Path) -> std::io::Result<Vec<(String, u64)>> {
+                let v = Disk.list(dir)?;
+                self.listed.set(self.listed.get() + v.len());
+                Ok(v)
             }
             fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
                 self.reads.set(self.reads.get() + 1);
@@ -1101,21 +1386,15 @@ mod tests {
             std::fs::write(from.join(seg_name(seq)), format!("{{\"rows\":1,\"seq\":{seq}}}\n{{}}\n")).unwrap()
         };
         (1..=1000).for_each(file);
-        let drive = Counted { lists: 0.into(), reads: 0.into() };
+        let drive = Counted { listed: 0.into(), reads: 0.into() };
         assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 1000, "the first copy takes everything");
-        // The next pass, with two new files: two listings and two reads, not two trips for each of the 1,000.
         file(1001);
         file(1002);
-        drive.take();
+        drive.listed.take();
+        drive.reads.take();
         assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 2);
-        assert_eq!(drive.take(), (2, 2));
-        // A copy cut short is still copied again, and a file still being written still waits.
-        std::fs::write(to.join(seg_name(7)), "{\"rows\":1").unwrap();
-        std::fs::write(from.join(seg_name(1003)), "{\"rows\":2}\n{}\n").unwrap();
-        drive.take();
-        assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 1, "only the copy cut short");
-        assert_eq!(drive.take(), (2, 2));
-        assert_eq!(std::fs::read(to.join(seg_name(7))).unwrap(), std::fs::read(from.join(seg_name(7))).unwrap());
-        assert!(!to.join(seg_name(1003)).exists());
+        assert_eq!((drive.listed.take(), drive.reads.take()), (0, 2), "no file listed, only the two new ones read");
+        assert_eq!(mirror_on(&drive, &from, &to).unwrap(), 0);
+        assert_eq!((drive.listed.take(), drive.reads.take()), (0, 0), "nothing new: nothing listed or read");
     }
 }
